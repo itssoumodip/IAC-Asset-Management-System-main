@@ -42,10 +42,23 @@ DO $$ DECLARE r record; BEGIN
     RAISE EXCEPTION 'Row %: location % does not exist.', r.n, r.location_code; END LOOP;
   FOR r IN SELECT n, team FROM reg WHERE NOT EXISTS (SELECT 1 FROM teams t WHERE t.code = reg.team) LOOP
     RAISE EXCEPTION 'Row %: team % does not exist.', r.n, r.team; END LOOP;
-  FOR r IN SELECT n, serial FROM reg WHERE action = 'new' AND serial IS NOT NULL
-      AND EXISTS (SELECT 1 FROM assets a WHERE lower(a.serial_number) = lower(reg.serial) AND a.removed_at IS NULL) LOOP
-    RAISE EXCEPTION 'Row %: serial % is already in the software; use fill.', r.n, r.serial; END LOOP;
 END $$;
+
+-- Never add twice: a "new" row is skipped when the database already has that register row
+-- (and unit) on an asset, live or removed by a person, or an asset with the same serial.
+UPDATE reg SET action = 'exists', asset_code = (
+    SELECT a.asset_code FROM assets a
+     WHERE (a.legacy_metadata->'financeRegister'->>'row' = reg.meta->>'row'
+            AND coalesce(a.legacy_metadata->'financeRegister'->>'unit', '1') = coalesce(reg.meta->>'unit', '1'))
+        OR (reg.serial IS NOT NULL AND regexp_replace(lower(a.serial_number), '[^a-z0-9]', '', 'g')
+                                        = regexp_replace(lower(reg.serial), '[^a-z0-9]', '', 'g'))
+     ORDER BY a.removed_at NULLS FIRST LIMIT 1)
+ WHERE reg.action = 'new' AND EXISTS (
+    SELECT 1 FROM assets a
+     WHERE (a.legacy_metadata->'financeRegister'->>'row' = reg.meta->>'row'
+            AND coalesce(a.legacy_metadata->'financeRegister'->>'unit', '1') = coalesce(reg.meta->>'unit', '1'))
+        OR (reg.serial IS NOT NULL AND regexp_replace(lower(a.serial_number), '[^a-z0-9]', '', 'g')
+                                        = regexp_replace(lower(reg.serial), '[^a-z0-9]', '', 'g')));
 
 -- Existing assets: blanks only. The register row is recorded on the asset either way.
 UPDATE assets a SET
@@ -95,12 +108,14 @@ INSERT INTO audit_events(actor_id, actor_kind, entity_type, entity_id, action, c
 SELECT (SELECT id FROM importer), 'USER', 'asset', reg.asset_id,
        CASE WHEN reg.action = 'new' THEN 'ASSET_CREATED' ELSE 'ASSET_UPDATED' END,
        jsonb_build_object('source', 'Finance register', 'registerRow', reg.meta->>'row', 'assetCode', reg.asset_code), gen_random_uuid()
-  FROM reg;
+  FROM reg WHERE reg.action IN ('new', 'fill');
 INSERT INTO audit_events(actor_id, actor_kind, entity_type, entity_id, action, changes, request_id)
 SELECT (SELECT id FROM importer), 'USER', 'import', NULL, 'REGISTER_IMPORTED', jsonb_build_object('tag', 'register-televisions',
-  'filled', (SELECT count(*) FROM reg WHERE action = 'fill'), 'created', (SELECT count(*) FROM reg WHERE action = 'new')), gen_random_uuid();
+  'filled', (SELECT count(*) FROM reg WHERE action = 'fill'), 'created', (SELECT count(*) FROM reg WHERE action = 'new'),
+  'alreadyThere', (SELECT count(*) FROM reg WHERE action = 'exists')), gen_random_uuid();
 DO $$ DECLARE r record; BEGIN
-  RAISE NOTICE 'Filled: %, created: %', (SELECT count(*) FROM reg WHERE action = 'fill'), (SELECT count(*) FROM reg WHERE action = 'new');
+  RAISE NOTICE 'Filled: %, created: %, already there (skipped): %', (SELECT count(*) FROM reg WHERE action = 'fill'),
+    (SELECT count(*) FROM reg WHERE action = 'new'), (SELECT count(*) FROM reg WHERE action = 'exists');
   FOR r IN SELECT n, action, asset_code, description, holder FROM reg ORDER BY n LOOP
     RAISE NOTICE '% % % %', r.action, r.asset_code, r.description, coalesce('-> ' || r.holder, '');
   END LOOP;

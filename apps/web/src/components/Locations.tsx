@@ -252,6 +252,8 @@ function LocationInsights({ nodes }: { nodes: LocationTreeNode[] }) {
   const { user } = useSession();
   // Count from the server summary (no register download); needs Warranty & AMC access.
   const unplaced = useCareSummary('warranty', canSeeWarranty(user));
+  // Values only for people who may see costs (the server sends none to others).
+  const showMoney = can(user, 'asset.view_private');
   const active = nodes.filter((n) => n.active);
   const roots = active.filter((n) => n.depth === 1);
   const placed = roots.reduce((s, n) => s + n.subtreeAssetCount, 0);
@@ -275,7 +277,7 @@ function LocationInsights({ nodes }: { nodes: LocationTreeNode[] }) {
           detail="Assets to place"
         />
         <StatTile label="Stores & racks" value={stores.toLocaleString('en-IN')} detail="Places stock is kept" />
-        <StatTile label="Purchase value" value={inrCompact(value)} detail={`Now ${inrCompact(current)}`} />
+        {showMoney ? <StatTile label="Purchase value" value={inrCompact(value)} detail={`Now ${inrCompact(current)}`} /> : null}
         <StatTile label="Empty locations" value={empty.toLocaleString('en-IN')} detail="Nothing placed yet" />
       </div>
       <div className="grid gap-6 lg:grid-cols-3">
@@ -295,14 +297,16 @@ function LocationInsights({ nodes }: { nodes: LocationTreeNode[] }) {
               .map((n) => ({ label: n.name, value: n.assetCount, note: levelLabel(n.level), to: link(n.id) }))}
           />
         </Card>
-        <Card title="Value by site">
-          <BarList
-            valueLabel="Purchase value"
-            format={inrCompact}
-            empty="No priced assets placed yet"
-            items={roots.map((n) => ({ label: n.name, value: n.subtreePurchaseValue, to: link(n.id) }))}
-          />
-        </Card>
+        {showMoney ? (
+          <Card title="Value by site">
+            <BarList
+              valueLabel="Purchase value"
+              format={inrCompact}
+              empty="No priced assets placed yet"
+              items={roots.map((n) => ({ label: n.name, value: n.subtreePurchaseValue, to: link(n.id) }))}
+            />
+          </Card>
+        ) : null}
       </div>
     </div>
   );
@@ -311,6 +315,8 @@ function LocationInsights({ nodes }: { nodes: LocationTreeNode[] }) {
 export function Locations() {
   const { user } = useSession();
   const canManage = can(user, 'system.admin');
+  // Costs and values only for people who may see them (the server sends none to others).
+  const showMoney = can(user, 'asset.view_private');
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const initialLocationId = searchParams.get('locationId');
@@ -545,8 +551,12 @@ export function Locations() {
                 value={selectedNode.subtreeAssetCount.toLocaleString('en-IN')}
                 detail={`${assetsPage.items.length}${assetsPage.nextCursor ? '+' : ''} loaded below`}
               />
-              <StatTile label="Purchase value" value={money(selectedNode.subtreePurchaseValue)} />
-              <StatTile label="Current value" value={money(selectedNode.subtreeCurrentValue)} detail="After depreciation" />
+              {showMoney ? (
+                <>
+                  <StatTile label="Purchase value" value={money(selectedNode.subtreePurchaseValue)} />
+                  <StatTile label="Current value" value={money(selectedNode.subtreeCurrentValue)} detail="After depreciation" />
+                </>
+              ) : null}
             </div>
             {loadingAssets ? (
               <Loading label="Loading assets…" />
@@ -561,7 +571,7 @@ export function Locations() {
                         <th>Description</th>
                         <th>Status</th>
                         <th>Custodian</th>
-                        <th>Purchase cost</th>
+                        {showMoney ? <th>Purchase cost</th> : null}
                       </tr>
                     </thead>
                     <tbody>
@@ -586,7 +596,9 @@ export function Locations() {
                               <span className="text-gray-500">Unassigned</span>
                             )}
                           </td>
-                          <td>{money(Number(asset.purchaseCost || 0))}</td>
+                          {showMoney ? (
+                            <td>{money(asset.purchaseCost == null ? null : Number(asset.purchaseCost))}</td>
+                          ) : null}
                         </tr>
                       ))}
                     </tbody>

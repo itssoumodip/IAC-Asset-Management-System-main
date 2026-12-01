@@ -1,0 +1,10 @@
+﻿asset_code,description,holder,software_cost,register_cost,difference,register_row,register_item,plan
+IAC-IT-000002,Single Printer,Nishant Shah,13216.00,13157.00,-59.00,33,Printer,register-it-plan.csv
+IAC-IT-000041,Asus VivoBook 15 (x1504VA-BQ341WS),Payel Debnath,45000.00,45500.00,+500.00,471,Laptop,register-it-plan.csv
+IAC-IT-000042,Asus VivoBook 15 (x1504VA-BQ341WS),Dr. Nandita Ghosh,45000.00,45500.00,+500.00,471,Laptop,register-it-plan.csv
+IAC-IT-000055,HP Laptop 14s-dq2,Rohan Kumar Roy,39500.00,5000.00,-34500.00,230,Computer - Laptop,register-it-plan.csv
+IAC-IT-000064,"Model number A3240 is the 13-inch Apple MacBook Air (M4, 2025",Sreerupa Chakrabarty,110900.00,100900.00,-10000.00,414,Computer - Laptop,register-it-plan.csv
+IAC-IT-000075,15-FC0690AU,Diptyarka Bose,41890.00,42480.00,+590.00,415,Computer - Laptop,register-it-plan.csv
+IAC-IT-000219,Face and fingerprint attendance system with electromagnetic door lock (installed),,40479.90,40481.00,+1.10,445,Biometric Door Acceesser,register-it-plan.csv
+IAC-IT-000223,iMac M1,Sayan Debnath,,110000.00,,58,IMAC - Desktop,register-desktops-plan.csv
+IAC-IT-000226,Biometric Door Accessor_FMC 3rd FloorIAC-IT-000486,,,9086.00,,200,Biometric Door Accessor_FMC 3rd Floor,register-it-plan.csv

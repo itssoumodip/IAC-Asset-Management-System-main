@@ -16,8 +16,9 @@ import {
 import type { Response } from 'express';
 import { z } from 'zod';
 import { Db } from './db';
-import { camel, found, id, parse, text } from './domain-helpers';
-import { assertCan } from './policy';
+import { assetScope, camel, found, id, parse, text } from './domain-helpers';
+import { assertCan, can } from './policy';
+import { assetFieldRestrictions } from './role-field';
 import { AuthRequest, SessionGuard, assertVersion } from './security';
 
 /** Every location with its full path ("Site › Building › Floor"), built root-first. */
@@ -105,7 +106,7 @@ export class LocationsService {
                COALESCE(SUM(a.purchase_cost),0)::float8 AS subtree_purchase_value,
                GREATEST(COALESCE(SUM(a.purchase_cost),0)-COALESCE(SUM(dep.accumulated_depreciation),0),0)::float8 AS subtree_current_value
         FROM descendants d
-        LEFT JOIN assets a ON a.location_id=d.descendant_id
+        LEFT JOIN assets a ON a.location_id=d.descendant_id AND a.removed_at IS NULL
         LEFT JOIN latest_depreciation dep ON dep.asset_id=a.id
         GROUP BY d.ancestor_id
       )
@@ -118,12 +119,24 @@ export class LocationsService {
              COALESCE(r.subtree_current_value,0)::float8 AS subtree_current_value
       FROM loc_tree lt
       LEFT JOIN rollups r ON r.ancestor_id=lt.id
-      LEFT JOIN assets direct ON direct.location_id=lt.id
+      LEFT JOIN assets direct ON direct.location_id=lt.id AND direct.removed_at IS NULL
       GROUP BY lt.id,lt.code,lt.level,lt.name,lt.parent_id,lt.active,lt.version,lt.depth,lt.root_id,r.subtree_asset_count,r.subtree_purchase_value,r.subtree_current_value
       ORDER BY lt.root_id, lt.depth, lt.name`,
       values,
     );
-    return { locations: rows.map(camel) };
+    // Money totals only for people who may see costs (counts are fine for everyone).
+    const money = can(req.user, 'asset.view_private');
+    return {
+      locations: rows.map((row: any) => {
+        const out = camel(row);
+        if (!money) {
+          out.purchaseValue = null;
+          out.subtreePurchaseValue = null;
+          out.subtreeCurrentValue = null;
+        }
+        return out;
+      }),
+    };
   }
 
   private async lock(c: any) {
@@ -289,6 +302,9 @@ export class LocationsService {
     const values: any[] = [locationId];
     const where = [
       'a.location_id IN (WITH RECURSIVE scope AS (SELECT id FROM locations WHERE id=$1 UNION ALL SELECT l.id FROM locations l JOIN scope s ON l.parent_id=s.id) SELECT id FROM scope)',
+      // Same visibility as the asset catalog: only assets this person may see, never removed ones.
+      assetScope(req.user, values),
+      'a.removed_at IS NULL',
     ];
     if (p.q) {
       values.push(p.q);
@@ -320,10 +336,15 @@ export class LocationsService {
     const more = rows.length > p.limit;
     const items = rows.slice(0, p.limit);
     const last = items.at(-1);
+    // Costs only for people who may see them; then the Field permissions page settings.
+    const money = can(req.user, 'asset.view_private');
+    const { hidden } = await assetFieldRestrictions(this.db, req.user);
     return {
       location: camel(location),
       items: items.map((row: any) => {
         const asset = camel(row);
+        if (!money) delete asset.purchaseCost;
+        for (const field of hidden) delete asset[field];
         return {
           ...asset,
           custodian: asset.custodianId

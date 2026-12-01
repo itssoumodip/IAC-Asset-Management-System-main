@@ -177,6 +177,39 @@ describe('location tree PostgreSQL integration', { skip: !connection, concurrenc
     assert.deepEqual(result.items.map((item: any) => item.id), [descendantAsset]);
   });
 
+  it('lists a location’s assets only as the asset catalog would show them', async () => {
+    const room = await add('Private room', 'UNIT');
+    const insert = async (removed: boolean) =>
+      db.tx(async (c) => {
+        const code = await allocateAssetCode(db, IT_TEAM_ID, c);
+        const [row] = await db.query(
+          `INSERT INTO assets(asset_code,category,asset_type,description,ownership_type,status,condition,risk_level,
+             location_id,owning_team_id,purchase_cost,serial_number,removed_at,removed_by,removed_reason)
+           VALUES($1,'C','T',$2,'Owned','In Store','Good','Low',$3,$4,1000,$5,$6,$7,$8) RETURNING id`,
+          [code, `${tag} private`, room.id, IT_TEAM_ID, `SN-${code}`,
+            removed ? new Date() : null, removed ? admin.id : null, removed ? 'test' : null],
+          c,
+        );
+        return row.id as string;
+      });
+    const live = await insert(false);
+    await insert(true);
+    // Super Admin: the live asset only (removed ones are off the register), with its cost.
+    const full = await locations.assets(request(admin), room.id, {});
+    assert.deepEqual(full.items.map((a: any) => a.id), [live]);
+    assert.equal(Number(full.items[0].purchaseCost), 1000);
+    // A plain employee holds none of them, so sees none (it used to list every asset with costs).
+    const mine = await locations.assets(request(employee), room.id, {});
+    assert.equal(mine.items.length, 0);
+    // Location totals: counts for everyone, money only for people who may see costs.
+    const tree = await locations.tree(request(employee), {});
+    const node = tree.locations.find((l: any) => l.id === room.id);
+    assert.equal(node.subtreeAssetCount, 1);
+    assert.equal(node.subtreePurchaseValue, null);
+    const adminNode = (await locations.tree(request(admin), {})).locations.find((l: any) => l.id === room.id);
+    assert.equal(adminNode.subtreePurchaseValue, 1000);
+  });
+
   it('legacy flat locations still insert and get a level and name', async () => {
     const [row] = await db.query(
       "INSERT INTO locations(code,site,floor,room) VALUES($1,'Old site','2','Room 9') RETURNING level,name",

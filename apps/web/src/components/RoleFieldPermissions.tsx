@@ -14,8 +14,6 @@ import {
   cx,
   inputClass,
   noticeClass,
-  tableClass,
-  tableWrapClass,
 } from './ui';
 
 const ALL_ROLES: string[] = [
@@ -33,8 +31,8 @@ const ALL_ROLES: string[] = [
 ];
 
 const FIELD_GROUPS: Record<string, string[]> = {
+  // Asset ID is not listed: screens cannot work without it, so it is never hidden.
   Identity: [
-    'assetCode',
     'category',
     'assetType',
     'description',
@@ -114,15 +112,25 @@ interface PageFields {
   prefix: string;
   /** No editing on this page, so only "Can see" applies. */
   viewOnly?: boolean;
+  /** Where in the app these settings take effect. */
+  appliesTo: string;
   groups: Record<string, string[]>;
   labels?: Record<string, string>;
 }
 const PAGES: PageFields[] = [
-  { key: 'asset', title: 'Asset catalog', prefix: '', groups: FIELD_GROUPS },
+  {
+    key: 'asset',
+    title: 'Assets',
+    prefix: '',
+    appliesTo:
+      'Asset catalog, asset page and add/edit form, catalog export, Warranty & AMC, Insurance, Depreciation, Locations and the assets on a person’s page. Asset ID is always shown.',
+    groups: FIELD_GROUPS,
+  },
   {
     key: 'subscription',
     title: 'Subscriptions',
     prefix: 'subscription_',
+    appliesTo: 'Subscriptions list, a subscription’s page and its add/edit form, and subscriptions on a person’s page.',
     groups: {
       Plan: ['vendor', 'plan', 'cost', 'billingCycle', 'renewal', 'seats'],
       'Who uses it': ['people', 'department'],
@@ -147,6 +155,7 @@ const PAGES: PageFields[] = [
     key: 'vendor',
     title: 'Vendors',
     prefix: 'vendor_',
+    appliesTo: 'Vendors list, a vendor’s page and its add/edit form.',
     groups: {
       Contact: ['contactPerson', 'phone', 'email', 'address', 'website'],
       Details: ['services', 'gstin', 'score', 'notes', 'referencePeople'],
@@ -172,6 +181,7 @@ const PAGES: PageFields[] = [
     title: 'People',
     prefix: 'person_',
     viewOnly: true,
+    appliesTo: 'People list and a person’s page (everyone always sees their own page in full).',
     groups: {
       Details: ['email', 'employeeCode', 'designation', 'department', 'manager'],
       'What they hold': ['assets', 'subscriptions', 'tickets'],
@@ -289,7 +299,7 @@ export function RoleFieldPermissions() {
       <PageTitle
         eyebrow="Administration"
         title="Field permissions"
-        description="Choose which fields each role can see and change on the asset catalog, subscriptions, vendors and people pages. Unticked fields are removed from what that role receives."
+        description="Choose, page by page, which fields each role can see and change. Unticked fields are removed from what that role receives."
       />
       <ErrorNotice error={action.error} />
       <div className="grid items-start gap-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
@@ -382,52 +392,73 @@ export function RoleFieldPermissions() {
                   );
                 })}
               </div>
-              <div className="grid gap-x-8 gap-y-6 xl:grid-cols-2">
-                {Object.entries(page.groups).map(([groupName, shortFields]) => (
-                  <section key={groupName} className="min-w-0">
-                    <h3 className="mb-2 text-xs font-semibold tracking-wide text-gray-500 uppercase">
-                      {groupName}
-                    </h3>
-                    <div className={tableWrapClass}>
-                    <table className={tableClass}>
-                      <thead>
-                        <tr>
-                          <th>Field</th>
-                          <th className="w-20 text-center">Can see</th>
-                          {page.viewOnly ? null : <th className="w-24 text-center">Can change</th>}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {shortFields.map((short) => {
-                          const field = page.prefix + short;
-                          const value = current(field);
-                          return (
-                            <tr key={field} className={edits[field] ? 'bg-yellow-50' : undefined}>
-                              <td className="text-gray-800">{label(field)}</td>
-                              <td className="text-center">
+              <p className="mb-4 text-xs text-gray-500">
+                <span className="font-medium text-gray-700">Applies to:</span> {page.appliesTo}
+              </p>
+              {/* One table for the whole page: fixed columns, so every tick box lines up. Not a
+                  phone card list (a grid of tick boxes reads better as a table). */}
+              <div className="max-w-3xl overflow-hidden rounded-lg border border-gray-200">
+                <table className="w-full table-fixed border-collapse text-left text-sm">
+                  <colgroup>
+                    <col />
+                    <col className="w-24 sm:w-28" />
+                    {page.viewOnly ? null : <col className="w-24 sm:w-28" />}
+                  </colgroup>
+                  <thead className="bg-gray-50 text-xs font-medium text-gray-500">
+                    <tr>
+                      <th className="px-4 py-2.5">Field</th>
+                      <th className="px-2 py-2.5 text-center">Can see</th>
+                      {page.viewOnly ? null : <th className="px-2 py-2.5 text-center">Can change</th>}
+                    </tr>
+                  </thead>
+                  {Object.entries(page.groups).map(([groupName, shortFields]) => (
+                    <tbody key={groupName}>
+                      <tr className="border-t border-gray-200 bg-gray-50/60">
+                        <th
+                          colSpan={page.viewOnly ? 2 : 3}
+                          scope="colgroup"
+                          className="px-4 pt-3 pb-1.5 text-[11px] font-semibold tracking-wide text-gray-500 uppercase"
+                        >
+                          {groupName}
+                        </th>
+                      </tr>
+                      {shortFields.map((short) => {
+                        const field = page.prefix + short;
+                        const value = current(field);
+                        return (
+                          <tr
+                            key={field}
+                            className={cx('border-t border-gray-100', edits[field] ? 'bg-yellow-50' : undefined)}
+                          >
+                            <th scope="row" className="truncate px-4 py-2.5 font-normal text-gray-800" title={label(field)}>
+                              {label(field)}
+                            </th>
+                            <td className="px-2 py-2.5">
+                              <div className="flex justify-center">
                                 <Checkbox
                                   ariaLabel={`${roleLabel(selectedRole)} can see ${label(field)}`}
                                   checked={value.canView}
                                   onChange={() => toggle(field, 'canView')}
                                 />
-                              </td>
-                              {page.viewOnly ? null : (
-                                <td className="text-center">
+                              </div>
+                            </td>
+                            {page.viewOnly ? null : (
+                              <td className="px-2 py-2.5">
+                                <div className="flex justify-center">
                                   <Checkbox
                                     ariaLabel={`${roleLabel(selectedRole)} can change ${label(field)}`}
                                     checked={value.canEdit}
                                     onChange={() => toggle(field, 'canEdit')}
                                   />
-                                </td>
-                              )}
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                    </div>
-                  </section>
-                ))}
+                                </div>
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  ))}
+                </table>
               </div>
               {page.viewOnly ? (
                 <p className="mt-3 text-xs text-gray-500">
