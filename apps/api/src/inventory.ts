@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { Db } from './db';
-import { parse } from './domain-helpers';
+import { filterList, isIdOrNone, locationClause, parse } from './domain-helpers';
 import { AuthRequest, SessionGuard } from './security';
 import { assertCan } from './policy';
 
@@ -28,7 +28,12 @@ const listInput = z
     q: z.string().trim().max(100).optional(),
     category: z.string().trim().max(200).optional(),
     owningTeamId: z.string().uuid().optional(),
-    locationId: z.string().uuid().optional(),
+    // One location or several, comma-separated (each with everything inside it); "none" = no location.
+    locationId: z
+      .string()
+      .max(3800)
+      .refine((v) => filterList(v).every(isIdOrNone), 'Invalid location')
+      .optional(),
     status: z.enum(['all', 'low', 'out']).default('all'),
     allTeams: flag.default(false),
   })
@@ -80,14 +85,9 @@ export class InventoryService {
     if (input.category) where.push(`a.category = ${bind(input.category)}`);
     if (input.owningTeamId) where.push(`a.owning_team_id = ${bind(input.owningTeamId)}`);
     else if (scopedToOwn) where.push(`a.owning_team_id = ANY(${bind(ownTeamIds)}::uuid[])`);
-    if (input.locationId)
-      where.push(
-        `a.location_id IN (WITH RECURSIVE tree AS (
-           SELECT id FROM locations WHERE id = ${bind(input.locationId)}
-           UNION ALL
-           SELECT l.id FROM locations l JOIN tree t ON l.parent_id = t.id
-         ) SELECT id FROM tree)`,
-      );
+    // Same rule as the asset catalog: the chosen places, everything inside them, or no location.
+    const places = filterList(input.locationId);
+    if (places.length) where.push(locationClause(places, values));
 
     const rows = await this.db.query(
       `SELECT a.category, a.asset_type, a.owning_team_id, t.code AS team_code, t.name AS team_name,
@@ -97,6 +97,12 @@ export class InventoryService {
         count(*) FILTER (WHERE a.status = 'Ready to Assign')::int AS ready_count,
         -- Everything not counted above, so in store + ready + assigned + other = total.
         count(*) FILTER (WHERE a.status NOT IN ('In Store', 'Assigned', 'In Use', 'Ready to Assign'))::int AS other_count,
+        -- Where this product type is kept: place name and how many there, most first.
+        (SELECT coalesce(json_agg(p ORDER BY p.count DESC, p.name), '[]')
+           FROM (SELECT coalesce(pl.name, 'No location') AS name, count(*)::int AS count
+                   FROM assets x LEFT JOIN locations pl ON pl.id = x.location_id
+                  WHERE x.id = ANY(array_agg(a.id))
+                  GROUP BY 1) p) AS places,
         COALESCE(own.min_in_store, dflt.min_in_store, 0)::int AS min_in_store
       FROM assets a
       JOIN teams t ON t.id = a.owning_team_id

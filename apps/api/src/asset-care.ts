@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { z } from 'zod';
 import { Db } from './db';
-import { LIVE_ASSET, assetScope, parse } from './domain-helpers';
+import { LIVE_ASSET, assetScope, filterList, isIdOrNone, locationClause, parse } from './domain-helpers';
 import { LOCATION_PATHS_SQL } from './locations';
 import { WRITE_OFF_STATUSES, can, type Action } from './policy';
 import { assetFieldRestrictions, stripHiddenFields } from './role-field';
@@ -74,11 +74,16 @@ async function careScope(db: Db, actor: Actor, globalActions: Action[]): Promise
   };
 }
 
+// Column filters take one value or several, comma-separated (like the asset catalog).
+const listOf = (max: number, ok: (v: string) => boolean, message: string) =>
+  z.string().max(max).refine((v) => filterList(v).every(ok), message).optional();
 const listQuery = z
   .object({
     cover: z.enum(['warranty', 'amc', 'insurance']).optional(),
-    show: z.enum(COVER_STATES).optional(),
-    teamId: z.string().uuid().optional(),
+    show: listOf(200, (v) => (COVER_STATES as readonly string[]).includes(v), 'Invalid cover state'),
+    teamId: listOf(3800, (v) => z.string().uuid().safeParse(v).success, 'Invalid team'),
+    assetType: listOf(4000, (v) => v.length <= 100, 'Invalid subcategory'),
+    locationId: listOf(3800, isIdOrNone, 'Invalid location'),
     q: z.string().trim().max(100).optional(),
     limit: z.coerce.number().int().min(1).max(100).optional(),
     cursor: z.string().regex(/^\d{1,7}$/).optional(),
@@ -98,14 +103,24 @@ export async function assetCarePage(db: Db, actor: Actor, globalActions: Action[
   const values = [...s.values];
   const where = [s.where];
   const state = STATE_SQL[cover];
-  if (p.show) {
-    values.push(p.show);
-    where.push(`(${state}) = $${values.length}`);
+  const states = filterList(p.show);
+  if (states.length) {
+    values.push(states);
+    where.push(`(${state}) = ANY($${values.length}::text[])`);
   }
-  if (p.teamId) {
-    values.push(p.teamId);
-    where.push(`a.owning_team_id = $${values.length}`);
+  const teams = filterList(p.teamId);
+  if (teams.length) {
+    values.push(teams);
+    where.push(`a.owning_team_id = ANY($${values.length}::uuid[])`);
   }
+  const types = filterList(p.assetType);
+  if (types.length) {
+    values.push(types);
+    where.push(`a.asset_type = ANY($${values.length}::text[])`);
+  }
+  // The chosen places and everything inside them, or no location (same rule as the catalog).
+  const places = filterList(p.locationId);
+  if (places.length) where.push(locationClause(places, values));
   if (p.q) {
     values.push(`%${p.q.replace(/[\\%_]/g, '\\$&')}%`);
     const i = values.length;

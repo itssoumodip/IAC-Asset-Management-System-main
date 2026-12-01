@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { useSession } from '../session';
 import { can } from '../session';
+import { useListFilters } from './ColumnFilter';
 import {
   Badge,
   Empty,
@@ -46,7 +47,13 @@ export function Insurance() {
     queryFn: ({ signal }) => api<{ items: InsurerAsset[] }>('/insurance', { signal }),
   });
 
-  const totalPurchasePrice = (assets.data?.items ?? []).reduce(
+  const list = useListFilters(assets.data?.items ?? [], [
+    { key: 'category', title: 'Category', value: (a) => a.category },
+    { key: 'type', title: 'Type', value: (a) => a.assetType },
+    { key: 'location', title: 'Location', value: (a) => a.location },
+    { key: 'status', title: 'Status', value: (a) => a.status },
+  ]);
+  const totalPurchasePrice = list.filtered.reduce(
     (sum, a) => sum + (a.purchaseCost ?? 0),
     0,
   );
@@ -62,29 +69,31 @@ export function Insurance() {
 
       <Panel title="Insured assets">
         <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <StatTile label="Insured assets" value={<>{assets.data?.items.length ?? 0}</>} />
+          <StatTile label="Insured assets" value={<>{list.filtered.length}</>} detail={list.active ? `of ${assets.data?.items.length ?? 0}` : undefined} />
           <StatTile label="Total purchase price" value={<>{formatInr(totalPurchasePrice)}</>} />
         </div>
+        <div className="mb-2 flex justify-end">{list.button}</div>
+        {list.chips}
         {assets.isPending ? (
           <Loading />
-        ) : assets.data?.items.length ? (
+        ) : list.filtered.length ? (
           <div className={tableWrapClass}>
             <table className={cx(tableClass, 'category-table')}>
               <thead>
                 <tr>
                   <th>Asset ID</th>
                   <th>Name</th>
-                  <th>Category</th>
-                  <th>Type</th>
+                  <th>Category{list.funnel('category')}</th>
+                  <th>Type{list.funnel('type')}</th>
                   <th>Purchase date</th>
                   <th>Purchase price</th>
-                  <th>Location</th>
-                  <th>Status</th>
+                  <th>Location{list.funnel('location')}</th>
+                  <th>Status{list.funnel('status')}</th>
                   <th>Repairs</th>
                 </tr>
               </thead>
               <tbody>
-                {assets.data.items.map((a) => (
+                {list.filtered.map((a) => (
                   <tr key={a.id}>
                     <td className="mono">{a.assetCode}</td>
                     <td>{a.description}</td>
@@ -107,7 +116,7 @@ export function Insurance() {
             </table>
           </div>
         ) : (
-          <Empty title="No insured assets" />
+          <Empty title={list.active ? 'Nothing matches these filters' : 'No insured assets'} />
         )}
       </Panel>
     </>

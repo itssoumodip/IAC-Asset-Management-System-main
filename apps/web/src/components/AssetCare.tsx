@@ -7,6 +7,8 @@ import { can, useSession } from '../session';
 import { fetchAllPages } from '../transfer-files';
 import type { User } from '../types';
 import { Card, ColumnChart, EmptyChart } from './charts';
+import { ColumnFilter, FilterChips, FiltersButton, fromList, toList, type FilterGroup } from './ColumnFilter';
+import { locationLabel, referenceOptions, useReferences } from './References';
 import {
   Empty,
   ErrorNotice,
@@ -19,7 +21,6 @@ import {
   cx,
   displayDate,
   inputClass,
-  Select,
   tableClass,
   tableWrapClass,
 } from './ui';
@@ -302,6 +303,15 @@ function useRegisterFilters() {
     else next.delete(key);
     setParams(next, { replace: true });
   };
+  /** Several keys in one change (setting them one by one would overwrite each other). */
+  const write = (changes: Record<string, string>) => {
+    const next = new URLSearchParams(params);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    setParams(next, { replace: true });
+  };
   const [search, setSearch] = useState(params.get('q') ?? '');
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -309,59 +319,102 @@ function useRegisterFilters() {
     }, 300);
     return () => clearTimeout(timer);
   }, [search]);
-  return { params, set, search, setSearch };
+  return { params, set, write, search, setSearch };
 }
 
+/** Column filter keys in the address → the list API's parameters. */
+const CARE_FILTERS = { show: 'show', team: 'teamId', type: 'assetType', loc: 'locationId' } as const;
+type CareFilterKey = keyof typeof CARE_FILTERS;
+
+/**
+ * Catalog-style column filters for a care register (funnels, chips, phone button). The register
+ * loads in pages, so every choice is sent to the server rather than filtered in the browser.
+ */
+function useCareColumns(
+  params: URLSearchParams,
+  write: (changes: Record<string, string>) => void,
+  teams: CareSummary['teams'],
+  states: CoverState[],
+  coverTitle: string,
+) {
+  const refs = useReferences();
+  const picked = (key: CareFilterKey) => toList(params.get(key));
+  const groups: FilterGroup[] = [
+    { key: 'show', title: coverTitle, options: states.map((s) => ({ value: s, label: STATE_WORDS[s] })), selected: picked('show') },
+    { key: 'team', title: 'Team', options: teams.map((t) => ({ value: t.id, label: `${t.name} (${plain(t.assets)})` })), selected: picked('team') },
+    {
+      key: 'type',
+      title: 'Subcategory',
+      options: referenceOptions(refs.data, 'ASSET_TYPE').map((v) => ({ value: v.code, label: v.label })),
+      selected: picked('type'),
+    },
+    {
+      key: 'loc',
+      title: 'Location',
+      options: [
+        { value: 'none', label: 'No location' },
+        ...(refs.data?.locations ?? [])
+          .filter((l) => l.active)
+          .map((l) => ({ value: l.id, label: locationLabel(l) }))
+          .sort((a, b) => a.label.localeCompare(b.label)),
+      ],
+      selected: picked('loc'),
+    },
+  ];
+  const group = (key: CareFilterKey) => groups.find((g) => g.key === key)!;
+  const apply = (next: Record<string, string[]>) =>
+    write(Object.fromEntries(Object.entries(next).map(([k, v]) => [k, fromList(v)])));
+  return {
+    /** Parameters for the list API. */
+    api: Object.fromEntries(
+      (Object.keys(CARE_FILTERS) as CareFilterKey[]).map((k) => [CARE_FILTERS[k], params.get(k) || undefined]),
+    ) as Record<string, string | undefined>,
+    active: groups.some((g) => g.selected.length),
+    funnel: (key: CareFilterKey) => (
+      <ColumnFilter title={group(key).title} options={group(key).options} selected={group(key).selected} onApply={(v) => apply({ [key]: v })} />
+    ),
+    chips: (
+      <FilterChips
+        groups={groups}
+        onRemove={(key, value) => apply({ [key]: group(key as CareFilterKey).selected.filter((v) => v !== value) })}
+        onClearAll={() => write({ show: '', team: '', type: '', loc: '', q: '' })}
+      />
+    ),
+    button: (
+      <div className="flex-none md:hidden">
+        <FiltersButton groups={groups} onApply={apply} />
+      </div>
+    ),
+  };
+}
+
+/** Search box plus the phone Filters button; the other filters sit on the column headers. */
 function FilterRow({
   search,
   setSearch,
   placeholder,
-  teams,
-  team,
-  setTeam,
-  onClear,
-  showClear,
+  columns,
 }: {
   search: string;
   setSearch: (v: string) => void;
   placeholder: string;
-  teams: CareSummary['teams'];
-  team: string;
-  setTeam: (v: string) => void;
-  onClear: () => void;
-  showClear: boolean;
+  columns: ReturnType<typeof useCareColumns>;
 }) {
   return (
-    <div className="mb-4 flex flex-wrap gap-3">
-      <input
-        type="search"
-        className={cx(inputClass, 'min-w-56 flex-[2]')}
-        placeholder={placeholder}
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        aria-label="Search assets"
-      />
-      {teams.length > 1 ? (
-        <div className="min-w-40 flex-1">
-          <Select
-            label=""
-            htmlFor="asset-care-team"
-            value={team}
-            onChange={setTeam}
-            className="h-10"
-            options={[
-              { value: '', label: 'All teams' },
-              ...teams.map((t) => ({ value: t.id, label: `${t.name} (${plain(t.assets)})` })),
-            ]}
-          />
-        </div>
-      ) : null}
-      {showClear ? (
-        <button type="button" className={buttonClass('ghost')} onClick={onClear}>
-          Clear
-        </button>
-      ) : null}
-    </div>
+    <>
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <input
+          type="search"
+          className={cx(inputClass, 'min-w-56 flex-1')}
+          placeholder={placeholder}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          aria-label="Search assets"
+        />
+        {columns.button}
+      </div>
+      {columns.chips}
+    </>
   );
 }
 
@@ -371,16 +424,19 @@ export function WarrantyExpiry() {
   const { user } = useSession();
   const canEdit = can(user, 'asset.edit');
   const summary = useCareSummary('warranty');
-  const { params, set, search, setSearch } = useRegisterFilters();
+  const { params, set, write, search, setSearch } = useRegisterFilters();
   const kind: 'warranty' | 'amc' = params.get('cover') === 'amc' ? 'amc' : 'warranty';
-  const show = (params.get('show') ?? '') as CoverState | '';
-  const team = params.get('team') ?? '';
-  const filters = {
-    cover: kind,
-    show: show || undefined,
-    teamId: team || undefined,
-    q: params.get('q') || undefined,
-  };
+  // One state chosen = the tile it matches is highlighted; several = chosen in the funnel.
+  const showList = toList(params.get('show')) as CoverState[];
+  const show = showList.length === 1 ? showList[0]! : ('' as CoverState | '');
+  const columns = useCareColumns(
+    params,
+    write,
+    summary.data?.teams ?? [],
+    kind === 'amc' ? ['expired', 'due30', 'due90', 'active', 'missing', 'none'] : ['expired', 'due30', 'due90', 'active', 'missing'],
+    kind === 'amc' ? 'AMC' : 'Warranty',
+  );
+  const filters = { cover: kind, ...columns.api, q: params.get('q') || undefined };
   const list = usePages<CareRow>(LIST_PATH.warranty, filters);
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
   const s = summary.data;
@@ -456,7 +512,8 @@ export function WarrantyExpiry() {
                   role="tab"
                   type="button"
                   aria-selected={kind === k}
-                  onClick={() => set('cover', k === 'warranty' ? '' : k)}
+                  // Cover states differ between warranty and AMC, so switching clears that filter.
+                  onClick={() => write({ cover: k === 'warranty' ? '' : k, show: '' })}
                   className={cx(
                     'rounded-md px-4 py-1.5 text-sm font-medium transition-colors',
                     kind === k ? 'bg-navy-700 text-white' : 'text-gray-600 hover:text-navy-700',
@@ -511,15 +568,7 @@ export function WarrantyExpiry() {
               search={search}
               setSearch={setSearch}
               placeholder="Search code, model, serial or person"
-              teams={s?.teams ?? []}
-              team={team}
-              setTeam={(v) => set('team', v)}
-              showClear={!!(show || team || search)}
-              onClear={() => {
-                setSearch('');
-                set('show', '');
-                set('team', '');
-              }}
+              columns={columns}
             />
             {list.isPending ? (
               <Loading />
@@ -529,12 +578,12 @@ export function WarrantyExpiry() {
                   <table className={tableClass}>
                     <thead>
                       <tr>
-                        <th>Asset</th>
+                        <th>Asset{columns.funnel('type')}</th>
                         <th>Held by</th>
-                        <th>Warranty</th>
-                        <th>AMC</th>
-                        <th>Team</th>
-                        <th>Location</th>
+                        <th>Warranty{kind === 'warranty' ? columns.funnel('show') : null}</th>
+                        <th>AMC{kind === 'amc' ? columns.funnel('show') : null}</th>
+                        <th>Team{columns.funnel('team')}</th>
+                        <th>Location{columns.funnel('loc')}</th>
                         {canEdit ? <th aria-label="Actions" /> : null}
                       </tr>
                     </thead>
@@ -588,10 +637,11 @@ export function WarrantyExpiry() {
 export function Insurance() {
   const { user } = useSession();
   const summary = useCareSummary('insurance');
-  const { params, set, search, setSearch } = useRegisterFilters();
-  const show = (params.get('show') ?? '') as CoverState | '';
-  const team = params.get('team') ?? '';
-  const filters = { show: show || undefined, teamId: team || undefined, q: params.get('q') || undefined };
+  const { params, set, write, search, setSearch } = useRegisterFilters();
+  const showList = toList(params.get('show')) as CoverState[];
+  const show = showList.length === 1 ? showList[0]! : ('' as CoverState | '');
+  const columns = useCareColumns(params, write, summary.data?.teams ?? [], ['expired', 'due30', 'due90', 'active', 'missing'], 'Cover');
+  const filters = { ...columns.api, q: params.get('q') || undefined };
   const list = usePages<CareRow>(LIST_PATH.insurance, filters);
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
   const s = summary.data;
@@ -732,15 +782,7 @@ export function Insurance() {
               search={search}
               setSearch={setSearch}
               placeholder="Search code, model, policy or person"
-              teams={s?.teams ?? []}
-              team={team}
-              setTeam={(v) => set('team', v)}
-              showClear={!!(show || team || search)}
-              onClear={() => {
-                setSearch('');
-                set('show', '');
-                set('team', '');
-              }}
+              columns={columns}
             />
             {list.isPending ? (
               <Loading />
@@ -750,12 +792,12 @@ export function Insurance() {
                   <table className={tableClass}>
                     <thead>
                       <tr>
-                        <th>Asset</th>
+                        <th>Asset{columns.funnel('type')}</th>
                         <th>Held by</th>
-                        <th>Cover</th>
+                        <th>Cover{columns.funnel('show')}</th>
                         <th>Policy number</th>
                         {hasCost ? <th className="text-right">Purchase cost</th> : null}
-                        <th>Location</th>
+                        <th>Location{columns.funnel('loc')}</th>
                         <th className="text-right">Repairs</th>
                         {canEdit ? <th aria-label="Actions" /> : null}
                       </tr>

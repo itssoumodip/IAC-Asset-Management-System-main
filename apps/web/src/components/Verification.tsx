@@ -5,6 +5,7 @@ import { useAction } from '../hooks';
 import { useSession } from '../session';
 import { can } from '../session';
 import { locationLabel, useReferences } from './References';
+import { useListFilters } from './ColumnFilter';
 import { BarList, Card, DonutChart, PairedColumnChart, StatTile } from './charts';
 import {
   Badge,
@@ -147,6 +148,23 @@ export function Verification() {
   const [itemsLoading, setItemsLoading] = useState(false);
   const [wrongPlaceAssetId, setWrongPlaceAssetId] = useState<string | null>(null);
   const [actualLocationId, setActualLocationId] = useState('');
+  // Catalog-style column filters for both lists (prefixes keep their address keys apart).
+  const cycleFilters = useListFilters(
+    cycles.data?.items ?? [],
+    [
+      { key: 'location', title: 'Location', value: (c) => c.locationName },
+      { key: 'status', title: 'Status', value: (c) => c.status },
+    ],
+    'cycle_',
+  );
+  const itemFilters = useListFilters(
+    items,
+    [
+      { key: 'location', title: 'Expected location', value: (i) => i.expectedLocation },
+      { key: 'status', title: 'Status', value: (i) => i.verificationStatus },
+    ],
+    'item_',
+  );
 
   async function startCycle(event: FormEvent) {
     event.preventDefault();
@@ -236,16 +254,18 @@ export function Verification() {
           Start a cycle for a location, then scan or select each item and mark it found, not found,
           or wrong place.
         </p>
+        <div className="mb-2 flex justify-end">{cycleFilters.button}</div>
+        {cycleFilters.chips}
         {cycles.isPending ? (
           <Loading />
-        ) : cycles.data?.items.length ? (
+        ) : cycleFilters.filtered.length ? (
           <div className={tableWrapClass}>
             <table className={cx(tableClass, 'category-table')}>
               <thead>
                 <tr>
                   <th>Cycle</th>
-                  <th>Location</th>
-                  <th>Status</th>
+                  <th>Location{cycleFilters.funnel('location')}</th>
+                  <th>Status{cycleFilters.funnel('status')}</th>
                   <th>Started</th>
                   <th>Items</th>
                   <th>Verified</th>
@@ -255,7 +275,7 @@ export function Verification() {
                 </tr>
               </thead>
               <tbody>
-                {cycles.data.items.map((c) => (
+                {cycleFilters.filtered.map((c) => (
                   <tr key={c.id}>
                     <td className="mono">{c.cycleId}</td>
                     <td>{c.locationName}</td>
@@ -297,7 +317,7 @@ export function Verification() {
             </table>
           </div>
         ) : (
-          <Empty title="No verification cycles yet" />
+          <Empty title={cycleFilters.active ? 'Nothing matches these filters' : 'No verification cycles yet'} />
         )}
         <div className="form-grid" style={{ marginTop: 20 }}>
           <Select
@@ -341,22 +361,24 @@ export function Verification() {
             Mark each item as found, not found, or wrong place. Items already verified are shown
             below.
           </p>
+          <div className="mb-2 flex justify-end">{itemFilters.button}</div>
+          {itemFilters.chips}
           {itemsLoading ? (
             <Loading />
-          ) : items.length ? (
+          ) : itemFilters.filtered.length ? (
             <div className={tableWrapClass}>
               <table className={cx(tableClass, 'category-table')}>
                 <thead>
                   <tr>
                     <th>Asset</th>
                     <th>Description</th>
-                    <th>Expected location</th>
-                    <th>Status</th>
+                    <th>Expected location{itemFilters.funnel('location')}</th>
+                    <th>Status{itemFilters.funnel('status')}</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {items.map((item) => (
+                  {itemFilters.filtered.map((item) => (
                     <tr key={item.id}>
                       <td className="mono">{item.assetCode}</td>
                       <td>{item.assetDescription}</td>
@@ -447,7 +469,7 @@ export function Verification() {
               </table>
             </div>
           ) : (
-            <Empty title="No items in this cycle" />
+            <Empty title={itemFilters.active ? 'Nothing matches these filters' : 'No items in this cycle'} />
           )}
           <div className="form-actions" style={{ marginTop: 12 }}>
             <button

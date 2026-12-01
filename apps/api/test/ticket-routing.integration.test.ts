@@ -167,6 +167,18 @@ describe('ticket routing PostgreSQL integration', { skip: !connection, concurren
     assert.ok(!filtered.items.some((t: any) => t.id === ticket.id));
     const own = await service.tickets(request(employee), { limit: '100' });
     assert.ok(own.items.some((t: any) => t.id === ticket.id));
+    // Column filters take several values, like the catalog.
+    const has = async (q: Record<string, string>) =>
+      (await service.tickets(request(superAdmin), { limit: '100', ...q })).items.some((t: any) => t.id === ticket.id);
+    assert.equal(await has({ teamId: `${ADM},${IT}` }), true);
+    assert.equal(await has({ status: `${ticket.status},COMPLETED` }), true);
+    assert.equal(await has({ status: 'COMPLETED' }), false);
+    assert.equal(await has({ priority: `${ticket.priority},HIGH` }), true);
+    assert.equal(await has({ ownership: 'unassigned' }), !ticket.ownerId);
+    assert.equal(await has({ ownership: 'assigned,unassigned' }), true);
+    await assert.rejects(service.tickets(request(superAdmin), { priority: 'URGENT' }), status(400));
+    await assert.rejects(service.tickets(request(superAdmin), { teamId: 'nope' }), status(400));
+    await assert.rejects(service.tickets(request(superAdmin), { ownership: 'mine' }), status(400));
   });
 
   it('technician sees only assets on tickets assigned to them and no private fields', async () => {

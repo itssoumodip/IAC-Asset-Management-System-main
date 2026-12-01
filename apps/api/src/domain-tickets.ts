@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   UnprocessableEntityException,
@@ -12,6 +13,7 @@ import { can } from './policy';
 import {
   camel,
   canWorkTicket,
+  filterList,
   found,
   id,
   idempotent,
@@ -77,20 +79,47 @@ export class TicketDomain extends AssetDomain {
     return camel(row);
   }
   async tickets(req: AuthRequest, query: any) {
-    const p = requestPage(query, ['created_at', 'id']);
+    // Column filters take one value or several, comma-separated (like the asset catalog). They are
+    // read and checked here so the shared paging rules stay as they are for other lists.
+    const raw: Record<string, unknown> = { ...(query ?? {}) };
+    const take = (key: string) => {
+      const value = raw[key];
+      delete raw[key];
+      if (value == null || value === '') return [] as string[];
+      if (typeof value !== 'string' || value.length > 3800) throw new BadRequestException(`Invalid ${key} filter`);
+      return filterList(value);
+    };
+    const lists = {
+      status: take('status'),
+      category: take('category'),
+      priority: take('priority'),
+      teamId: take('teamId'),
+      ownership: take('ownership'),
+    };
+    if (lists.priority.some((v) => !['LOW', 'MEDIUM', 'HIGH'].includes(v))) throw new BadRequestException('Invalid priority filter');
+    if (lists.teamId.some((v) => !uuid.safeParse(v).success)) throw new BadRequestException('Invalid team filter');
+    if (lists.ownership.some((v) => v !== 'assigned' && v !== 'unassigned')) throw new BadRequestException('Invalid ownership filter');
+    if ([...lists.status, ...lists.category].some((v) => v.length > 100)) throw new BadRequestException('Invalid filter');
+    const p = requestPage(raw, ['created_at', 'id']);
     const values: any[] = [];
     const where = [ticketScope(req.user, values)];
     for (const [key, col] of [
       ['status', 'status'],
       ['category', 'category'],
       ['priority', 'priority'],
-      ['ownerId', 'owner_id'],
       ['teamId', 'team_id'],
     ] as const)
-      if (p[key]) {
-        values.push(p[key]);
-        where.push(`t.${col}=$${values.length}`);
+      if (lists[key].length) {
+        values.push(lists[key]);
+        where.push(`t.${col}=ANY($${values.length}::${key === 'teamId' ? 'uuid' : 'text'}[])`);
       }
+    if (p.ownerId) {
+      values.push(p.ownerId);
+      where.push(`t.owner_id=$${values.length}`);
+    }
+    // Ownership column: someone has taken it / nobody has yet (both chosen = no filter).
+    if (lists.ownership.length === 1)
+      where.push(lists.ownership[0] === 'assigned' ? 't.owner_id IS NOT NULL' : 't.owner_id IS NULL');
     // Dashboard "Support requests without an owner": open tickets nobody has taken yet.
     if (p.unowned) where.push("t.owner_id IS NULL AND t.status<>'COMPLETED'");
     if (p.q) {

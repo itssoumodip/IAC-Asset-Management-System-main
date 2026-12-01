@@ -10,6 +10,7 @@ import { can } from '../session';
 import type { AssignablePerson } from '../types';
 import { PersonPicker } from './PersonPicker';
 import { locationLabel, useReferences } from './References';
+import { useListFilters } from './ColumnFilter';
 import {
   Badge,
   Empty,
@@ -49,6 +50,11 @@ interface AssetBrief {
   status: string;
   locationId: string | null;
   locationName: string | null;
+  category?: string;
+  condition?: string;
+  manufacturer?: string | null;
+  model?: string | null;
+  serialNumber?: string | null;
 }
 
 interface ActivityRow {
@@ -298,6 +304,38 @@ function StoreWorkspace() {
     },
   });
   const issuableAssets = storeStock.data ?? [];
+  // "In store now": everything In Store or Ready to Assign, wherever it is kept.
+  const [stockSearch, setStockSearch] = useState('');
+  const placeName = (id: string | null) => {
+    const loc = id ? refs.data?.locations.find((l) => l.id === id) : undefined;
+    return loc ? locationLabel(loc) : null;
+  };
+  // Catalog-style column filters (kept in the address; "stock_" keeps them apart from the list below).
+  const stockFilters = useListFilters(
+    issuableAssets,
+    [
+      { key: 'type', title: 'Subcategory', value: (a) => a.assetType },
+      { key: 'brand', title: 'Brand', value: (a) => a.manufacturer },
+      { key: 'place', title: 'Kept at', value: (a) => placeName(a.locationId) },
+      { key: 'status', title: 'Status', value: (a) => a.status },
+    ],
+    'stock_',
+  );
+  const stockRows = stockFilters.filtered
+    .filter((a) => {
+      const term = stockSearch.trim().toLowerCase();
+      return (
+        !term ||
+        [a.assetCode, a.description, a.assetType, a.manufacturer, a.model, a.serialNumber, placeName(a.locationId)].some((v) =>
+          v?.toLowerCase().includes(term),
+        )
+      );
+    })
+    .sort((a, b) => a.assetType.localeCompare(b.assetType) || a.assetCode.localeCompare(b.assetCode));
+  function startIssue(assetId: string) {
+    setIssueAssetId(assetId);
+    document.getElementById('issue-to-staff')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
 
   const summary = useQuery({
     queryKey: ['store-summary'],
@@ -311,7 +349,15 @@ function StoreWorkspace() {
     if (action.isSuccess) refreshAll();
   }, [action.isSuccess]);
   const [withStaffSearch, setWithStaffSearch] = useState('');
-  const staffRows = (returns.data?.items ?? []).filter((a) => {
+  const staffFilters = useListFilters(
+    returns.data?.items ?? [],
+    [
+      { key: 'holder', title: 'Held by', value: (a) => a.userName },
+      { key: 'status', title: 'Status', value: (a) => a.status },
+    ],
+    'staff_',
+  );
+  const staffRows = staffFilters.filtered.filter((a) => {
     const term = withStaffSearch.trim().toLowerCase();
     return !term || [a.assetCode, a.description, a.userName, a.userEmail].some((v) => v?.toLowerCase().includes(term));
   });
@@ -337,7 +383,6 @@ function StoreWorkspace() {
           <StatTile label="Received" value={n(s?.receivedLast4Weeks)} detail="Last 4 weeks, incl. returns" />
           <StatTile label="Issued" value={n(s?.issuedLast4Weeks)} detail="Last 4 weeks" />
         </div>
-
         <div className="grid gap-6 lg:grid-cols-3">
           <Card title="Store movements, last 8 weeks">
             <PairedColumnChart
@@ -373,6 +418,76 @@ function StoreWorkspace() {
             />
           </Card>
         </div>
+
+        {/* What is actually in the store: every In Store / Ready to Assign asset, wherever it sits. */}
+        <Panel
+          title="In store now"
+          action={
+            <span className="text-sm text-gray-500">
+              {n(issuableAssets.length)} available to issue
+              {issuableAssets.length > stockRows.length ? ` · ${n(stockRows.length)} shown` : ''}
+            </span>
+          }
+        >
+          <div className="mb-4 flex flex-wrap items-end gap-3">
+            <input
+              type="search"
+              className={cx(inputClass, 'min-w-56 flex-1')}
+              placeholder="Search asset ID, description, brand, model, serial or place"
+              value={stockSearch}
+              onChange={(e) => setStockSearch(e.target.value)}
+              aria-label="Search assets in store"
+            />
+            {stockFilters.button}
+          </div>
+          {stockFilters.chips}
+          {storeStock.isPending ? (
+            <Loading />
+          ) : stockRows.length ? (
+            <div className={tableWrapClass}>
+              <table className={tableClass}>
+                <thead>
+                  <tr>
+                    <th>Asset</th>
+                    <th>Subcategory{stockFilters.funnel('type')}</th>
+                    <th>Brand / model{stockFilters.funnel('brand')}</th>
+                    <th>Kept at{stockFilters.funnel('place')}</th>
+                    <th>Status{stockFilters.funnel('status')}</th>
+                    <th aria-label="Actions" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {stockRows.map((a) => (
+                    <tr key={a.id}>
+                      <td>
+                        <Link to={`/assets/${a.id}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
+                          {a.assetCode}
+                        </Link>
+                        <span className="block max-w-72 truncate text-sm text-gray-700">{a.description}</span>
+                      </td>
+                      <td className="text-sm">{a.assetType}</td>
+                      <td className="text-sm">{[a.manufacturer, a.model].filter(Boolean).join(' ') || '—'}</td>
+                      <td className="text-sm">{placeName(a.locationId) ?? <span className="text-gray-400">No place set</span>}</td>
+                      <td>
+                        <Badge value={a.status} />
+                      </td>
+                      <td className="text-right">
+                        <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => startIssue(a.id)}>
+                          Issue
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty title={stockSearch || stockFilters.active ? 'Nothing matches' : 'Nothing is in store'}>
+              {stockSearch || stockFilters.active ? 'Try another search or remove a filter.' : 'Receive an asset into store to see it here.'}
+            </Empty>
+          )}
+        </Panel>
+
 
         <div className="grid gap-6 lg:grid-cols-2">
           <Card title="Receive into store">
@@ -455,6 +570,7 @@ function StoreWorkspace() {
             </div>
           </Card>
 
+          <div id="issue-to-staff" className="scroll-mt-24">
           <Card title="Issue to staff">
             <p className="mb-4 text-sm text-gray-500">
               Pick an asset that is in store or ready, choose the person, and record the handover reason.
@@ -504,6 +620,7 @@ function StoreWorkspace() {
               </div>
             </div>
           </Card>
+          </div>
         </div>
 
         <Panel title="Store locations">
@@ -544,9 +661,14 @@ function StoreWorkspace() {
               </table>
             </div>
           ) : (
-            <Empty title="No store locations yet">
-              Add a location with level Store or Rack on the Locations page to start receiving stock.
-            </Empty>
+            <p className="text-sm text-gray-500">
+              No location is set up as a Store or Rack yet, so stock is listed under “In store now” wherever it is kept. To
+              track shelves, add a location with level Store or Rack on the{' '}
+              <Link to="/locations" className="text-navy-700">
+                Locations
+              </Link>{' '}
+              page.
+            </p>
           )}
         </Panel>
 
@@ -554,14 +676,18 @@ function StoreWorkspace() {
           title="Assets with staff"
           action={<span className="text-sm text-gray-500">{n(returns.data?.items.length)} out · receive one back when it is returned</span>}
         >
-          <input
-            type="search"
-            className={cx(inputClass, 'mb-4 max-w-md')}
-            placeholder="Search asset, person or email"
-            value={withStaffSearch}
-            onChange={(e) => setWithStaffSearch(e.target.value)}
-            aria-label="Search assets with staff"
-          />
+          <div className="mb-4 flex flex-wrap items-center gap-3">
+            <input
+              type="search"
+              className={cx(inputClass, 'max-w-md flex-1')}
+              placeholder="Search asset, person or email"
+              value={withStaffSearch}
+              onChange={(e) => setWithStaffSearch(e.target.value)}
+              aria-label="Search assets with staff"
+            />
+            {staffFilters.button}
+          </div>
+          {staffFilters.chips}
           {returns.isPending ? (
             <Loading />
           ) : staffRows.length ? (
@@ -570,8 +696,8 @@ function StoreWorkspace() {
                 <thead>
                   <tr>
                     <th>Asset</th>
-                    <th>Held by</th>
-                    <th>Status</th>
+                    <th>Held by{staffFilters.funnel('holder')}</th>
+                    <th>Status{staffFilters.funnel('status')}</th>
                     <th>Since</th>
                     <th aria-label="Actions" />
                   </tr>

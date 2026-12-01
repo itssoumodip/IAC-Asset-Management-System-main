@@ -7,6 +7,7 @@ import { can, useSession } from '../session';
 import type { AssignablePerson } from '../types';
 import { BarList, Card, ColumnChart, PairedColumnChart, StatTile } from './charts';
 import { useReferences } from './References';
+import { useListFilters } from './ColumnFilter';
 import {
   Drawer,
   Empty,
@@ -494,6 +495,12 @@ export function Maintenance() {
     enabled: can(user, 'ticket.work'),
     placeholderData: (previous) => previous,
   });
+  // Column filters (before the permission return: hooks always run in the same order).
+  const list = useListFilters(query.data?.items ?? [], [
+    { key: 'task', title: 'Task', value: (s) => s.title },
+    { key: 'repeats', title: 'Repeats', value: (s) => everyLabel(s.intervalDays) },
+    { key: 'assigned', title: 'Assigned to', value: (s) => s.assignedName },
+  ]);
   if (!can(user, 'ticket.work'))
     return (
       <Panel>
@@ -501,7 +508,7 @@ export function Maintenance() {
       </Panel>
     );
   const summary = query.data?.summary;
-  const items = query.data?.items ?? [];
+  const items = list.filtered;
   const refresh = () => void query.refetch();
 
   return (
@@ -546,7 +553,9 @@ export function Maintenance() {
               {v.label}
             </button>
           ))}
+          <span className="ml-auto">{list.button}</span>
         </div>
+        {list.chips}
         {query.isPending ? (
           <Loading label="Loading maintenance…" />
         ) : items.length ? (
@@ -555,10 +564,10 @@ export function Maintenance() {
               <thead>
                 <tr>
                   <th>Asset</th>
-                  <th>Task</th>
-                  <th>Repeats</th>
+                  <th>Task{list.funnel('task')}</th>
+                  <th>Repeats{list.funnel('repeats')}</th>
                   <th>Next due</th>
-                  <th>Assigned to</th>
+                  <th>Assigned to{list.funnel('assigned')}</th>
                   <th>Last done</th>
                   <th>
                     <span className="sr-only">Actions</span>

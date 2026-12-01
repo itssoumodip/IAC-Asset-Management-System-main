@@ -120,6 +120,22 @@ describe('warranty, AMC and insurance registers', { skip: !connection, concurren
     await assert.rejects(reports.warrantyExpiry({ user: admin } as any, { show: 'everything' }));
   });
 
+  it('takes several values per column filter, like the catalog (state, team, subcategory, location)', async () => {
+    const ids_ = async (q: Record<string, string>) =>
+      (await reports.warrantyExpiry({ user: admin } as any, { q: tag, ...q })).items.map((r: any) => r.id).sort();
+    // Ending within 30 days OR not recorded: both live test assets.
+    assert.deepEqual(await ids_({ show: 'due30,missing' }), [ids.it, ids.adm].sort());
+    assert.deepEqual(await ids_({ teamId: `${IT_TEAM_ID},${ADM_TEAM_ID}` }), [ids.it, ids.adm].sort());
+    assert.deepEqual(await ids_({ teamId: ADM_TEAM_ID }), [ids.adm]);
+    assert.deepEqual(await ids_({ assetType: 'Laptop,Desktop' }), [ids.it, ids.adm].sort());
+    assert.deepEqual(await ids_({ assetType: 'Desktop' }), []);
+    // Neither test asset has a location.
+    assert.deepEqual(await ids_({ locationId: 'none' }), [ids.it, ids.adm].sort());
+    assert.deepEqual(await ids_({ locationId: randomUUID() }), []);
+    await assert.rejects(reports.warrantyExpiry({ user: admin } as any, { show: 'due30,everything' }));
+    await assert.rejects(reports.warrantyExpiry({ user: admin } as any, { teamId: 'not-a-team' }));
+  });
+
   it('counts warranty, AMC and insurance in the database, scoped like the list', async () => {
     const member = actor(['EMPLOYEE'], [{ teamId: ADM_TEAM_ID, teamCode: 'ADM', level: 'MEMBER' }]);
     const all = await reports.warrantySummary({ user: admin } as any);

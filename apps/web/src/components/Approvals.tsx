@@ -3,6 +3,7 @@ import { useQueries } from '@tanstack/react-query';
 import { api } from '../api';
 import { useAction } from '../hooks';
 import { useSession } from '../session';
+import { useListFilters } from './ColumnFilter';
 import {
   Badge,
   Empty,
@@ -61,7 +62,14 @@ export function Approvals() {
   const query = queueQueries[activeIndex];
 
   const items = query.data?.items ?? [];
-  const pending = items.filter((item) => item.status === 'PENDING');
+  const allPending = items.filter((item) => item.status === 'PENDING');
+  // Column filters (before the early returns: hooks must always run in the same order).
+  const list = useListFilters(allPending, [
+    { key: 'request', title: 'Request', value: (i) => i.action },
+    { key: 'who', title: 'Who', value: (i) => i.requester },
+    { key: 'role', title: 'Role', value: (i) => i.requesterRole },
+  ]);
+  const pending = list.filtered;
 
   if (query.isPending) return <Loading label="Loading approvals…" />;
   if (query.error) return <ErrorNotice error={query.error} />;
@@ -135,15 +143,20 @@ export function Approvals() {
           );
         })}
       </nav>
-      <Panel title={`${TAB_LABELS[tab]} (${pending.length} pending)`}>
+      <Panel
+        title={`${TAB_LABELS[tab]} (${allPending.length} pending)`}
+        action={list.active ? <span className="text-sm text-gray-500">{pending.length} shown</span> : undefined}
+      >
+        <div className="mb-2 flex justify-end">{list.button}</div>
+        {list.chips}
         {pending.length ? (
           <div className={tableWrapClass}>
             <table className={cx(tableClass, 'approval-table')}>
               <thead>
                 <tr>
-                  <th>Request</th>
-                  <th>Who</th>
-                  <th>Role</th>
+                  <th>Request{list.funnel('request')}</th>
+                  <th>Who{list.funnel('who')}</th>
+                  <th>Role{list.funnel('role')}</th>
                   <th>Before → After</th>
                   <th>When</th>
                   <th>Actions</th>
@@ -196,8 +209,8 @@ export function Approvals() {
             </table>
           </div>
         ) : (
-          <Empty title="No pending approvals">
-            All {TAB_LABELS[tab].toLowerCase()} are up to date.
+          <Empty title={list.active ? 'Nothing matches these filters' : 'No pending approvals'}>
+            {list.active ? 'Remove a filter to see more.' : `All ${TAB_LABELS[tab].toLowerCase()} are up to date.`}
           </Empty>
         )}
         {pending.length > 0 && (

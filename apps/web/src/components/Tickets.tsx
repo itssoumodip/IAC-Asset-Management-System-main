@@ -10,6 +10,7 @@ import { fetchAllPages } from '../transfer-files';
 import { TICKET_LIMITS, preparePhoto } from '../photo-prepare';
 import { BulkTransfer, ExportRecords, FormTransfer } from './DataTransfer';
 import { SupportInsights } from './SupportInsights';
+import { ColumnFilter, FilterChips, FiltersButton, fromList, toList, type FilterGroup } from './ColumnFilter';
 import {
   useReferences,
   ReferenceSelect,
@@ -31,7 +32,7 @@ import {
   buttonClass,
   noticeClass,
   cx,
-  filterBarClass,
+  inputClass,
   tableWrapClass,
   linkClass,
   actionsClass,
@@ -65,14 +66,27 @@ export function TicketList() {
   const teamName = (id?: string) => teams.find((t) => t.id === id)?.name ?? '';
   const [params, setParams] = useSearchParams();
   const notice = (useLocation().state as { notice?: string } | null)?.notice;
+  // Column filters: one value or several, comma-separated, sent to the server (the list loads
+  // in pages, so filtering in the browser would miss tickets not loaded yet).
   const status = params.get('status') ?? '';
   const priority = params.get('priority') ?? '';
   const teamId = params.get('teamId') ?? '';
+  const ownership = params.get('ownership') ?? '';
+  const q = params.get('q') ?? '';
   const unowned = params.get('unowned') === '1' ? '1' : '';
+  const [search, setSearch] = useState(q);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (search.trim() !== q) filter('q', search.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
   const query = usePages<Ticket>('/tickets', {
     status: status || undefined,
     priority: priority || undefined,
     teamId: teamId || undefined,
+    ownership: ownership || undefined,
+    q: q || undefined,
     unowned: unowned || undefined,
   });
   const items = query.data?.pages.flatMap((page) => page.items) ?? [];
@@ -80,8 +94,49 @@ export function TicketList() {
     const next = new URLSearchParams(params);
     if (value) next.set(name, value);
     else next.delete(name);
-    setParams(next);
+    setParams(next, { replace: true });
   }
+  const filterGroups: FilterGroup[] = [
+    {
+      key: 'status',
+      title: 'Status',
+      options: referenceOptions(refs.data, 'TICKET_STATUS', true).map((v) => ({ value: v.code, label: v.label })),
+      selected: toList(status),
+    },
+    {
+      key: 'priority',
+      title: 'Priority',
+      options: referenceOptions(refs.data, 'TICKET_PRIORITY', true).map((v) => ({ value: v.code, label: v.label })),
+      selected: toList(priority),
+    },
+    ...(staff
+      ? [
+          { key: 'teamId', title: 'Team', options: teams.map((t) => ({ value: t.id, label: t.name })), selected: toList(teamId) },
+          {
+            key: 'ownership',
+            title: 'Ownership',
+            options: [
+              { value: 'assigned', label: 'Assigned' },
+              { value: 'unassigned', label: 'Unassigned' },
+            ],
+            selected: toList(ownership),
+          },
+        ]
+      : []),
+  ];
+  const groupOf = (key: string) => filterGroups.find((g) => g.key === key)!;
+  const funnel = (key: string) => (
+    <ColumnFilter title={groupOf(key).title} options={groupOf(key).options} selected={groupOf(key).selected} onApply={(v) => filter(key, fromList(v))} />
+  );
+  const applyGroups = (next: Record<string, string[]>) => {
+    const out = new URLSearchParams(params);
+    for (const [key, values] of Object.entries(next)) {
+      if (values.length) out.set(key, fromList(values));
+      else out.delete(key);
+    }
+    setParams(out, { replace: true });
+  };
+  const filtered = Boolean(status || priority || teamId || ownership || q);
   return (
     <>
       <PageTitle
@@ -115,6 +170,8 @@ export function TicketList() {
               status: status || undefined,
               priority: priority || undefined,
               teamId: teamId || undefined,
+              ownership: ownership || undefined,
+              q: q || undefined,
             })
           ).map((item) =>
             Object.fromEntries(ticketExportColumns.map((key) => [key, item[key] ?? ''])),
@@ -138,49 +195,33 @@ export function TicketList() {
         </div>
       ) : null}
       <Panel>
-        <div className={filterBarClass}>
-          <Field label="Status" htmlFor="ticket-status-filter">
-            <ReferenceSelect
-              refs={refs.data}
-              kind="TICKET_STATUS"
-              id="ticket-status-filter"
-              value={status}
-              onChange={(value) => filter('status', value)}
-              required={false}
-              allowEmpty
-              includeInactive
-            />
-          </Field>
-          <Field label="Priority" htmlFor="ticket-priority-filter">
-            <ReferenceSelect
-              refs={refs.data}
-              kind="TICKET_PRIORITY"
-              id="ticket-priority-filter"
-              value={priority}
-              onChange={(value) => filter('priority', value)}
-              required={false}
-              allowEmpty
-              includeInactive
-            />
-          </Field>
-          {staff ? (
-            <Select
-              label="Team"
-              htmlFor="ticket-team-filter"
-              value={teamId}
-              onChange={(value) => filter('teamId', value)}
-              options={[
-                { value: '', label: 'All my queues' },
-                ...teams.map((t) => ({ value: t.id, label: t.name })),
-              ]}
-            />
-          ) : null}
-          <p className="muted filter-hint">
-            {staff
-              ? 'Public replies notify the employee. Internal notes stay with your team.'
-              : 'Your tickets remain available after equipment is returned.'}
-          </p>
+        {/* Same toolbar as the asset catalog: search here, filters on each column. */}
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <input
+            type="search"
+            className={cx(inputClass, 'min-w-56 flex-1')}
+            placeholder="Search ticket number or subject"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            aria-label="Search tickets"
+          />
+          <div className="flex-none md:hidden">
+            <FiltersButton groups={filterGroups} onApply={applyGroups} />
+          </div>
         </div>
+        <FilterChips
+          groups={filterGroups}
+          onRemove={(key, value) => filter(key, fromList(groupOf(key).selected.filter((v) => v !== value)))}
+          onClearAll={() => {
+            setSearch('');
+            applyGroups({ status: [], priority: [], teamId: [], ownership: [], q: [] });
+          }}
+        />
+        <p className="mb-3 text-xs text-gray-500">
+          {staff
+            ? 'Public replies notify the employee. Internal notes stay with your team.'
+            : 'Your tickets remain available after equipment is returned.'}
+        </p>
         <ErrorNotice
           error={query.error}
           retry={() => {
@@ -195,11 +236,11 @@ export function TicketList() {
               <thead>
                 <tr>
                   <th>Ticket / subject</th>
-                  <th>Status</th>
-                  <th>Priority</th>
+                  <th>Status{funnel('status')}</th>
+                  <th>Priority{funnel('priority')}</th>
                   <th>Updated</th>
-                  {staff ? <th>Team</th> : null}
-                  {staff ? <th>Ownership</th> : null}
+                  {staff ? <th>Team{funnel('teamId')}</th> : null}
+                  {staff ? <th>Ownership{funnel('ownership')}</th> : null}
                   <th>
                     <span className="sr-only">View</span>
                   </th>
@@ -243,7 +284,7 @@ export function TicketList() {
           </div>
         ) : !query.error ? (
           <Empty
-            title="No tickets here"
+            title={filtered ? 'No tickets match these filters' : 'No tickets here'}
             action={
               <Link className={buttonClass('secondary')} to="/tickets/new">
                 Raise a ticket

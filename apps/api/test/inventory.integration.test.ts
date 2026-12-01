@@ -162,6 +162,8 @@ describe('inventory HTTP integration', { skip: !connection, concurrency: false }
       { total: 2, inStore: 0, ready: 0, assigned: 2, other: 0 },
     );
     assert.equal(r.stock_status, 'Out of stock');
+    // "Kept at": every counted asset is in exactly one place (removed ones are not counted).
+    assert.equal(r.places.reduce((n: number, p: any) => n + p.count, 0), r.total_count);
   });
 
   it('filters by q, category, team and location (including children)', async () => {

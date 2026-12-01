@@ -1,14 +1,22 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { can, useSession } from '../session';
+import {
+  ColumnFilter,
+  ColumnsMenu,
+  FilterChips,
+  FiltersButton,
+  SortMenu,
+  fromList,
+  toList,
+  type FilterGroup,
+} from './ColumnFilter';
 import {
   Badge,
   Empty,
   ErrorNotice,
-  Field,
-  filterBarClass,
   inputClass,
   linkClass,
   Loading,
@@ -36,6 +44,8 @@ interface InventoryRow {
   other_count: number;
   min_in_store: number;
   stock_status: string;
+  /** Where this product type is kept: place name and how many there, most first. */
+  places?: { name: string; count: number }[];
 }
 
 interface InventoryResponse {
@@ -99,50 +109,134 @@ function MinCell({ item, canEdit }: { item: InventoryRow; canEdit: boolean }) {
   );
 }
 
+/** Columns that can be shown or hidden (Product type is always shown). */
+const INVENTORY_COLUMNS = [
+  { key: 'category', label: 'Category' },
+  { key: 'team', label: 'Team' },
+  { key: 'places', label: 'Kept at' },
+  { key: 'stock', label: 'Stock' },
+  { key: 'total', label: 'Total' },
+  { key: 'inStore', label: 'In store' },
+  { key: 'ready', label: 'Ready' },
+  { key: 'assigned', label: 'Assigned' },
+  { key: 'other', label: 'Other' },
+  { key: 'min', label: 'Minimum' },
+] as const;
+type InventoryColumn = (typeof INVENTORY_COLUMNS)[number]['key'];
+const DEFAULT_COLUMNS: InventoryColumn[] = INVENTORY_COLUMNS.map((c) => c.key);
+// v2: "Kept at" added; a list saved before it existed would hide it.
+const COLUMNS_KEY = 'iac.inventory.columns.v2';
+/** Filters kept in the address, like the asset catalog. */
+const FILTER_KEYS = ['type', 'category', 'team', 'stock'] as const;
+
 export function Inventory() {
   const { user } = useSession();
   const refs = useReferences();
-  const [q, setQ] = useState('');
-  const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('');
-  const [team, setTeam] = useState('');
-  const [locationId, setLocationId] = useState('');
-  const [status, setStatus] = useState<StatusView>('all');
-  const [categories, setCategories] = useState<string[]>([]);
+  const [params, setParams] = useSearchParams();
+  const [q, setQ] = useState(params.get('q') ?? '');
+  const search = params.get('q') ?? '';
+  const locationId = params.get('locationId') ?? '';
+  const allTeams = params.get('allTeams') === 'true';
+  const status: StatusView = params.get('view') === 'low' || params.get('view') === 'out' ? (params.get('view') as StatusView) : 'all';
+  const sort = params.get('sort') ?? 'total';
+  const picked = (key: string) => toList(params.get(key));
+  const setParam = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  };
+  const setStatus = (view: StatusView) => setParam('view', view === 'all' ? '' : view);
+  const [columns, setColumns] = useState<InventoryColumn[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(COLUMNS_KEY) ?? 'null');
+      return Array.isArray(saved) ? saved.filter((k) => DEFAULT_COLUMNS.includes(k)) : DEFAULT_COLUMNS;
+    } catch {
+      return DEFAULT_COLUMNS;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(COLUMNS_KEY, JSON.stringify(columns));
+    } catch {
+      // Still applies for this visit.
+    }
+  }, [columns]);
+  const show = (key: InventoryColumn) => columns.includes(key);
 
   useEffect(() => {
-    const timer = setTimeout(() => setSearch(q.trim()), 250);
+    const timer = setTimeout(() => {
+      if (q.trim() !== search) setParam('q', q.trim());
+    }, 250);
     return () => clearTimeout(timer);
-  }, [q]);
+  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const params = new URLSearchParams();
-  if (search) params.set('q', search);
-  if (category) params.set('category', category);
-  if (team === ALL_TEAMS) params.set('allTeams', 'true');
-  else if (team) params.set('owningTeamId', team);
-  if (locationId) params.set('locationId', locationId);
-  if (status !== 'all') params.set('status', status);
-  const qs = params.toString();
+  // Server side: search, location, team scope and the low / out view. Column filters run on the rows.
+  const apiParams = new URLSearchParams();
+  if (search) apiParams.set('q', search);
+  if (allTeams) apiParams.set('allTeams', 'true');
+  if (locationId) apiParams.set('locationId', locationId);
+  if (status !== 'all') apiParams.set('status', status);
+  const qs = apiParams.toString();
 
   const query = useQuery({
     queryKey: ['inventory', qs],
     queryFn: ({ signal }) => api<InventoryResponse>(`/inventory${qs ? `?${qs}` : ''}`, { signal }),
     placeholderData: (previous) => previous,
   });
-  const rows = query.data?.items ?? [];
+  const allRows = query.data?.items ?? [];
   const summary = query.data?.summary;
   const defaultOwn = query.data?.defaultScope === 'own';
 
-  useEffect(() => {
-    if (!rows.length) return;
-    setCategories((known) => {
-      const next = new Set(known);
-      for (const row of rows) next.add(row.category);
-      return next.size === known.length ? known : [...next].sort();
-    });
-  }, [rows]);
+  const count = (pick: (r: InventoryRow) => string) => {
+    const map = new Map<string, number>();
+    for (const r of allRows) map.set(pick(r), (map.get(pick(r)) ?? 0) + 1);
+    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  };
+  const filterGroups: FilterGroup[] = [
+    { key: 'type', title: 'Product type', options: count((r) => r.asset_type || 'Unspecified').map(([v, n]) => ({ value: v, label: `${v} (${n})` })), selected: picked('type') },
+    { key: 'category', title: 'Category', options: count((r) => r.category).map(([v, n]) => ({ value: v, label: `${v} (${n})` })), selected: picked('category') },
+    { key: 'team', title: 'Team', options: count((r) => r.team_code).map(([v, n]) => ({ value: v, label: `${v} (${n})` })), selected: picked('team') },
+    { key: 'stock', title: 'Stock', options: count((r) => r.stock_status).map(([v, n]) => ({ value: v, label: `${v} (${n})` })), selected: picked('stock') },
+  ];
+  // Location is filtered on the server (it decides which assets a row counts), with everything
+  // inside a chosen place included. Shown as the "Kept at" column's funnel, like the catalog.
+  const locationGroup: FilterGroup = {
+    key: 'locationId',
+    title: 'Kept at',
+    options: [
+      { value: 'none', label: 'No location' },
+      ...(refs.data?.locations ?? [])
+        .filter((item) => item.active)
+        .map((item) => ({ value: item.id, label: locationLabel(item) }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    ],
+    selected: toList(locationId),
+  };
+  filterGroups.push(locationGroup);
+  const groupOf = (key: string) => filterGroups.find((g) => g.key === key)!;
+  const setList = (key: string, values: string[]) => setParam(key, fromList(values));
+  const matches = (key: string, value: string) => !picked(key).length || picked(key).includes(value);
+  const available = (r: InventoryRow) => r.in_store_count + r.ready_count;
+  const rows = allRows
+    .filter(
+      (r) =>
+        matches('type', r.asset_type || 'Unspecified') &&
+        matches('category', r.category) &&
+        matches('team', r.team_code) &&
+        matches('stock', r.stock_status),
+    )
+    .sort((a, b) =>
+      sort === 'type'
+        ? (a.asset_type || '').localeCompare(b.asset_type || '')
+        : sort === 'available'
+          ? available(b) - available(a)
+          : sort === 'short'
+            ? available(a) - a.min_in_store - (available(b) - b.min_in_store)
+            : b.total_count - a.total_count,
+    );
 
-  const filtered = Boolean(search || category || team || locationId || status !== 'all');
+  const filtered = Boolean(search || locationId || status !== 'all' || FILTER_KEYS.some((k) => picked(k).length));
   const totals = rows.reduce(
     (t, r) => ({
       total: t.total + r.total_count,
@@ -262,65 +356,73 @@ export function Inventory() {
         </div>
       ) : null}
       <Panel title="Stock by product type">
-        <div className={filterBarClass}>
-          <Field label="Search" htmlFor="inventory-q">
-            <input
-              id="inventory-q"
-              className={inputClass}
-              type="search"
-              placeholder="Category or product type"
-              value={q}
-              onChange={(event) => setQ(event.target.value)}
+        {/* Same toolbar as the asset catalog: search, sort, columns; filters on each column. */}
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <input
+            type="search"
+            className={cx(inputClass, 'min-w-56 flex-1')}
+            placeholder="Search category or product type"
+            value={q}
+            onChange={(event) => setQ(event.target.value)}
+            aria-label="Search inventory"
+          />
+          <SortMenu
+            value={sort}
+            onChange={(value) => setParam('sort', value === 'total' ? '' : value)}
+            options={[
+              { value: 'total', label: 'Most assets' },
+              { value: 'available', label: 'Most available' },
+              { value: 'short', label: 'Furthest below minimum' },
+              { value: 'type', label: 'Product type (A–Z)' },
+            ]}
+          />
+          <ColumnsMenu columns={INVENTORY_COLUMNS} visible={columns} onChange={setColumns} defaults={DEFAULT_COLUMNS} extra={1} />
+          <div className="flex-none md:hidden">
+            <FiltersButton
+              groups={filterGroups}
+              onApply={(next) => {
+                const out = new URLSearchParams(params);
+                for (const [key, values] of Object.entries(next)) {
+                  if (values.length) out.set(key, fromList(values));
+                  else out.delete(key);
+                }
+                setParams(out, { replace: true });
+              }}
             />
-          </Field>
-          <Select
-            label="Category"
-            htmlFor="inventory-category"
-            value={category}
-            onChange={setCategory}
-            options={[
-              { value: '', label: 'All categories' },
-              ...categories.map((value) => ({ value, label: value })),
-            ]}
-          />
-          <Select
-            label="Team"
-            htmlFor="inventory-team"
-            value={team}
-            onChange={setTeam}
-            options={[
-              { value: '', label: defaultOwn ? 'My teams' : 'All teams' },
-              ...(defaultOwn ? [{ value: ALL_TEAMS, label: 'All teams' }] : []),
-              ...(refs.data?.teams?.map((item) => ({
-                value: item.id,
-                label: `${item.name} (${item.code})`,
-              })) ?? []),
-            ]}
-          />
-          <Select
-            label="Location"
-            htmlFor="inventory-location"
-            value={locationId}
-            onChange={setLocationId}
-            options={[
-              { value: '', label: 'All locations' },
-              ...(refs.data?.locations
-                .filter((item) => item.active)
-                .map((item) => ({ value: item.id, label: locationLabel(item) })) ?? []),
-            ]}
-          />
-          <Select
-            label="Stock"
-            htmlFor="inventory-status"
-            value={status}
-            onChange={(value) => setStatus(value as StatusView)}
-            options={[
-              { value: 'all', label: 'All' },
-              { value: 'low', label: 'Low stock' },
-              { value: 'out', label: 'Out of stock' },
-            ]}
-          />
+          </div>
         </div>
+        {defaultOwn ? (
+        <div className="mb-4 flex flex-wrap items-end gap-3">
+            <div className="w-44">
+              <Select
+                label="Teams"
+                htmlFor="inventory-scope"
+                value={allTeams ? ALL_TEAMS : ''}
+                onChange={(value) => setParam('allTeams', value === ALL_TEAMS ? 'true' : '')}
+                options={[
+                  { value: '', label: 'My teams' },
+                  { value: ALL_TEAMS, label: 'All teams' },
+                ]}
+              />
+            </div>
+        </div>
+        ) : null}
+        <FilterChips
+          groups={filterGroups}
+          onRemove={(key, value) => setList(key, picked(key).filter((v) => v !== value))}
+          onClearAll={() => {
+            setQ('');
+            const next = new URLSearchParams(params);
+            for (const key of ['q', 'locationId', 'view', ...FILTER_KEYS]) next.delete(key);
+            setParams(next, { replace: true });
+          }}
+        />
+        {!query.isPending ? (
+          <p className="mb-3 text-sm text-gray-500" aria-live="polite">
+            Total matching product types: <span className="font-medium text-gray-900">{rows.length.toLocaleString('en-IN')}</span>
+            {' · '}Assets in them: <span className="font-medium text-gray-900">{totals.total.toLocaleString('en-IN')}</span>
+          </p>
+        ) : null}
         {query.isPending ? (
           <Loading label="Loading inventory…" />
         ) : rows.length ? (
@@ -328,19 +430,41 @@ export function Inventory() {
             <table className={cx(tableClass, '[&_.num]:text-right [&_.num]:tabular-nums')}>
               <thead>
                 <tr>
-                  <th>Product type</th>
-                  <th>Category</th>
-                  <th>Team</th>
-                  <th>Stock</th>
-                  <th className="num">Total</th>
-                  <th className="num">In store</th>
-                  <th className="num">Ready</th>
-                  <th className="num">Assigned</th>
-                  <th className="num">Other</th>
-                  <th>Min</th>
                   <th>
-                    <span className="sr-only">Actions</span>
+                    Product type
+                    <ColumnFilter title="Product type" options={groupOf('type').options} selected={groupOf('type').selected} onApply={(v) => setList('type', v)} />
                   </th>
+                  {show('category') ? (
+                    <th>
+                      Category
+                      <ColumnFilter title="Category" options={groupOf('category').options} selected={groupOf('category').selected} onApply={(v) => setList('category', v)} />
+                    </th>
+                  ) : null}
+                  {show('team') ? (
+                    <th>
+                      Team
+                      <ColumnFilter title="Team" options={groupOf('team').options} selected={groupOf('team').selected} onApply={(v) => setList('team', v)} />
+                    </th>
+                  ) : null}
+                  {show('places') ? (
+                    <th>
+                      Kept at
+                      <ColumnFilter title="Kept at" options={locationGroup.options} selected={locationGroup.selected} onApply={(v) => setList('locationId', v)} />
+                    </th>
+                  ) : null}
+                  {show('stock') ? (
+                    <th>
+                      Stock
+                      <ColumnFilter title="Stock" options={groupOf('stock').options} selected={groupOf('stock').selected} onApply={(v) => setList('stock', v)} />
+                    </th>
+                  ) : null}
+                  {show('total') ? <th className="num">Total</th> : null}
+                  {show('inStore') ? <th className="num">In store</th> : null}
+                  {show('ready') ? <th className="num">Ready</th> : null}
+                  {show('assigned') ? <th className="num">Assigned</th> : null}
+                  {show('other') ? <th className="num">Other</th> : null}
+                  {show('min') ? <th>Minimum</th> : null}
+                  <th aria-label="Open" />
                 </tr>
               </thead>
               <tbody>
@@ -351,19 +475,40 @@ export function Inventory() {
                         {item.asset_type || 'Unspecified'}
                       </span>
                     </td>
-                    <td>{item.category}</td>
-                    <td>{item.team_code}</td>
-                    <td>
-                      <Badge value={item.stock_status} />
-                    </td>
-                    <td className="num">{item.total_count}</td>
-                    <td className="num">{item.in_store_count}</td>
-                    <td className="num">{item.ready_count}</td>
-                    <td className="num">{item.assigned_count}</td>
-                    <td className="num">{item.other_count}</td>
-                    <td>
-                      <MinCell item={item} canEdit={can(user, 'asset.edit', item.owning_team_id)} />
-                    </td>
+                    {show('category') ? <td>{item.category}</td> : null}
+                    {show('team') ? <td>{item.team_code}</td> : null}
+                    {show('places') ? (
+                      <td className="text-sm">
+                        {(item.places ?? []).length ? (
+                          <span title={(item.places ?? []).map((p) => `${p.name}: ${p.count}`).join('\n')}>
+                            {(item.places ?? [])
+                              .slice(0, 2)
+                              .map((p) => `${p.name} (${p.count})`)
+                              .join(', ')}
+                            {(item.places ?? []).length > 2 ? (
+                              <span className="text-gray-500"> +{(item.places ?? []).length - 2} more</span>
+                            ) : null}
+                          </span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                    ) : null}
+                    {show('stock') ? (
+                      <td>
+                        <Badge value={item.stock_status} />
+                      </td>
+                    ) : null}
+                    {show('total') ? <td className="num">{item.total_count}</td> : null}
+                    {show('inStore') ? <td className="num">{item.in_store_count}</td> : null}
+                    {show('ready') ? <td className="num">{item.ready_count}</td> : null}
+                    {show('assigned') ? <td className="num">{item.assigned_count}</td> : null}
+                    {show('other') ? <td className="num">{item.other_count}</td> : null}
+                    {show('min') ? (
+                      <td>
+                        <MinCell item={item} canEdit={can(user, 'asset.edit', item.owning_team_id)} />
+                      </td>
+                    ) : null}
                     <td>
                       <Link className={linkClass} to={viewHref(item)}>
                         View assets

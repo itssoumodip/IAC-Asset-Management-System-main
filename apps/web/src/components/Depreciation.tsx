@@ -7,6 +7,7 @@ import { useAction } from '../hooks';
 import { useSession } from '../session';
 import { can } from '../session';
 import { Link } from 'react-router-dom';
+import { useListFilters } from './ColumnFilter';
 import {
   Empty,
   ErrorNotice,
@@ -73,9 +74,16 @@ export function Depreciation() {
   });
   const action = useAction();
 
-  const data = query.data?.items ?? [];
+  const allRows = query.data?.items ?? [];
+  const list = useListFilters(allRows, [
+    { key: 'category', title: 'Category', value: (a) => a.category },
+    { key: 'team', title: 'Team', value: (a) => a.teamName },
+    { key: 'capitalised', title: 'Capitalised', value: (a) => (a.capitalisationDate ? 'Capitalised' : 'Not capitalised') },
+    { key: 'method', title: 'Method', value: (a) => a.depreciationMethod },
+  ]);
+  const data = list.filtered;
 
-  // Summary stats
+  // Summary stats (follow the column filters)
   const totalPurchaseCost = data.reduce((sum, a) => sum + (a.purchaseCost ?? 0), 0);
   const totalCurrentValue = data.reduce((sum, a) => sum + a.currentValue, 0);
   const uncappeditalised = data.filter((a) => !a.capitalisationDate).length;
@@ -158,6 +166,14 @@ export function Depreciation() {
           the year an asset is put to use, only the days from its capitalisation date count.
           Capitalisation date is set automatically at first assignment.
         </p>
+        <div className="mt-3 mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-gray-500" aria-live="polite">
+            Showing <span className="font-medium text-gray-900">{data.length.toLocaleString('en-IN')}</span>
+            {list.active ? ` of ${allRows.length.toLocaleString('en-IN')}` : ''} assets
+          </p>
+          {list.button}
+        </div>
+        {list.chips}
         {query.isPending ? (
           <Loading />
         ) : data.length ? (
@@ -167,12 +183,12 @@ export function Depreciation() {
                 <tr>
                   <th>Asset</th>
                   <th>Description</th>
-                  <th>Category</th>
-                  <th>Team</th>
+                  <th>Category{list.funnel('category')}</th>
+                  <th>Team{list.funnel('team')}</th>
                   <th>Purchase date</th>
                   <th>Purchase cost</th>
-                  <th>Capitalisation date</th>
-                  <th>Method</th>
+                  <th>Capitalisation date{list.funnel('capitalised')}</th>
+                  <th>Method{list.funnel('method')}</th>
                   <th>Current value</th>
                   <th>Depreciated value</th>
                 </tr>
@@ -198,7 +214,7 @@ export function Depreciation() {
             </table>
           </div>
         ) : (
-          <Empty title="No depreciable assets" />
+          <Empty title={list.active ? 'Nothing matches these filters' : 'No depreciable assets'} />
         )}
       </Panel>
 

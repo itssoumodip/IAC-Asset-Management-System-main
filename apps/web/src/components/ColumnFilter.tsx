@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Checkbox, buttonClass, cx } from './ui';
 
@@ -478,6 +479,80 @@ export function ColumnsMenu<K extends string>({
       </div>
     </Popover>
   );
+}
+
+/** A filterable column of a list whose rows are all loaded (filtering happens in the browser). */
+export interface ListFilterColumn<T> {
+  key: string;
+  title: string;
+  /** The value shown in that column; blank values group as "Not set". */
+  value: (row: T) => string | null | undefined;
+}
+const NOT_SET = '__not_set__';
+
+/**
+ * Catalog-style column filters for any fully loaded list: a funnel per column (tick several
+ * values, with counts), removable chips, the phone "Filters" button, and the choice kept in the
+ * address so a refresh or a shared link keeps it. `prefix` keeps two lists on one page apart.
+ */
+export function useListFilters<T>(rows: T[], columns: ListFilterColumn<T>[], prefix = '') {
+  const [params, setParams] = useSearchParams();
+  const param = (key: string) => prefix + key;
+  const valueOf = (column: ListFilterColumn<T>, row: T) => {
+    const v = column.value(row);
+    return v == null || String(v).trim() === '' ? NOT_SET : String(v);
+  };
+  const groups: FilterGroup[] = columns.map((column) => {
+    const counts = new Map<string, number>();
+    for (const row of rows) counts.set(valueOf(column, row), (counts.get(valueOf(column, row)) ?? 0) + 1);
+    return {
+      key: column.key,
+      title: column.title,
+      options: [...counts.entries()]
+        .sort((a, b) => (a[0] === NOT_SET ? 1 : b[0] === NOT_SET ? -1 : a[0].localeCompare(b[0])))
+        .map(([value, n]) => ({ value, label: `${value === NOT_SET ? 'Not set' : value} (${n})` })),
+      selected: toList(params.get(param(column.key))),
+    };
+  });
+  const filtered = rows.filter((row) =>
+    columns.every((column, i) => {
+      const selected = groups[i]!.selected;
+      return !selected.length || selected.includes(valueOf(column, row));
+    }),
+  );
+  const write = (changes: Record<string, string[]>) => {
+    const next = new URLSearchParams(params);
+    for (const [key, values] of Object.entries(changes)) {
+      if (values.length) next.set(param(key), fromList(values));
+      else next.delete(param(key));
+    }
+    setParams(next, { replace: true });
+  };
+  const group = (key: string) => groups.find((g) => g.key === key)!;
+  return {
+    /** Rows that pass every column filter. */
+    filtered,
+    /** True when any column filter is on. */
+    active: groups.some((g) => g.selected.length > 0),
+    /** The funnel for a column header: put it right after the heading text. */
+    funnel: (key: string) => (
+      <ColumnFilter title={group(key).title} options={group(key).options} selected={group(key).selected} onApply={(v) => write({ [key]: v })} />
+    ),
+    /** Chips for every active filter, with "Clear all". */
+    chips: (
+      <FilterChips
+        groups={groups}
+        onRemove={(key, value) => write({ [key]: group(key).selected.filter((v) => v !== value) })}
+        onClearAll={() => write(Object.fromEntries(groups.map((g) => [g.key, []])))}
+      />
+    ),
+    /** The phone "Filters" button (headers are hidden on phones). */
+    button: (
+      <div className="flex-none md:hidden">
+        <FiltersButton groups={groups} onApply={write} />
+      </div>
+    ),
+  };
 }
 
 /** Removable chips for every active filter value. */
