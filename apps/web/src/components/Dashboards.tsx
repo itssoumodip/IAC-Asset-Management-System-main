@@ -159,7 +159,14 @@ export function UserDashboard() {
   // Development only: preview another role's dashboard with ?as=<role> (team, finance, store…).
   if (import.meta.env.DEV) {
     const as = new URLSearchParams(window.location.search).get('as');
-    if (as === 'team') return withInsights(<TeamDashboard />, 'team');
+  if (as === 'overview') return (
+    <OverviewDashboard
+      assetCare={<AssetCareCard />}
+      subscriptions={<SubscriptionsCard />}
+      assetInsights={<AssetInsights variant="overview" />}
+    />
+  );
+  if (as === 'team') return withInsights(<TeamDashboard />, 'team');
     if (as === 'employee') return withInsights(<EmployeeDashboard />, 'employee');
     if (as === 'finance') return withInsights(<FinanceDashboard />, 'finance');
     if (as === 'store') return withInsights(<StoreDashboard />, 'store');
@@ -175,7 +182,13 @@ export function UserDashboard() {
   if (!overview && roles.includes('FINANCE')) return withInsights(<FinanceDashboard />, 'finance');
   if (!overview && roles.includes('AUDITOR') && !can(user, 'ticket.work'))
     return withInsights(<AuditorDashboard />, 'auditor');
-  if (can(user, 'report.view')) return withInsights(<OverviewDashboard />, 'overview');
+  if (can(user, 'report.view')) return (
+    <OverviewDashboard
+      assetCare={<AssetCareCard />}
+      subscriptions={<SubscriptionsCard />}
+      assetInsights={<AssetInsights variant="overview" />}
+    />
+  );
   if (roles.includes('FINANCE')) return withInsights(<FinanceDashboard />, 'finance');
   if (can(user, 'ticket.work')) return withInsights(<TeamDashboard />, 'team');
   if (roles.includes('STORE')) return withInsights(<StoreDashboard />, 'store');

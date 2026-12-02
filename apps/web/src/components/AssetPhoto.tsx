@@ -11,6 +11,7 @@ import { ErrorNotice, Field, Loading, Panel, buttonClass, cx, displayDate, notic
 interface PhotoResponse {
   dataUrl: string | null;
   updatedAt: string | null;
+  updatedBy?: string | null;
   assetVersion?: number;
 }
 interface ExtraPhoto {
@@ -92,7 +93,7 @@ export function AssetPhoto({ asset, manage }: { asset: Asset; manage: boolean })
 
   const shots: Shot[] = [
     ...(main.data?.dataUrl && SAFE_IMAGE.test(main.data.dataUrl)
-      ? [{ key: MAIN, label: 'Main photo', dataUrl: main.data.dataUrl, date: main.data.updatedAt }]
+      ? [{ key: MAIN, label: 'Main photo', dataUrl: main.data.dataUrl, date: main.data.updatedAt, by: main.data.updatedBy }]
       : []),
     ...(extras.data?.items ?? [])
       .filter((p) => SAFE_IMAGE.test(p.dataUrl))

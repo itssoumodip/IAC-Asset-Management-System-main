@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { fyText, useDashboardYear } from './dashboard-year';
@@ -236,7 +237,7 @@ export function RegisterCharts({
   const undated = g?.purchaseDate ?? 0;
 
   return (
-    <div className={cx('grid gap-6 border-t border-gray-200 pt-6', topReported ? 'lg:grid-cols-2' : 'lg:grid-cols-3')}>
+    <div className={cx('grid gap-6', topReported ? 'lg:grid-cols-2' : 'lg:grid-cols-3')}>
       <Card title="Warranty and AMC ending, next 6 months" action={openLink('/warranty-expiry')}>
         <ColumnChart
           valueLabel="Ending"
@@ -309,7 +310,15 @@ function FilterSelect({
   );
 }
 
-export function OverviewDashboard() {
+export function OverviewDashboard({
+  assetCare,
+  subscriptions,
+  assetInsights,
+}: {
+  assetCare?: ReactNode;
+  subscriptions?: ReactNode;
+  assetInsights?: ReactNode;
+}) {
   const { user } = useSession();
   const now = new Date();
   const { fy, setFy, withYear } = useDashboardYear();
@@ -369,18 +378,6 @@ export function OverviewDashboard() {
       tone: 'danger',
     },
     {
-      label: 'High-priority tickets open',
-      count: attention?.openHighTickets,
-      to: '/tickets?priority=HIGH',
-      tone: 'danger',
-    },
-    {
-      label: 'Support requests without an owner',
-      count: summary.data?.tickets?.unassigned,
-      to: '/tickets?unowned=1',
-      tone: 'warning',
-    },
-    {
       label: 'Warranty ending in 30 days',
       count: attention?.warrantyExpiring30,
       to: '/warranty-expiry?show=due30',
@@ -426,7 +423,6 @@ export function OverviewDashboard() {
     ? summaryLine([
         { label: 'waiting for Finance', count: attention.pendingFinance },
         { label: 'assets to recover', count: attention.leftHoldersWithAssets },
-        { label: 'high-priority tickets', count: attention.openHighTickets },
       ])
     : '';
 
@@ -489,7 +485,7 @@ export function OverviewDashboard() {
         <Loading label="Loading dashboard…" />
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
             <StatTile
               label="Total assets"
               value={plain(totalAssets)}
@@ -507,12 +503,6 @@ export function OverviewDashboard() {
               value={plain(inStore)}
               detail="Ready to issue"
               to={withYear('/assets?status=In%20Store')}
-            />
-            <StatTile
-              label="Open tickets"
-              value={plain(k?.openTickets ?? 0)}
-              detail="Support requests"
-              to="/tickets"
             />
             <StatTile
               label="Total spend"
@@ -555,7 +545,7 @@ export function OverviewDashboard() {
             </Card>
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid gap-6">
             <Card title={fy ? 'Assets by team, all years' : 'Assets by team'}>
               <BarList
                 valueLabel="Assets"
@@ -568,37 +558,11 @@ export function OverviewDashboard() {
                 }))}
               />
             </Card>
-            <Card title="Support tickets, last 12 weeks">
-              <PairedColumnChart
-                series={['Opened', 'Completed']}
-                empty="No tickets in the last 12 weeks"
-                xLabel={(key) => `Week of ${displayDate(key)}`}
-                points={(all.data?.ticketWeeks ?? []).map((w) => ({
-                  key: w.weekStart,
-                  label: displayDate(w.weekStart).replace(/,?\s*\d{4}$/, ''),
-                  a: w.opened,
-                  b: w.completed,
-                }))}
-              />
-              {exec.data?.ticketTrends.teams.length ? (
-                <div className="mt-4 grid gap-2 sm:grid-cols-3">
-                  {exec.data.ticketTrends.teams.map((t) => (
-                    <Link
-                      key={t.teamId}
-                      to={`/tickets?teamId=${t.teamId}`}
-                      className="rounded-lg bg-gray-50 px-3 py-2 no-underline transition-colors hover:bg-navy-50"
-                    >
-                      <span className="block text-xs font-medium text-gray-700">{t.teamName}</span>
-                      <span className="block text-[11px] text-gray-500">
-                        {t.opened} opened · {t.completed} done · median{' '}
-                        {formatHours(t.medianResolutionHours)}
-                      </span>
-                    </Link>
-                  ))}
-                </div>
-              ) : null}
-            </Card>
           </div>
+
+          {assetCare ? <div>{assetCare}</div> : null}
+          {subscriptions ? <div>{subscriptions}</div> : null}
+          {assetInsights ? <div>{assetInsights}</div> : null}
 
           <section aria-labelledby="spend-heading" className="flex flex-col gap-4">
             <div className="flex flex-wrap items-end justify-between gap-3 border-t border-gray-200 pt-6">
@@ -707,7 +671,72 @@ export function OverviewDashboard() {
             </div>
           </section>
 
-          <RegisterCharts topReported={all.data?.topReported ?? []} />
+          <section aria-label="Support tickets" className="flex flex-col gap-4">
+            <h2 className="border-t border-gray-200 pt-6 text-base font-semibold text-navy-900">Support tickets</h2>
+            <div className="grid gap-6 lg:grid-cols-5">
+              <div className="grid gap-3 sm:grid-cols-3 lg:col-span-5">
+                <StatTile
+                  label="Open tickets"
+                  value={plain(k?.openTickets ?? 0)}
+                  detail="Support requests"
+                  to="/tickets"
+                />
+                <StatTile
+                  label="High-priority open"
+                  value={plain(exec.data?.needsAttention.openHighTickets ?? 0)}
+                  detail="Needs urgent response"
+                  to="/tickets?priority=HIGH"
+                />
+                <StatTile
+                  label="Without an owner"
+                  value={plain(summary.data?.tickets?.unassigned ?? 0)}
+                  detail="Awaiting assignment"
+                  to="/tickets?unowned=1"
+                />
+              </div>
+              <Card title="Most-reported assets" className="lg:col-span-2" action={openLink('/tickets')}>
+                <BarList
+                  valueLabel="Tickets"
+                  empty="No tickets raised against assets yet"
+                  items={(all.data?.topReported ?? []).map((r) => ({
+                    label: `${r.assetCode} · ${r.assetType}`,
+                    value: r.tickets,
+                    to: `/assets/${r.assetId}`,
+                  }))}
+                />
+              </Card>
+              <Card title="Last 12 weeks" className="lg:col-span-3">
+                <PairedColumnChart
+                  series={['Opened', 'Completed']}
+                  empty="No tickets in the last 12 weeks"
+                  xLabel={(key) => `Week of ${displayDate(key)}`}
+                  points={(all.data?.ticketWeeks ?? []).map((w) => ({
+                    key: w.weekStart,
+                    label: displayDate(w.weekStart).replace(/,?\s*\d{4}$/, ''),
+                    a: w.opened,
+                    b: w.completed,
+                  }))}
+                />
+                {exec.data?.ticketTrends.teams.length ? (
+                  <div className="mt-4 grid gap-2 sm:grid-cols-3">
+                    {exec.data.ticketTrends.teams.map((t) => (
+                      <Link
+                        key={t.teamId}
+                        to={`/tickets?teamId=${t.teamId}`}
+                        className="rounded-lg bg-gray-50 px-3 py-2 no-underline transition-colors hover:bg-navy-50"
+                      >
+                        <span className="block text-xs font-medium text-gray-700">{t.teamName}</span>
+                        <span className="block text-[11px] text-gray-500">
+                          {t.opened} opened · {t.completed} done · median{' '}
+                          {formatHours(t.medianResolutionHours)}
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                ) : null}
+              </Card>
+            </div>
+          </section>
         </>
       )}
     </div>

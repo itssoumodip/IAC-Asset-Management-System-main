@@ -20,6 +20,10 @@ import {
   inputClass,
 } from './ui';
 
+function teamLabel(team: { code: string; name: string }) {
+  return team.code === team.name ? team.name : `${team.code} · ${team.name}`;
+}
+
 export function Categories() {
   const query = useQuery({
     queryKey: ['categories'],
@@ -73,6 +77,7 @@ export function Categories() {
         path: `/admin/categories/${encodeURIComponent(editing.categoryCode)}`,
         method: 'PUT',
         body: { handlingTeamId, teamIds, reason: reason.trim() },
+        version: editing.version,
       });
       setEditing(null);
       setHandlingTeamId('');
@@ -165,7 +170,7 @@ export function Categories() {
   }
 
   function teamOption(team: { id: string; code: string; name: string }) {
-    return { value: team.id, label: `${team.code} · ${team.name}` };
+    return { value: team.id, label: teamLabel(team) };
   }
 
   return (
@@ -217,7 +222,7 @@ export function Categories() {
                             const t = teams.find((team) => team.id === tid);
                             return (
                               <span key={tid} className={chip}>
-                                {t ? `${t.code} · ${t.name}` : tid}
+                                {t ? teamLabel(t) : tid}
                               </span>
                             );
                           })}
@@ -228,7 +233,7 @@ export function Categories() {
                               (team) => team.id === cat.handlingTeamId,
                             );
                             return t ? (
-                              `${t.code} · ${t.name}`
+                              teamLabel(t)
                             ) : (
                               <span className="text-gray-400">Team removed</span>
                             );
@@ -305,7 +310,7 @@ export function Categories() {
                     {teams.map((team) => (
                       <Checkbox
                         key={team.id}
-                        label={`${team.code} · ${team.name}`}
+                        label={teamLabel(team)}
                         checked={teamIds.includes(team.id)}
                         onChange={(checked) =>
                           setTeamIds(
@@ -459,7 +464,7 @@ export function Categories() {
                   {teams.map((team) => (
                     <Checkbox
                       key={team.id}
-                      label={`${team.code} · ${team.name}`}
+                      label={teamLabel(team)}
                       checked={newTeams.includes(team.id)}
                       onChange={(checked) =>
                         setNewTeams(checked ? [...newTeams, team.id] : newTeams.filter((id) => id !== team.id))

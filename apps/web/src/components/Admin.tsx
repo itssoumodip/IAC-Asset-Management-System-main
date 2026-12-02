@@ -23,6 +23,7 @@ import {
   displayDate,
   noticeClass,
   buttonClass,
+  inputClass,
   actionsClass,
   filterBarClass,
   cx,
@@ -449,7 +450,7 @@ export function UserAdmin() {
               if ('reason' in record) setReason(String(record.reason ?? ''));
             }}
           />
-          <form className={formStackClass} onSubmit={edit}>
+          <form className={cx(formStackClass, 'mt-5')} onSubmit={edit}>
             <Field label="Employee name" htmlFor="staff-display-name">
               <input
                 id="staff-display-name"
@@ -526,55 +527,60 @@ export function UserAdmin() {
                 })) ?? []),
               ]}
             />
-            <fieldset>
-              <legend>Teams</legend>
-              <p className="muted small-text">
+            <fieldset className="m-0 min-w-0 rounded-lg border border-gray-200 px-4 pt-2 pb-4">
+              <legend className="px-1 text-sm font-medium text-gray-700">Teams</legend>
+              <p className="m-0 text-xs text-gray-500">
                 Team membership gives this person access to team assets. Adding or removing a team
                 signs them out so the change takes effect straight away.
               </p>
               {teamMessage ? (
-                <div className="notice" role="status">{teamMessage}</div>
+                <div className={cx(noticeClass(), 'mt-3')} role="status">{teamMessage}</div>
               ) : null}
               {(selected.teams ?? []).length ? (
-                <div className="form-grid">
+                <ul className="m-0 mt-3 grid list-none gap-2 p-0">
                   {(selected.teams ?? []).map((membership) => {
                     const team = (refs.data?.teams ?? []).find((t) => t.id === membership.teamId);
                     return (
-                      <div key={membership.teamId} className="form-grid">
-                        <span>
-                          <strong>{team ? team.name : membership.teamCode}</strong>
-                          <span className="cell-description">
-                            {membership.teamCode} · {membership.level === 'LEAD' ? 'Lead' : 'Member'}
-                          </span>
+                      <li
+                        key={membership.teamId}
+                        className="flex flex-wrap items-center gap-3 rounded-lg border border-gray-200 px-3 py-2"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <strong className="block text-sm text-gray-900">{team ? team.name : membership.teamCode}</strong>
+                          <span className="block text-xs text-gray-500">{membership.teamCode}</span>
                         </span>
-                        <Select
-                          label=""
-                          htmlFor={`team-level-${membership.teamId}`}
-                          value={membership.level}
-                          onChange={(value) =>
-                            void changeTeamLevel(membership.teamId, value as 'LEAD' | 'MEMBER')
-                          }
-                          options={[
-                            { value: 'MEMBER', label: 'Member' },
-                            { value: 'LEAD', label: 'Lead' },
-                          ]}
-                        />
+                        <div className="w-32">
+                          <Select
+                            label=""
+                            ariaLabel={`Level in ${team ? team.name : membership.teamCode}`}
+                            htmlFor={`team-level-${membership.teamId}`}
+                            value={membership.level}
+                            onChange={(value) =>
+                              void changeTeamLevel(membership.teamId, value as 'LEAD' | 'MEMBER')
+                            }
+                            options={[
+                              { value: 'MEMBER', label: 'Member' },
+                              { value: 'LEAD', label: 'Lead' },
+                            ]}
+                          />
+                        </div>
                         <button
-                          className="button secondary small"
+                          className={buttonClass('secondary', 'sm')}
                           type="button"
                           disabled={!teamReason.trim() || teamAction.isPending}
+                          title={teamReason.trim() ? undefined : 'Write a reason for the team change first'}
                           onClick={() => void removeFromTeam(membership.teamId)}
                         >
                           Remove
                         </button>
-                      </div>
+                      </li>
                     );
                   })}
-                </div>
+                </ul>
               ) : (
-                <p className="muted small-text">Not a member of any team yet.</p>
+                <p className="m-0 mt-3 text-sm text-gray-500">Not a member of any team yet.</p>
               )}
-              <div className="form-grid">
+              <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
                 <Select
                   label="Add to team"
                   htmlFor="team-to-add"
@@ -598,39 +604,52 @@ export function UserAdmin() {
                     { value: 'LEAD', label: 'Lead' },
                   ]}
                 />
-                <button
-                  className="button"
-                  type="button"
-                  disabled={
-                    !teamToAdd ||
-                    !teamReason.trim() ||
-                    (selected.teams ?? []).some((t) => t.teamId === teamToAdd) ||
-                    teamAction.isPending
-                  }
-                  onClick={addToTeam}
-                >
-                  Add to team
-                </button>
               </div>
-              <Field label="Reason for team change" htmlFor="team-reason">
+              <div className="mt-3">
+                <Field
+                  label="Reason for team change"
+                  htmlFor="team-reason"
+                  hint="Needed to add, remove or change the level of a team."
+                >
+                  <textarea
+                    id="team-reason"
+                    className={cx(inputClass, 'h-auto min-h-20 resize-y py-2')}
+                    value={teamReason}
+                    onChange={(event) => setTeamReason(event.target.value)}
+                    maxLength={5000}
+                  />
+                </Field>
+              </div>
+              <button
+                className={cx(buttonClass('secondary'), 'mt-3')}
+                type="button"
+                disabled={
+                  !teamToAdd ||
+                  !teamReason.trim() ||
+                  (selected.teams ?? []).some((t) => t.teamId === teamToAdd) ||
+                  teamAction.isPending
+                }
+                onClick={addToTeam}
+              >
+                Add to team
+              </button>
+            </fieldset>
+            <div>
+              <Field
+                label="Reason for access change"
+                htmlFor="access-reason"
+                hint="Needed to save, send a password reset link, reset the authenticator or delete."
+              >
                 <textarea
-                  id="team-reason"
-                  value={teamReason}
-                  onChange={(event) => setTeamReason(event.target.value)}
+                  id="access-reason"
+                  className={cx(inputClass, 'h-auto min-h-20 resize-y py-2')}
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
                   required
                   maxLength={5000}
                 />
               </Field>
-            </fieldset>
-            <Field label="Reason for access change" htmlFor="access-reason">
-              <textarea
-                id="access-reason"
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-                required
-                maxLength={5000}
-              />
-            </Field>
+            </div>
             <div className={actionsClass}>
               <button
                 className={buttonClass()}
@@ -672,8 +691,7 @@ export function UserAdmin() {
               </button>
             </div>
             <p className="m-0 text-xs text-gray-500">
-              Reset authenticator, Delete user and Send password reset link use the reason above. Delete
-              only works for people with no history; for anyone else set Account status to Disabled.
+              Delete only works for people with no history; for anyone else set Account status to Disabled.
             </p>
           </form>
         </Panel>

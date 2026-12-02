@@ -569,6 +569,7 @@ export function Select({
   disabled = false,
   required = false,
   ariaDescribedBy,
+  ariaLabel,
   className,
   menuAlign = 'start',
 }: {
@@ -581,6 +582,7 @@ export function Select({
   disabled?: boolean;
   required?: boolean;
   ariaDescribedBy?: string;
+  ariaLabel?: string;
   className?: string;
   /** 'end' opens the list from the right edge (for pickers near the right of the screen). */
   menuAlign?: 'start' | 'end';
@@ -708,6 +710,7 @@ export function Select({
           role="combobox"
           aria-expanded={isOpen}
           aria-haspopup="listbox"
+          aria-label={ariaLabel}
           aria-controls={listboxId}
           aria-activedescendant={isOpen && activeOption ? `${listboxId}-option-${activeIndex}` : undefined}
           aria-describedby={ariaDescribedBy}

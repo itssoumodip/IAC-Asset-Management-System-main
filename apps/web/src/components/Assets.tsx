@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { CSSProperties, FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
@@ -155,7 +155,7 @@ function AssetThumb({ asset }: { asset: Asset }) {
   });
   const src = photo.data?.dataUrl;
   return (
-    <div className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-gray-100 text-gray-400">
+    <div className="asset-catalog-thumb grid shrink-0 place-items-center overflow-hidden rounded-lg bg-gray-100 text-gray-400">
       {src ? (
         <img src={src} alt="" loading="lazy" className="size-full object-cover" />
       ) : (
@@ -272,6 +272,12 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
     } catch {
       return defaultCatalogColumns;
     }
+  });
+  const [thumbSize, setThumbSize] = useState(() => {
+    try {
+      const stored = Number(localStorage.getItem('asset-catalog-thumb-size'));
+      return [40, 58, 76, 96].includes(stored) ? stored : 58;
+    } catch { return 58; }
   });
   useEffect(() => {
     try {
@@ -442,6 +448,18 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
     event.preventDefault();
     update('q', search.trim());
   }
+  const sortMenu = (
+    <SortMenu
+      value={filters.sort ?? 'code'}
+      onChange={(value) => update('sort', value === 'code' ? '' : value)}
+      options={[
+        { value: 'code', label: 'Asset ID (A–Z)' },
+        { value: 'code_desc', label: 'Newest Asset ID first' },
+        { value: 'added', label: 'Recently added' },
+        { value: 'updated', label: 'Recently updated' },
+      ]}
+    />
+  );
   function renderColumnFilter(column: (typeof catalogColumns)[number]) {
     const group = groupFor(column.key);
     if (group)
@@ -639,8 +657,15 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
             </button>
           </div>
         ) : null}
-        <div className={filterBarClass}>
-          <form className={searchFormClass} onSubmit={searchSubmit}>
+        {/* Phones: three even rows — search + Search; Sort | Image size; Columns | Filters. */}
+        <div className={cx(filterBarClass, 'asset-catalog-filter-bar max-[650px]:!grid max-[650px]:!grid-cols-2 max-[650px]:!items-center max-[650px]:!gap-2')}>
+          <form
+            className={cx(
+              searchFormClass,
+              'max-[650px]:order-1 max-[650px]:!col-span-full max-[650px]:!w-full max-[650px]:!min-w-0 max-[650px]:!flex-nowrap max-[650px]:[&>input]:!basis-auto',
+            )}
+            onSubmit={searchSubmit}
+          >
             <label htmlFor="asset-search" className="sr-only">
               Search assets
             </label>
@@ -655,32 +680,57 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
             <button className={buttonClass('secondary')} type="submit">
               Search
             </button>
-            {/* Inside the search row so it keeps its natural size (the filter bar stretches its children). */}
-            <SortMenu
-              value={filters.sort ?? 'code'}
-              onChange={(value) => update('sort', value === 'code' ? '' : value)}
-              options={[
-                { value: 'code', label: 'Asset ID (A–Z)' },
-                { value: 'code_desc', label: 'Newest Asset ID first' },
-                { value: 'added', label: 'Recently added' },
-                { value: 'updated', label: 'Recently updated' },
-              ]}
-            />
+            {/* Inside the search row so it keeps its natural size (the filter bar stretches its children).
+                Phones show it on the next row instead, beside Image size. */}
+            <div className="max-[650px]:hidden">{sortMenu}</div>
           </form>
+          <div className="hidden !min-w-0 max-[650px]:order-2 max-[650px]:block [&>*]:w-full [&_button]:w-full [&_button]:min-w-0 [&_button]:justify-center [&_button]:px-2">
+            {sortMenu}
+          </div>
           {!assignmentMode ? (
-            <div className="ml-auto !min-w-0 !flex-none">
-              <ColumnsMenu
-                columns={allowedCatalogColumns}
-                visible={visibleColumns}
-                onChange={setVisibleColumns}
-                defaults={defaultCatalogColumns.filter((key) => allowedCatalogColumns.some((column) => column.key === key))}
-              />
+            <div className="asset-catalog-mobile-actions max-[650px]:order-4 max-[650px]:!col-span-full max-[650px]:!grid max-[650px]:!grid-cols-2 max-[650px]:!gap-2 max-[650px]:!w-full md:contents">
+              <div className="!min-w-0 !flex-none [&>button]:w-full [&>button]:min-w-0 [&>button]:px-2">
+                <ColumnsMenu
+                  columns={allowedCatalogColumns}
+                  visible={visibleColumns}
+                  onChange={setVisibleColumns}
+                  defaults={defaultCatalogColumns.filter((key) => allowedCatalogColumns.some((column) => column.key === key))}
+                />
+              </div>
+              {/* Phones hide the table headers, so their filters live beside Columns. */}
+              <div className="!min-w-0 !flex-none md:hidden [&>button]:w-full [&>button]:min-w-0 [&>button]:px-2">
+                <FiltersButton groups={filterGroups} onApply={applyFilters} />
+              </div>
+            </div>
+          ) : (
+            <div className="flex-none md:hidden max-[650px]:order-3 [&>button]:w-full">
+              <FiltersButton groups={filterGroups} onApply={applyFilters} />
+            </div>
+          )}
+          {!assignmentMode ? (
+            <div className="flex !min-w-0 !flex-none items-center max-[650px]:order-3 max-[650px]:w-full">
+              <div className="w-36 !min-w-0 max-[650px]:!w-full">
+                <Select
+                  label=""
+                  ariaLabel="Image size"
+                  htmlFor="asset-catalog-image-size"
+                  value={String(thumbSize)}
+                  onChange={(value) => {
+                    const next = Number(value);
+                    setThumbSize(next);
+                    try { localStorage.setItem('asset-catalog-thumb-size', String(next)); } catch {}
+                  }}
+                  className="!px-3"
+                  options={[
+                    { value: '40', label: 'Small images' },
+                    { value: '58', label: 'Medium images' },
+                    { value: '76', label: 'Large images' },
+                    { value: '96', label: 'Extra large images' },
+                  ]}
+                />
+              </div>
             </div>
           ) : null}
-          {/* Phones hide the table headers, so their filters live behind this button. */}
-          <div className="flex-none md:hidden">
-            <FiltersButton groups={filterGroups} onApply={applyFilters} />
-          </div>
         </div>
         <FilterChips
           groups={filterGroups}
@@ -717,7 +767,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
           <Loading label="Loading assets..." />
         ) : items.length ? (
           <div className={cx(tableWrapClass, 'asset-catalog-table')}>
-            <table className={tableClass}>
+            <table className={cx(tableClass, 'asset-catalog-sized')} style={{ '--asset-catalog-thumb-size': `${thumbSize}px` } as CSSProperties}>
               <thead>
                 <tr>
                   {allowedCatalogColumns
@@ -2131,7 +2181,7 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
                   ]}
                 />
               </Field>
-              {/* Asset type is filtered by the chosen owning team's type→team mapping. */}
+              {/* A category is already scoped to the selected team's access, so include all active types mapped to it. */}
               <Field key="assetType" label="Asset type" htmlFor="assetType">
                 <Select
                   label=""
@@ -2141,46 +2191,40 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
                   required
                   options={[
                     { value: '', label: 'Select asset type' },
-                    ...(refs.data?.assetTypePolicies ?? [])
-                      .filter((policy) => {
-                        if (policy.categoryCode !== values.category) return false;
-                        if (!selectedTeam) return false;
-                        if (policy.owningTeamId === selectedTeam.id) return true;
-                        // Projects may use Admin's facility types for grant purchases.
-                        if (
-                          selectedTeam.code === 'PRJ' &&
-                          policy.owningTeamId === teams.find((t) => t.code === 'ADM')?.id
-                        )
-                          return true;
-                        return false;
-                      })
-                      .filter((policy) => {
-                        const ref = refs.data?.values.find(
-                          (v) => v.kind === 'ASSET_TYPE' && v.code === policy.assetTypeCode,
-                        );
-                        return ref?.active ?? false;
-                      })
-                      .map((policy) => {
-                        const ref = refs.data?.values.find(
-                          (v) => v.kind === 'ASSET_TYPE' && v.code === policy.assetTypeCode,
-                        );
-                        return {
-                          value: policy.assetTypeCode,
-                          label: ref?.label ?? policy.assetTypeCode,
-                        };
-                      }),
-                    // When editing, keep the current type selectable even if the mapping changed.
-                    ...(baseline && baseline.assetType
-                      ? [
-                          {
-                            value: baseline.assetType,
-                            label:
-                              refs.data?.values.find(
-                                (v) => v.kind === 'ASSET_TYPE' && v.code === baseline.assetType,
-                              )?.label ?? baseline.assetType,
-                          },
-                        ]
-                      : []),
+                    ...(() => {
+                      const candidates = (refs.data?.assetTypePolicies ?? [])
+                        .filter((policy) => policy.categoryCode === values.category)
+                        .filter((policy) => {
+                          const ref = refs.data?.values.find(
+                            (v) => v.kind === 'ASSET_TYPE' && v.code === policy.assetTypeCode,
+                          );
+                          return ref?.active ?? false;
+                        })
+                        .map((policy) => {
+                          const ref = refs.data?.values.find(
+                            (v) => v.kind === 'ASSET_TYPE' && v.code === policy.assetTypeCode,
+                          );
+                          return { value: policy.assetTypeCode, label: ref?.label ?? policy.assetTypeCode };
+                        });
+                      // Keep a legacy/current type available when editing, but don't append it twice.
+                      if (baseline?.assetType && !candidates.some((option) => option.value === baseline.assetType)) {
+                        candidates.push({
+                          value: baseline.assetType,
+                          label: refs.data?.values.find(
+                            (v) => v.kind === 'ASSET_TYPE' && v.code === baseline.assetType,
+                          )?.label ?? baseline.assetType,
+                        });
+                      }
+                      // Some older reference codes have the same display label. Show one choice,
+                      // preferring the asset's current code so editing never silently changes it.
+                      const unique = new Map<string, (typeof candidates)[number]>();
+                      for (const option of candidates) {
+                        const key = option.label.trim().toLocaleLowerCase();
+                        const existing = unique.get(key);
+                        if (!existing || option.value === values.assetType) unique.set(key, option);
+                      }
+                      return [...unique.values()];
+                    })(),
                   ]}
                 />
               </Field>

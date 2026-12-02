@@ -3692,6 +3692,109 @@ main details > summary:hover {
   border-spacing: 0;
   min-width: 880px;
 }
+.asset-catalog-sized .asset-catalog-thumb {
+  width: var(--asset-catalog-thumb-size, 58px);
+  height: var(--asset-catalog-thumb-size, 58px);
+  transition: width 140ms ease, height 140ms ease;
+}
+.asset-catalog-table td {
+  vertical-align: middle;
+}
+.asset-catalog-table .asset-list-link {
+  align-items: center;
+}
+@media (min-width: 651px) {
+  .asset-catalog-mobile-actions {
+    display: contents;
+  }
+}
+@media (max-width: 650px) {
+  .asset-catalog-filter-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+  }
+  .asset-catalog-filter-bar > form {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+  }
+  .asset-catalog-mobile-actions {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+  }
+  .asset-catalog-mobile-actions > div {
+    justify-self: stretch;
+  }
+  .asset-catalog-mobile-actions > div > button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+@media (max-width: 640px) {
+  .mobile-filter-popover {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden !important;
+    padding: 12px;
+  }
+  .mobile-filter-groups {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .mobile-filter-group + .mobile-filter-group {
+    border-top: 1px solid var(--border);
+  }
+  .mobile-filter-group-trigger {
+    display: flex;
+    width: 100%;
+    min-height: 46px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 4px;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+  .mobile-filter-group-trigger > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mobile-filter-group-trigger > span:last-child {
+    color: var(--muted);
+    font-size: 18px;
+  }
+  .mobile-filter-group > div > ul {
+    max-height: min(34dvh, 280px);
+    padding-bottom: 8px;
+  }
+  .mobile-filter-footer {
+    flex: none;
+    border-top: 1px solid var(--border);
+    background: var(--sheet);
+  }
+  .mobile-filter-footer > div {
+    margin-top: 0;
+    border-top: 0;
+    padding-top: 10px;
+  }
+}
+.asset-catalog-sized .asset-catalog-thumb svg {
+  width: min(26px, 48%);
+  height: min(26px, 48%);
+}
 .asset-table thead th {
   position: sticky;
   top: 0;

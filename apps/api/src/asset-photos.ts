@@ -51,13 +51,15 @@ export class AssetPhotoService {
         )[0],
       );
       const [photo] = await this.db.query(
-        'SELECT content,updated_at FROM asset_photos WHERE asset_id=$1',
+        `SELECT p.content,p.updated_at,u.display_name AS updated_by
+           FROM asset_photos p JOIN users u ON u.id=p.updated_by WHERE p.asset_id=$1`,
         [assetId],
         client,
       );
       return {
         dataUrl: photo ? `data:image/jpeg;base64,${photo.content.toString('base64')}` : null,
         updatedAt: photo?.updated_at ?? null,
+        updatedBy: photo?.updated_by ?? null,
       };
     });
   }

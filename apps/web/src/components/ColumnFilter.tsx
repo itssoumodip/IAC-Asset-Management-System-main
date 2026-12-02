@@ -89,24 +89,37 @@ function Popover({
   open,
   setOpen,
   width = 260,
+  panelClassName,
   children,
 }: {
   trigger: (props: { onClick: () => void; ref: Ref<HTMLButtonElement> }) => ReactNode;
   open: boolean;
   setOpen: (open: boolean) => void;
   width?: number;
+  panelClassName?: string;
   children: ReactNode;
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ top: 0, left: 0, width });
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; width: number; maxHeight: number }>({
+    top: 0,
+    left: 0,
+    width,
+    maxHeight: 400,
+  });
   useLayoutEffect(() => {
     if (!open || !button.current) return;
     const r = button.current.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
     // Never wider than the screen, and never past either edge (phones: full width less a margin).
-    const w = Math.min(width, window.innerWidth - 16);
-    const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
-    setPos({ top: r.bottom + 6, left, width: w });
+    const w = vw <= 640 ? vw - 16 : Math.min(width, vw - 16);
+    const left = vw <= 640 ? 8 : Math.max(8, Math.min(r.left, vw - w - 8));
+    // Open just below the button; only when there is clearly more room above, open upwards from it.
+    const below = vh - r.bottom - 14;
+    const above = r.top - 14;
+    if (below >= 260 || below >= above) setPos({ top: r.bottom + 6, left, width: w, maxHeight: Math.max(160, below) });
+    else setPos({ bottom: vh - r.top + 6, left, width: w, maxHeight: above });
   }, [open, width]);
   useEffect(() => {
     if (!open) return;
@@ -137,8 +150,8 @@ function Popover({
         <div
           ref={panel}
           role="dialog"
-          className="fixed z-50 max-h-[calc(100vh-24px)] max-w-[calc(100vw-16px)] overflow-y-auto rounded-lg border border-gray-200 bg-white p-3 text-left font-normal normal-case whitespace-normal shadow-lg"
-          style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: `calc(100vh - ${Math.round(pos.top) + 12}px)` }}
+          className={cx('fixed z-50 max-w-[calc(100vw-16px)] overflow-y-auto rounded-lg border border-gray-200 bg-white p-3 text-left font-normal normal-case whitespace-normal shadow-lg', panelClassName)}
+          style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width, maxHeight: pos.maxHeight }}
         >
           {children}
         </div>
@@ -378,8 +391,12 @@ export function FiltersButton({
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Record<string, string[]>>({});
+  const [activeGroup, setActiveGroup] = useState(groups[0]?.key ?? '');
   useEffect(() => {
-    if (open) setDraft(Object.fromEntries(groups.map((g) => [g.key, g.selected])));
+    if (open) {
+      setDraft(Object.fromEntries(groups.map((g) => [g.key, g.selected])));
+      setActiveGroup(groups.find((g) => g.selected.length)?.key ?? groups[0]?.key ?? '');
+    }
   }, [open]);
   const count = groups.reduce((n, g) => n + g.selected.length, 0);
   return (
@@ -387,6 +404,7 @@ export function FiltersButton({
       open={open}
       setOpen={setOpen}
       width={Math.min(720, groups.length * 230)}
+      panelClassName="mobile-filter-popover"
       trigger={({ onClick, ref }) => (
         <button ref={ref} type="button" onClick={onClick} aria-expanded={open} className={cx(buttonClass('secondary'), 'gap-1.5')}>
           <FunnelIcon className="size-4" />
@@ -397,7 +415,34 @@ export function FiltersButton({
         </button>
       )}
     >
-      <div className="grid max-h-[60vh] gap-4 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mobile-filter-groups sm:hidden">
+        {groups.map((g) => {
+          const expanded = activeGroup === g.key;
+          const selectedCount = (draft[g.key] ?? []).length;
+          return (
+            <section key={g.key} className="mobile-filter-group">
+              <button
+                type="button"
+                className="mobile-filter-group-trigger"
+                aria-expanded={expanded}
+                onClick={() => setActiveGroup(expanded ? '' : g.key)}
+              >
+                <span>{g.title}{selectedCount ? ` · ${selectedCount} selected` : ''}</span>
+                <span aria-hidden="true">{expanded ? '−' : '+'}</span>
+              </button>
+              {expanded ? (
+                <CheckList
+                  options={g.options}
+                  selected={draft[g.key] ?? []}
+                  onChange={(values) => setDraft((d) => ({ ...d, [g.key]: values }))}
+                  idPrefix={`fb-mobile-${g.key}`}
+                />
+              ) : null}
+            </section>
+          );
+        })}
+      </div>
+      <div className="hidden max-h-[60vh] gap-4 overflow-y-auto sm:grid sm:grid-cols-2 lg:grid-cols-3">
         {groups.map((g) => (
           <div key={g.key}>
             <p className="mb-1.5 text-xs font-medium tracking-wide text-gray-500 uppercase">{g.title}</p>
@@ -410,6 +455,7 @@ export function FiltersButton({
           </div>
         ))}
       </div>
+      <div className="mobile-filter-footer">
       <Footer
         onClear={() => {
           onApply(Object.fromEntries(groups.map((g) => [g.key, []])));
@@ -420,6 +466,7 @@ export function FiltersButton({
           setOpen(false);
         }}
       />
+      </div>
     </Popover>
   );
 }
