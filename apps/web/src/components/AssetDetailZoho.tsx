@@ -1,5 +1,8 @@
 import { SupplierLink } from './Vendors';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
+
+/** Statuses where the asset has left the active stock (disposal record applies). */
+const GONE_STATUSES = ['Retired', 'Disposed', 'Sold', 'Scrapped', 'Lost', 'Stolen'];
 import type { FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { catalogHref } from '../catalog-return';
@@ -308,6 +311,29 @@ export function AssetDetailZoho() {
                 </dl>
               </Panel>
               <FinanceStatusPanel asset={asset} />
+              {/* Disposed, sold, lost…: what happened and the evidence, right on the summary. */}
+              {GONE_STATUSES.includes(asset.status) || asset.disposalDate || asset.disposalMethod || asset.disposalReference ? (
+                <Panel title={GONE_STATUSES.includes(asset.status) ? `${asset.status} · disposal record` : 'Disposal record'}>
+                  <dl className="details">
+                    <dt>Status</dt>
+                    <dd>
+                      <ReferenceBadge refs={refs.data} kind="STATUS" value={asset.status} />
+                    </dd>
+                    <dt>Disposal date</dt>
+                    <dd>{asset.disposalDate ? displayDate(asset.disposalDate) : 'Not recorded'}</dd>
+                    <dt>Disposal method</dt>
+                    <dd>{asset.disposalMethod ? referenceLabel(refs.data, 'DISPOSAL_METHOD', asset.disposalMethod) : 'Not recorded'}</dd>
+                    {asset.disposalReference !== undefined ? (
+                      <>
+                        <dt>Evidence / reference</dt>
+                        <dd className="preserve">{asset.disposalReference || 'Not recorded'}</dd>
+                      </>
+                    ) : null}
+                    <dt>Data wipe</dt>
+                    <dd>{asset.dataWipeRequired ? referenceLabel(refs.data, 'DATA_WIPE', asset.dataWipeRequired) : 'Not recorded'}</dd>
+                  </dl>
+                </Panel>
+              ) : null}
             </>
           )}
           {activeTab === 'product' && (
@@ -359,6 +385,54 @@ export function AssetDetailZoho() {
                   <>
                     <dt>Configuration</dt>
                     <dd className="preserve">{asset.configuration}</dd>
+                  </>
+                ) : null}
+                {/* Dates and references. A field missing from the record (hidden for this role) is left out. */}
+                {(
+                  [
+                    ['Purchase date', 'purchaseDate', 'date'],
+                    ['Capitalisation date', 'capitalisationDate', 'date'],
+                    ['Invoice number', 'invoiceNumber', 'text'],
+                    ['Insurance policy', 'insurancePolicyNumber', 'text'],
+                    ['Insurance expiry', 'insuranceExpiry', 'date'],
+                    ['Last audit', 'lastAuditDate', 'date'],
+                    ['Next audit', 'nextAuditDate', 'date'],
+                    ['Useful life', 'usefulLifeYears', 'years'],
+                  ] as const
+                ).map(([label, key, kind]) =>
+                  key in asset ? (
+                    <Fragment key={key}>
+                      <dt>{label}</dt>
+                      <dd>
+                        {asset[key] == null || asset[key] === ''
+                          ? 'Not recorded'
+                          : kind === 'date'
+                            ? displayDate(String(asset[key]))
+                            : kind === 'years'
+                              ? `${asset[key]} years`
+                              : String(asset[key])}
+                      </dd>
+                    </Fragment>
+                  ) : null,
+                )}
+                {asset.depreciationMethod !== undefined ? (
+                  <>
+                    <dt>Depreciation method</dt>
+                    <dd>{asset.depreciationMethod ? referenceLabel(refs.data, 'DEPRECIATION_METHOD', asset.depreciationMethod) : 'Not recorded'}</dd>
+                  </>
+                ) : null}
+                {asset.disposalDate || asset.disposalMethod || asset.disposalReference ? (
+                  <>
+                    <dt>Disposal</dt>
+                    <dd className="preserve">
+                      {[
+                        asset.disposalDate ? displayDate(asset.disposalDate) : null,
+                        asset.disposalMethod ? referenceLabel(refs.data, 'DISPOSAL_METHOD', asset.disposalMethod) : null,
+                        asset.disposalReference || null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </dd>
                   </>
                 ) : null}
                 {asset.remarks ? (
@@ -478,11 +552,31 @@ export function AssetDetailZoho() {
                   </p>
                 </>
               ) : (
-                <>
-                  <div className="sidebar-user-name">In store</div>
-                  <div className="sidebar-user-role">No current user</div>
-                  <p className="muted small-text">Available for assignment</p>
-                </>
+                // Nobody holds it: say what is really going on, from the status.
+                (() => {
+                  const gone = GONE_STATUSES.includes(asset.status);
+                  const repair = asset.status === 'Under Repair' || asset.status === 'Broken';
+                  const store = asset.status === 'In Store' || asset.status === 'Ready to Assign';
+                  const title = gone ? asset.status : repair ? asset.status : store ? 'In store' : asset.status === 'In Use' ? 'In use' : asset.status;
+                  const detail = gone
+                    ? [asset.disposalDate ? `On ${displayDate(asset.disposalDate)}` : null, asset.disposalReference || null]
+                        .filter(Boolean)
+                        .join(' · ') || 'Off the active stock'
+                    : repair
+                      ? 'Not available until it is fixed'
+                      : store
+                        ? 'Available for assignment'
+                        : asset.status === 'In Use'
+                          ? `In use with no named holder${locationPath ? ` · ${locationPath}` : ''}`
+                          : 'No current user';
+                  return (
+                    <>
+                      <div className={cx('sidebar-user-name', gone && 'text-red-700')}>{title}</div>
+                      <div className="sidebar-user-role">No current user</div>
+                      <p className="muted small-text">{detail}</p>
+                    </>
+                  );
+                })()
               )}
             </div>
           </Panel>

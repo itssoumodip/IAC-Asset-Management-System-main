@@ -134,6 +134,12 @@ export interface Asset {
   insuranceExpiry?: string;
   nextAuditDate?: string;
   lastAuditDate?: string;
+  /** Disposal details (sold, scrapped, written off…); the reference needs private-field access. */
+  disposalDate?: string | null;
+  disposalMethod?: string | null;
+  disposalReference?: string | null;
+  dataWipeRequired?: string | null;
+  commentType?: string | null;
   lastLabelPrintedAt?: string | null;
   remarks?: string;
   financePending?: boolean;
