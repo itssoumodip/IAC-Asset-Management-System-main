@@ -23,6 +23,7 @@ import {
   formStackClass,
   inputClass,
   PersonChip,
+  useConfirmDialog,
 } from './ui';
 
 /** Super Admin page: teams (with permanent code prefixes) and room-held asset types. */
@@ -211,9 +212,11 @@ function TeamRow({ team, save }: { team: TeamRowData; save: SaveFn }) {
   const [editing, setEditing] = useState(false);
   const [prefix, setPrefix] = useState(team.assetCodePrefix);
   const validPrefix = /^[A-Z]{2,5}$/.test(prefix) && prefix !== team.assetCodePrefix;
+  const [askConfirm, confirmDialog] = useConfirmDialog();
   return (
     <tr>
       <td>
+        {confirmDialog}
         <span className="block font-medium text-gray-900">{team.name}</span>
         <span className="font-mono text-xs text-gray-500">{team.code}</span>
       </td>
@@ -287,11 +290,16 @@ function TeamRow({ team, save }: { team: TeamRowData; save: SaveFn }) {
           <button
             type="button"
             className={buttonClass(team.active ? 'ghost' : 'secondary', 'sm')}
-            onClick={() => {
+            onClick={async () => {
               const active = !team.active;
               if (
                 !active &&
-                !window.confirm(`Deactivate ${team.name}? It will no longer receive new assets.`)
+                !(await askConfirm({
+                  title: `Deactivate ${team.name}?`,
+                  message: 'It will no longer receive new assets.',
+                  confirmLabel: 'Deactivate',
+                  danger: true,
+                }))
               )
                 return;
               void save(

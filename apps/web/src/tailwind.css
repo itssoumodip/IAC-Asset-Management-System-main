@@ -227,3 +227,22 @@
   .card-table > table > tbody > tr:has(> td:only-child) { border: 0; padding: 0; background: transparent; }
   .card-table > table > tbody > tr > td:only-child { border-bottom: 0; padding-bottom: 0; }
 }
+/* Asset catalog: the "image size" picker scales the whole row, not just the picture.
+   Unlayered so it beats the table's text-sm / text-xs utilities. */
+.asset-catalog-sized td { transition: padding 140ms ease; }
+.asset-catalog-sized[data-size='s'] td { padding-top: 4px; padding-bottom: 4px; }
+.asset-catalog-sized[data-size='s'] td,
+.asset-catalog-sized[data-size='s'] td .text-sm { font-size: 12px; }
+.asset-catalog-sized[data-size='s'] td .text-xs { font-size: 11px; }
+.asset-catalog-sized[data-size='m'] td { padding-top: 8px; padding-bottom: 8px; }
+.asset-catalog-sized[data-size='m'] td,
+.asset-catalog-sized[data-size='m'] td .text-sm { font-size: 13px; }
+.asset-catalog-sized[data-size='m'] td .text-xs { font-size: 12px; }
+.asset-catalog-sized[data-size='l'] td { padding-top: 10px; padding-bottom: 10px; }
+.asset-catalog-sized[data-size='l'] td,
+.asset-catalog-sized[data-size='l'] td .text-sm { font-size: 14.5px; }
+.asset-catalog-sized[data-size='l'] td .text-xs { font-size: 12.5px; }
+.asset-catalog-sized[data-size='xl'] td { padding-top: 12px; padding-bottom: 12px; }
+.asset-catalog-sized[data-size='xl'] td,
+.asset-catalog-sized[data-size='xl'] td .text-sm { font-size: 16px; }
+.asset-catalog-sized[data-size='xl'] td .text-xs { font-size: 13.5px; }

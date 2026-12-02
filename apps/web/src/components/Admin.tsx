@@ -24,6 +24,7 @@ import {
   noticeClass,
   buttonClass,
   inputClass,
+  useConfirmDialog,
   actionsClass,
   filterBarClass,
   cx,
@@ -41,6 +42,7 @@ export function UserAdmin() {
     queryFn: ({ signal }) => api<References>('/references', { signal }),
   });
   const action = useAction<{ message?: string }>();
+  const [askConfirm, confirmDialog] = useConfirmDialog();
   const [email, setEmail] = useState('');
   const [showInvite, setShowInvite] = useState(false);
   const [displayName, setDisplayName] = useState('');
@@ -182,8 +184,12 @@ export function UserAdmin() {
   }
   async function resetAuthenticator() {
     if (!selected || !reason.trim() || action.isPending) return;
-    if (!window.confirm(`Reset ${selected.displayName}'s authenticator? They are signed out and set up a new authenticator at their next sign-in.`))
-      return;
+    const sure = await askConfirm({
+      title: `Reset ${selected.displayName}'s authenticator?`,
+      message: 'They are signed out and set up a new authenticator at their next sign-in.',
+      confirmLabel: 'Reset authenticator',
+    });
+    if (!sure) return;
     const result = await action
       .mutateAsync({ path: `/users/${selected.id}/mfa-reset`, body: { reason: reason.trim() }, idempotent: true })
       .then((value) => value.message ?? 'Authenticator reset.')
@@ -195,8 +201,13 @@ export function UserAdmin() {
   }
   async function deleteUser() {
     if (!selected || !reason.trim() || action.isPending) return;
-    if (!window.confirm(`Permanently delete ${selected.displayName}? This cannot be undone. People with any history cannot be deleted; disable them instead.`))
-      return;
+    const sure = await askConfirm({
+      title: `Permanently delete ${selected.displayName}?`,
+      message: 'This cannot be undone. People with any history cannot be deleted; disable them instead.',
+      confirmLabel: 'Delete user',
+      danger: true,
+    });
+    if (!sure) return;
     const result = await action
       .mutateAsync({ path: `/users/${selected.id}`, method: 'DELETE', body: { reason: reason.trim() }, idempotent: true })
       .then((value) => value.message ?? 'User deleted.')
@@ -271,6 +282,7 @@ export function UserAdmin() {
   }
   return (
     <>
+      {confirmDialog}
       <PageTitle
         eyebrow="ADMINISTRATION / PEOPLE"
         title="People & access"

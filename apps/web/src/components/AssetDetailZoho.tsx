@@ -28,6 +28,7 @@ import {
   actionsClass,
   PersonChip,
   cx,
+  useReasonDialog,
 } from './ui';
 import {
   useReferences,
@@ -51,6 +52,7 @@ export function AssetDetailZoho() {
     enabled: !!id,
   });
   const action = useAction();
+  const [askReason, reasonDialog] = useReasonDialog();
   const [custodySnapshot, setCustodySnapshot] = useState<{ id: string; version: number }>();
   const [decision, setDecision] = useState('');
   const [reason, setReason] = useState('');
@@ -132,12 +134,17 @@ export function AssetDetailZoho() {
   const removedAt = asset.removedAt as string | null | undefined;
   /** Remove from / restore to the register (Super Admin). History is kept either way. */
   async function changeRegister(kind: 'remove' | 'restore') {
-    const why = window.prompt(
+    const why = await askReason(
       kind === 'remove'
-        ? `Remove ${asset!.assetCode} from the register?\nIt is hidden from lists, dashboards and exports; its record and history stay and it can be restored.\n\nReason:`
-        : `Restore ${asset!.assetCode} to the register?\n\nReason:`,
+        ? {
+            title: `Remove ${asset!.assetCode} from the register?`,
+            message: 'It is hidden from lists, dashboards and exports; its record and history stay and it can be restored.',
+            confirmLabel: 'Remove',
+            danger: true,
+          }
+        : { title: `Restore ${asset!.assetCode} to the register?`, confirmLabel: 'Restore' },
     );
-    if (!why?.trim()) return;
+    if (!why) return;
     await action
       .mutateAsync({ path: `/assets/${asset!.id}/${kind}`, body: { reason: why.trim() }, version: asset!.version, idempotent: true })
       .then(() => query.refetch())
@@ -162,6 +169,7 @@ export function AssetDetailZoho() {
 
   return (
     <>
+      {reasonDialog}
       <Link to={catalogHref()} className={backLinkClass}>
         ← Asset catalog
       </Link>

@@ -18,6 +18,7 @@ import {
   tableClass,
   cx,
   inputClass,
+  useConfirmDialog,
 } from './ui';
 
 function teamLabel(team: { code: string; name: string }) {
@@ -41,6 +42,7 @@ export function Categories() {
     handlingTeamId: string;
     owningTeamIds: string[];
   }>();
+  const [askConfirm, confirmDialog] = useConfirmDialog();
   const [editing, setEditing] = useState<Category | null>(null);
   const [handlingTeamId, setHandlingTeamId] = useState('');
   const [teamIds, setTeamIds] = useState<string[]>([]);
@@ -130,7 +132,13 @@ export function Categories() {
   /** Deletes the category being edited; the server refuses while any asset uses it. */
   async function deleteCategory() {
     if (!editing || !reason.trim() || action.isPending) return;
-    if (!window.confirm(`Delete the category "${editing.categoryCode}"? Its subcategories are switched off. This works only when no asset uses it.`)) return;
+    const sure = await askConfirm({
+      title: `Delete the category "${editing.categoryCode}"?`,
+      message: 'Its subcategories are switched off. This works only when no asset uses it.',
+      confirmLabel: 'Delete category',
+      danger: true,
+    });
+    if (!sure) return;
     try {
       await action.mutateAsync({
         path: `/admin/categories/${encodeURIComponent(editing.categoryCode)}`,
@@ -147,7 +155,12 @@ export function Categories() {
   /** Removes a subcategory from use (kept in history; existing assets keep it). */
   async function removeSubcategory(code: string) {
     if (!editing || !reason.trim() || sub.isPending) return;
-    if (!window.confirm(`Stop using "${code}" for new assets? Existing assets keep it.`)) return;
+    const sure = await askConfirm({
+      title: `Stop using "${code}" for new assets?`,
+      message: 'Existing assets keep it.',
+      confirmLabel: 'Stop using',
+    });
+    if (!sure) return;
     try {
       await sub.mutateAsync({
         path: `/subcategories/${encodeURIComponent(code)}`,
@@ -175,6 +188,7 @@ export function Categories() {
 
   return (
     <>
+      {confirmDialog}
       <PageTitle
         eyebrow="Administration"
         title="Categories"

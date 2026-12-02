@@ -24,6 +24,7 @@ import {
   inputClass,
   tableClass,
   tableWrapClass,
+  useReasonDialog,
 } from './ui';
 
 interface Schedule {
@@ -489,6 +490,7 @@ export function Maintenance() {
   const [creating, setCreating] = useState(false);
   const [completing, setCompleting] = useState<Schedule | null>(null);
   const stop = useAction();
+  const [askReason, reasonDialog] = useReasonDialog();
   const query = useQuery({
     queryKey: ['maintenance', view],
     queryFn: ({ signal }) => api<MaintenanceResponse>(`/maintenance?view=${view}`, { signal }),
@@ -513,6 +515,7 @@ export function Maintenance() {
 
   return (
     <>
+      {reasonDialog}
       <PageTitle
         eyebrow="Maintenance & audit"
         title="Preventive maintenance"
@@ -621,16 +624,19 @@ export function Maintenance() {
                           type="button"
                           className={buttonClass('ghost', 'sm')}
                           disabled={stop.isPending}
-                          onClick={() => {
-                            const reason = window.prompt(
-                              `Stop "${s.title}" for ${s.assetCode}? Give a reason:`,
-                            );
-                            if (!reason?.trim()) return;
+                          onClick={async () => {
+                            const reason = await askReason({
+                              title: `Stop "${s.title}"?`,
+                              message: `Asset ${s.assetCode}`,
+                              confirmLabel: 'Stop schedule',
+                              danger: true,
+                            });
+                            if (!reason) return;
                             void stop
                               .mutateAsync({
                                 path: `/maintenance/schedules/${s.id}/stop`,
                                 method: 'POST',
-                                body: { reason: reason.trim() },
+                                body: { reason },
                               })
                               .then(refresh, () => undefined);
                           }}

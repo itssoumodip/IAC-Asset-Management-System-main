@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { useAction } from '../hooks';
 import type { Asset } from '../types';
-import { ErrorNotice, Field, Panel } from './ui';
+import { ErrorNotice, Field, Panel, useReasonDialog } from './ui';
 
 export function AssetTags({ asset, canEdit }: { asset: Asset; canEdit: boolean }) {
   const action = useAction();
+  const [askReason, reasonDialog] = useReasonDialog();
   const [value, setValue] = useState('');
   const [reason, setReason] = useState('');
   const [open, setOpen] = useState(false);
@@ -30,6 +31,7 @@ export function AssetTags({ asset, canEdit }: { asset: Asset; canEdit: boolean }
         ) : undefined
       }
     >
+      {reasonDialog}
       <ErrorNotice error={action.error} />
       {identifiers.length ? (
         <div className="row-list">
@@ -43,13 +45,18 @@ export function AssetTags({ asset, canEdit }: { asset: Asset; canEdit: boolean }
                 <button
                   type="button"
                   className="button text small"
-                  onClick={() => {
-                    const why = window.prompt('Reason for removing this tag');
-                    if (why?.trim())
+                  onClick={async () => {
+                    const why = await askReason({
+                      title: 'Remove this QR code?',
+                      message: identifier.value,
+                      confirmLabel: 'Remove',
+                      danger: true,
+                    });
+                    if (why)
                       void action.mutateAsync({
                         path: `/assets/${asset.id}/identifiers/${identifier.id}`,
                         method: 'DELETE',
-                        body: { reason: why.trim() },
+                        body: { reason: why },
                       });
                   }}
                 >

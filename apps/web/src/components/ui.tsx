@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, KeyboardEvent as ReactKeyboardEvent, PropsWithChildren, ReactNode } from 'react';
-import { useState, useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { useState, useEffect, useId, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { ApiError } from '../api';
@@ -1048,5 +1048,133 @@ export function Avatar({
     >
       {initials}
     </span>
+  );
+}
+
+type ReasonRequest = {
+  title: string;
+  /** Extra explanation under the title. */
+  message?: string;
+  label?: string;
+  initial?: string;
+  /** Allow OK with an empty box (the answer is then ''). */
+  optional?: boolean;
+  confirmLabel?: string;
+  danger?: boolean;
+  /** false: a plain yes/no question with no text box (see useConfirmDialog). */
+  withText?: boolean;
+  cancelLabel?: string;
+};
+type ConfirmRequest = Pick<ReasonRequest, 'title' | 'message' | 'confirmLabel' | 'cancelLabel' | 'danger'>;
+/**
+ * In-page replacement for window.confirm: `if (!(await askConfirm({ title: '...' }))) return;`.
+ * Render the returned element once anywhere in the component.
+ */
+export function useConfirmDialog() {
+  const [askReason, element] = useReasonDialog();
+  const askConfirm = useCallback(
+    (options: ConfirmRequest) => askReason({ ...options, withText: false, optional: true }).then((value) => value !== null),
+    [askReason],
+  );
+  return [askConfirm, element] as const;
+}
+/**
+ * In-page replacement for window.prompt: `const reason = await askReason({ title: '...' })` gives the
+ * text, or null when cancelled. Render the returned element once anywhere in the component.
+ */
+export function useReasonDialog() {
+  const [request, setRequest] = useState<(ReasonRequest & { resolve: (value: string | null) => void; id: number }) | null>(null);
+  const askReason = useCallback(
+    (options: ReasonRequest) =>
+      new Promise<string | null>((resolve) => setRequest({ ...options, resolve, id: Date.now() })),
+    [],
+  );
+  const element = request ? (
+    <ReasonDialog
+      key={request.id}
+      {...request}
+      onDone={(value) => {
+        request.resolve(value);
+        setRequest(null);
+      }}
+    />
+  ) : null;
+  return [askReason, element] as const;
+}
+function ReasonDialog({
+  title,
+  message,
+  label = 'Reason',
+  initial = '',
+  optional = false,
+  confirmLabel = 'OK',
+  danger = false,
+  withText = true,
+  cancelLabel = 'Cancel',
+  onDone,
+}: ReasonRequest & { onDone: (value: string | null) => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [text, setText] = useState(initial);
+  const id = useId();
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+  const ready = optional || Boolean(text.trim());
+  return createPortal(
+    <dialog
+      ref={ref}
+      aria-labelledby={`${id}-title`}
+      onCancel={(event) => {
+        event.preventDefault();
+        onDone(null);
+      }}
+      className="m-auto w-[min(30rem,calc(100vw-32px))] rounded-xl border border-gray-200 bg-white p-0 text-left shadow-xl backdrop:bg-gray-900/40"
+    >
+      <form
+        className="grid gap-3 p-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ready) onDone(text.trim());
+        }}
+      >
+        <h2 id={`${id}-title`} className="m-0 text-base font-semibold text-gray-900">{title}</h2>
+        {message ? <p className="m-0 text-sm whitespace-pre-line text-gray-600">{message}</p> : null}
+        {withText ? (
+          <>
+            <label htmlFor={`${id}-text`} className="text-sm font-medium text-gray-700">
+              {label}
+              {optional ? <span className="font-normal text-gray-500"> (optional)</span> : null}
+            </label>
+            <textarea
+              id={`${id}-text`}
+              autoFocus
+              className={cx(inputClass, '-mt-1.5 h-auto min-h-20 resize-y py-2')}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) event.currentTarget.form?.requestSubmit();
+              }}
+              maxLength={5000}
+            />
+          </>
+        ) : null}
+        <div className="mt-1 flex justify-end gap-2">
+          {/* Yes/no: a risky action starts on Cancel, so Enter never deletes by accident. */}
+          <button type="button" autoFocus={!withText && danger} className={buttonClass('secondary')} onClick={() => onDone(null)}>
+            {cancelLabel}
+          </button>
+          <button
+            type="submit"
+            autoFocus={!withText && !danger}
+            className={cx(buttonClass(danger ? 'danger' : 'primary'))}
+            disabled={!ready}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </form>
+    </dialog>,
+    document.body,
   );
 }

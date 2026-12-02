@@ -21,6 +21,8 @@ import {
   displayDate,
   inputClass,
   Select,
+  useReasonDialog,
+  useConfirmDialog,
 } from './ui';
 
 interface CatalogItem {
@@ -321,6 +323,7 @@ function MyRequests() {
     queryFn: ({ signal }) => api<{ items: MyRequest[] }>('/requests/mine', { signal }),
   });
   const cancel = useAction();
+  const [askConfirm, confirmDialog] = useConfirmDialog();
   if (mine.isPending) return <Loading label="Loading your requests…" />;
   if (!mine.data?.items.length)
     return (
@@ -330,6 +333,7 @@ function MyRequests() {
     );
   return (
     <div className="flex flex-col gap-4">
+      {confirmDialog}
       <ErrorNotice error={mine.error ?? cancel.error} />
       {mine.data.items.map((r) => (
         <section key={r.id} className="rounded-xl border border-gray-200 bg-white p-5">
@@ -348,8 +352,14 @@ function MyRequests() {
                   type="button"
                   className={buttonClass('ghost', 'sm')}
                   disabled={cancel.isPending}
-                  onClick={() => {
-                    if (!window.confirm(`Cancel request #${r.requestNumber}?`)) return;
+                  onClick={async () => {
+                    const sure = await askConfirm({
+                      title: `Cancel request #${r.requestNumber}?`,
+                      confirmLabel: 'Cancel request',
+                      cancelLabel: 'Keep request',
+                      danger: true,
+                    });
+                    if (!sure) return;
                     void cancel
                       .mutateAsync({ path: `/requests/${r.id}/cancel`, method: 'POST', body: {} })
                       .then(
@@ -407,6 +417,7 @@ function HandOverDrawer({
       ),
   });
   const act = useAction();
+  const [askConfirm, confirmDialog] = useConfirmDialog();
   const [picked, setPicked] = useState<string[]>([]);
   const [note, setNote] = useState('');
   const [progress, setProgress] = useState('');
@@ -549,17 +560,18 @@ function HandOverDrawer({
             placeholder={`Request #${line.requestNumber}`}
           />
         </Field>
+        {confirmDialog}
         <button
           type="button"
           className="self-start text-xs text-gray-500 underline hover:text-navy-700"
           disabled={act.isPending}
-          onClick={() => {
-            if (
-              !window.confirm(
-                'Close this line without assigning an asset (for example a consumable)?',
-              )
-            )
-              return;
+          onClick={async () => {
+            const sure = await askConfirm({
+              title: 'Close this line without assigning an asset?',
+              message: 'For example a consumable that is not tracked as an asset.',
+              confirmLabel: 'Close line',
+            });
+            if (!sure) return;
             void act
               .mutateAsync({ path: `/requests/items/${line.id}/fulfil`, method: 'POST', body: {} })
               .then(onDone, () => undefined);
@@ -581,20 +593,32 @@ function TeamRequests() {
   const act = useAction();
   const { user } = useSession();
   const [handing, setHanding] = useState<QueueLine | null>(null);
+  const [askReason, reasonDialog] = useReasonDialog();
   const refresh = () => void queue.refetch();
-  const decide = (line: QueueLine, decision: 'APPROVE' | 'REJECT') => {
-    const reason = window.prompt(
+  const decide = async (line: QueueLine, decision: 'APPROVE' | 'REJECT') => {
+    const reason = await askReason(
       decision === 'APPROVE'
-        ? `Approve ${line.quantity} × ${line.assetTypeCode}? Add a short note:`
-        : `Why is ${line.quantity} × ${line.assetTypeCode} not approved?`,
-      decision === 'APPROVE' ? 'Approved' : '',
+        ? {
+            title: `Approve ${line.quantity} × ${line.assetTypeCode}?`,
+            message: `Request #${line.requestNumber}`,
+            label: 'Note',
+            initial: 'Approved',
+            confirmLabel: 'Approve',
+          }
+        : {
+            title: `Not approve ${line.quantity} × ${line.assetTypeCode}?`,
+            message: `Request #${line.requestNumber}`,
+            label: 'Why is it not approved?',
+            confirmLabel: 'Not approve',
+            danger: true,
+          },
     );
-    if (!reason?.trim()) return;
+    if (!reason) return;
     void act
       .mutateAsync({
         path: `/requests/items/${line.id}/decision`,
         method: 'POST',
-        body: { decision, reason: reason.trim() },
+        body: { decision, reason },
       })
       .then(refresh, () => undefined);
   };
@@ -634,6 +658,7 @@ function TeamRequests() {
   const toFulfil = queue.data?.toFulfil ?? [];
   return (
     <div className="flex flex-col gap-6">
+      {reasonDialog}
       <ErrorNotice error={queue.error ?? act.error} />
       <Panel title={`Waiting for a decision${toDecide.length ? ` · ${toDecide.length}` : ''}`}>
         {toDecide.length ? (
@@ -649,7 +674,7 @@ function TeamRequests() {
                       type="button"
                       className={buttonClass('primary', 'sm')}
                       disabled={act.isPending}
-                      onClick={() => decide(line, 'APPROVE')}
+                      onClick={() => void decide(line, 'APPROVE')}
                     >
                       Approve
                     </button>
@@ -657,7 +682,7 @@ function TeamRequests() {
                       type="button"
                       className={buttonClass('secondary', 'sm')}
                       disabled={act.isPending}
-                      onClick={() => decide(line, 'REJECT')}
+                      onClick={() => void decide(line, 'REJECT')}
                     >
                       Reject
                     </button>

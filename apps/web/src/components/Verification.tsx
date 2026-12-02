@@ -20,6 +20,8 @@ import {
   buttonClass,
   tableClass,
   cx,
+  useReasonDialog,
+  useConfirmDialog,
 } from './ui';
 
 interface VerificationCycle {
@@ -139,6 +141,8 @@ export function Verification() {
       api<{ items: VerificationCycle[] }>('/verification/cycles', { signal }),
   });
   const action = useAction();
+  const [askReason, reasonDialog] = useReasonDialog();
+  const [askConfirm, confirmDialog] = useConfirmDialog();
 
   const [newCycleLocationId, setNewCycleLocationId] = useState('');
   const refs = useReferences();
@@ -205,8 +209,14 @@ export function Verification() {
     status: 'FOUND' | 'NOT_FOUND' | 'WRONG_PLACE',
     actualLocationId?: string,
   ) {
-    const reason = window.prompt(`Reason for ${status.toLowerCase()}:`);
-    if (!reason || !reason.trim()) return;
+    const asset = items.find((item) => item.assetId === assetId);
+    const reason = await askReason({
+      title: status === 'FOUND' ? 'Mark as found' : status === 'NOT_FOUND' ? 'Mark as not found' : 'Mark as in the wrong place',
+      message: asset ? `${asset.assetCode}${asset.assetDescription ? ` · ${asset.assetDescription}` : ''}` : undefined,
+      initial: status === 'FOUND' ? 'Seen at the location during the check' : '',
+      confirmLabel: 'Save',
+    });
+    if (!reason) return;
     const result = await action
       .mutateAsync({
         path: `/verification/cycles/${activeCycleId}/items`,
@@ -225,7 +235,12 @@ export function Verification() {
   }
 
   async function completeCycle(cycleId: string) {
-    if (!window.confirm('Complete this verification cycle?')) return;
+    const sure = await askConfirm({
+      title: 'Complete this verification cycle?',
+      message: 'Every asset in the cycle must have a result (found, not found or wrong place) first.',
+      confirmLabel: 'Complete cycle',
+    });
+    if (!sure) return;
     const result = await action
       .mutateAsync({
         path: `/verification/cycles/${cycleId}/complete`,
@@ -241,6 +256,8 @@ export function Verification() {
 
   return (
     <>
+      {reasonDialog}
+      {confirmDialog}
       <PageTitle
         eyebrow="MAINTENANCE & AUDIT"
         title="Physical asset checks"

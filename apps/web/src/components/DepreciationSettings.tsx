@@ -16,6 +16,7 @@ import {
   tableClass,
   tableWrapClass,
   cx,
+  useConfirmDialog,
 } from './ui';
 
 interface Method {
@@ -47,6 +48,7 @@ export function DepreciationSettings() {
     queryFn: ({ signal }) => api<{ items: Method[] }>('/depreciation/methods', { signal }),
   });
   const action = useAction<Method>();
+  const [askConfirm, confirmDialog] = useConfirmDialog();
   const refs = useReferences();
   const [editingCode, setEditingCode] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -111,12 +113,13 @@ export function DepreciationSettings() {
 
   async function deleteMethod(method: Method) {
     if (method.active || action.isPending) return;
-    if (
-      !window.confirm(
-        `Permanently delete “${method.label}”? This is available only when no asset or schedule uses it.`,
-      )
-    )
-      return;
+    const sure = await askConfirm({
+      title: `Permanently delete “${method.label}”?`,
+      message: 'This is available only when no asset or schedule uses it.',
+      confirmLabel: 'Delete method',
+      danger: true,
+    });
+    if (!sure) return;
     const result = await action
       .mutateAsync({
         path: `/depreciation/methods/${encodeURIComponent(method.code)}`,
@@ -141,6 +144,7 @@ export function DepreciationSettings() {
 
   return (
     <>
+      {confirmDialog}
       <PageTitle
         eyebrow="FINANCE & REPORTS / SETTINGS"
         title="Depreciation methods"

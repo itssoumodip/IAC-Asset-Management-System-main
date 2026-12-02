@@ -28,6 +28,7 @@ import {
   inputClass,
   tableClass,
   tableWrapClass,
+  useReasonDialog,
 } from './ui';
 
 /* ------------------------------------------------------------- access */
@@ -1001,6 +1002,7 @@ export function SubscriptionDetail() {
   });
   const client = useQueryClient();
   const action = useAction();
+  const [askReason, reasonDialog] = useReasonDialog();
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<AssignablePerson>();
@@ -1041,13 +1043,20 @@ export function SubscriptionDetail() {
     }
   }
   async function takeBack(person: SubscriptionPerson) {
-    const why = window.prompt(`Remove ${person.name} from ${s!.name}? Optional note (for example: left the team):`, '');
+    const why = await askReason({
+      title: `Remove ${person.name} from ${s!.name}?`,
+      label: 'Note',
+      message: 'For example: left the team.',
+      optional: true,
+      confirmLabel: 'Remove',
+      danger: true,
+    });
     if (why === null) return;
     try {
       await action.mutateAsync({
         path: `/subscriptions/${id}/people/${person.assignmentId}/end`,
         method: 'POST',
-        body: { note: why.trim() || null },
+        body: { note: why || null },
       });
       refresh();
     } catch {
@@ -1064,6 +1073,7 @@ export function SubscriptionDetail() {
 
   return (
     <>
+      {reasonDialog}
       <Link to="/subscriptions" className={backLinkClass}>
         ← Subscriptions
       </Link>

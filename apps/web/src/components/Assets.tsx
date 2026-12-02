@@ -279,6 +279,9 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
       return [40, 58, 76, 96].includes(stored) ? stored : 58;
     } catch { return 58; }
   });
+  // One size setting for the whole row, so text and avatars grow with the picture.
+  const catalogSize =
+    thumbSize <= 40 ? { key: 's', avatar: 22 } : thumbSize <= 58 ? { key: 'm', avatar: 26 } : thumbSize <= 76 ? { key: 'l', avatar: 32 } : { key: 'xl', avatar: 38 };
   useEffect(() => {
     try {
       localStorage.setItem('asset-catalog-columns-v2', JSON.stringify(visibleColumns));
@@ -527,6 +530,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
             designation={asset.currentAssignment.employeeDesignation}
             department={asset.currentAssignment.employeeDepartment}
             email={asset.currentAssignment.employeeEmail}
+            size={catalogSize.avatar}
             holdingsHref={asset.currentAssignment.userId ? `/assets?holderId=${asset.currentAssignment.userId}` : undefined}
           />
         ) : refs.data?.teams?.find((item) => item.id === asset.owningTeamId)?.name ?? '—';
@@ -709,7 +713,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
           )}
           {!assignmentMode ? (
             <div className="flex !min-w-0 !flex-none items-center max-[650px]:order-3 max-[650px]:w-full">
-              <div className="w-36 !min-w-0 max-[650px]:!w-full">
+              <div className="w-48 !min-w-0 max-[650px]:!w-full">
                 <Select
                   label=""
                   ariaLabel="Image size"
@@ -767,7 +771,12 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
           <Loading label="Loading assets..." />
         ) : items.length ? (
           <div className={cx(tableWrapClass, 'asset-catalog-table')}>
-            <table className={cx(tableClass, 'asset-catalog-sized')} style={{ '--asset-catalog-thumb-size': `${thumbSize}px` } as CSSProperties}>
+            {/* The image size drives the whole row: picture, text, avatar and padding (tailwind.css). */}
+            <table
+              className={cx(tableClass, 'asset-catalog-sized')}
+              data-size={catalogSize.key}
+              style={{ '--asset-catalog-thumb-size': `${thumbSize}px` } as CSSProperties}
+            >
               <thead>
                 <tr>
                   {allowedCatalogColumns
