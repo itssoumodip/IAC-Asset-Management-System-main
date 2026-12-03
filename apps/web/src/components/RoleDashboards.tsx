@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
@@ -23,6 +23,21 @@ const viewLink = (to: string, label = 'Open') => (
   </Link>
 );
 
+/**
+ * Every dashboard has the same order: title, then asset insights (`top`), then the role's own
+ * panels, then warranty / subscriptions (`extras`), and support tickets last.
+ * UserDashboard fills these; each dashboard places them.
+ */
+export const DashboardSlots = createContext<{ top?: ReactNode; extras?: ReactNode }>({});
+export function DashboardTop() {
+  const { top } = useContext(DashboardSlots);
+  return top ? <div className="[&>section]:mt-0">{top}</div> : null;
+}
+export function DashboardExtras() {
+  const { extras } = useContext(DashboardSlots);
+  return extras ? <>{extras}</> : null;
+}
+
 function Shell({
   title,
   line,
@@ -43,7 +58,9 @@ function Shell({
         </div>
         {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
       </header>
+      <DashboardTop />
       {children}
+      <DashboardExtras />
       <MyItemsStrip />
     </div>
   );

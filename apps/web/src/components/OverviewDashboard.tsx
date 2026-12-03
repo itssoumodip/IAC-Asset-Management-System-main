@@ -481,6 +481,9 @@ export function OverviewDashboard({
         }}
       />
 
+      {/* Same order on every dashboard: asset insights first, support tickets last. */}
+      {assetInsights ? <div className="[&>section]:mt-0">{assetInsights}</div> : null}
+
       {all.isPending || exec.isPending ? (
         <Loading label="Loading dashboard…" />
       ) : (
@@ -562,7 +565,6 @@ export function OverviewDashboard({
 
           {assetCare ? <div>{assetCare}</div> : null}
           {subscriptions ? <div>{subscriptions}</div> : null}
-          {assetInsights ? <div>{assetInsights}</div> : null}
 
           <section aria-labelledby="spend-heading" className="flex flex-col gap-4">
             <div className="flex flex-wrap items-end justify-between gap-3 border-t border-gray-200 pt-6">

@@ -14,6 +14,9 @@ import { AssetCareCard } from './AssetCare';
 import { SubscriptionsCard } from './Subscriptions';
 import {
   AuditorDashboard,
+  DashboardExtras,
+  DashboardSlots,
+  DashboardTop,
   FinanceDashboard,
   InsurerDashboard,
   ProcurementDashboard,
@@ -74,15 +77,19 @@ function useSummary() {
   });
 }
 
+/** Title, then asset insights straight under it (the same order on every dashboard). */
 function Header({ title, line, actions }: { title: string; line?: string; actions?: ReactNode }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-4">
-      <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight text-navy-900">{title}</h1>
-        {line ? <p className="mt-1 text-sm text-gray-500">{line}</p> : null}
-      </div>
-      {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
-    </header>
+    <>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold tracking-tight text-navy-900">{title}</h1>
+          {line ? <p className="mt-1 text-sm text-gray-500">{line}</p> : null}
+        </div>
+        {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
+      </header>
+      <DashboardTop />
+    </>
   );
 }
 
@@ -136,21 +143,27 @@ function AttentionRows({
   );
 }
 
-/** Each role dashboard, followed by charts over the assets that person may see. */
+/**
+ * Each role dashboard in the same order: title, asset insights (charts over the assets that
+ * person may see), the role's own panels, warranty / subscriptions, and support tickets last.
+ */
 function withInsights(dashboard: ReactNode, variant: InsightsVariant) {
   return (
-    <>
+    <DashboardSlots.Provider
+      value={{
+        top: <AssetInsights variant={variant} />,
+        extras: (
+          <>
+            {/* Warranty, AMC and insurance needing attention; hides itself for people without access. */}
+            <AssetCareCard />
+            {/* Subscriptions for those who may view them (IT, admins, Finance, leadership, auditors). */}
+            <SubscriptionsCard />
+          </>
+        ),
+      }}
+    >
       {dashboard}
-      {/* Warranty, AMC and insurance needing attention; hides itself for people without access. */}
-      <div className="mt-6">
-        <AssetCareCard />
-      </div>
-      {/* Subscriptions for those who may view them (IT, admins, Finance, leadership, auditors). */}
-      <div className="mt-6">
-        <SubscriptionsCard />
-      </div>
-      <AssetInsights variant={variant} />
-    </>
+    </DashboardSlots.Provider>
   );
 }
 
@@ -232,6 +245,69 @@ function TeamDashboard() {
   const mnt = maintenance.data?.summary;
   const teamNames = (user?.teams ?? []).map((t) => t.teamCode).join(', ');
 
+  const needsAttention = (
+      <Card title="Needs attention" className="lg:col-span-2">
+        <AttentionRows
+          items={[
+            {
+              label: 'Requests waiting for your decision',
+              count: requests.data?.toDecide.length,
+              to: '/requests',
+              tone: 'warning',
+            },
+            {
+              label: 'Approved requests to hand over',
+              count: requests.data?.toFulfil.length,
+              to: '/requests',
+              tone: 'warning',
+            },
+            {
+              label: 'Tickets without an owner',
+              count: unowned.length,
+              to: '/tickets?unowned=1',
+              tone: 'warning',
+            },
+            {
+              label: 'Maintenance overdue',
+              count: mnt?.overdue,
+              to: '/maintenance',
+              tone: 'danger',
+            },
+            {
+              label: 'Assets with people who have left',
+              count: att?.leftHoldersWithAssets,
+              to: '/assets?attention=left_holder',
+              tone: 'danger',
+            },
+            {
+              label: 'Waiting for Finance review',
+              count: att?.pendingFinance,
+              to: '/assets?attention=finance_pending',
+              tone: 'neutral',
+            },
+            {
+              label: 'Warranty ending in 30 days',
+              count: att?.warrantyExpiring30,
+              to: '/warranty-expiry?show=due30',
+              tone: 'warning',
+            },
+            {
+              label: 'AMC ending in 30 days',
+              count: att?.amcExpiring30,
+              to: '/warranty-expiry?cover=amc&show=due30',
+              tone: 'warning',
+            },
+            {
+              label: 'Custody not yet confirmed',
+              count: summary.data?.assets?.pendingAcknowledgements,
+              to: '/assets?attention=unconfirmed',
+              tone: 'neutral',
+            },
+          ]}
+        />
+      </Card>
+  );
+
   return (
     <div className="flex flex-col gap-6">
       <Header
@@ -270,6 +346,12 @@ function TeamDashboard() {
               to="/assets"
             />
             <StatTile
+              label="Maintenance due"
+              value={plain((mnt?.overdue ?? 0) + (mnt?.dueThisWeek ?? 0))}
+              detail={mnt?.overdue ? `${mnt.overdue} overdue` : 'This week'}
+              to="/maintenance"
+            />
+            <StatTile
               label="Open tickets"
               value={plain(open.length)}
               detail={`${unowned.length} without an owner`}
@@ -281,18 +363,33 @@ function TeamDashboard() {
               detail="Tickets you own"
               to="/tickets"
             />
-            <StatTile
-              label="Maintenance due"
-              value={plain((mnt?.overdue ?? 0) + (mnt?.dueThisWeek ?? 0))}
-              detail={mnt?.overdue ? `${mnt.overdue} overdue` : 'This week'}
-              to="/maintenance"
-            />
           </div>
 
           <div className="grid gap-6 lg:grid-cols-5">
+            <Card title="Team assets by status" className="lg:col-span-3">
+              <BarList
+                valueLabel="Assets"
+                empty="Your team has no assets yet"
+                items={[...statusTotals.entries()].map(([status, count]) => ({
+                  label: status,
+                  value: count,
+                  note: teamAssets ? `${Math.round((count / teamAssets) * 100)}%` : undefined,
+                  to: `/assets?status=${encodeURIComponent(status)}`,
+                }))}
+              />
+            </Card>
+            {needsAttention}
+          </div>
+
+          <MaintenanceCard maintenance={maintenance.data} />
+          <RegisterCharts />
+          <DashboardExtras />
+
+          {/* Support last: the queue to work from, then the desk's charts. */}
+          <section className="flex flex-col gap-4 border-t border-gray-200 pt-6">
+            <h2 className="text-base font-semibold text-navy-900">Support desk</h2>
             <Card
               title="Support queue"
-              className="lg:col-span-3"
               action={
                 <Link
                   to="/tickets"
@@ -355,131 +452,56 @@ function TeamDashboard() {
                 <EmptyChart>No open tickets for your team</EmptyChart>
               )}
             </Card>
-            <Card title="Needs attention" className="lg:col-span-2">
-              <AttentionRows
-                items={[
-                  {
-                    label: 'Requests waiting for your decision',
-                    count: requests.data?.toDecide.length,
-                    to: '/requests',
-                    tone: 'warning',
-                  },
-                  {
-                    label: 'Approved requests to hand over',
-                    count: requests.data?.toFulfil.length,
-                    to: '/requests',
-                    tone: 'warning',
-                  },
-                  {
-                    label: 'Tickets without an owner',
-                    count: unowned.length,
-                    to: '/tickets?unowned=1',
-                    tone: 'warning',
-                  },
-                  {
-                    label: 'Maintenance overdue',
-                    count: mnt?.overdue,
-                    to: '/maintenance',
-                    tone: 'danger',
-                  },
-                  {
-                    label: 'Assets with people who have left',
-                    count: att?.leftHoldersWithAssets,
-                    to: '/assets?attention=left_holder',
-                    tone: 'danger',
-                  },
-                  {
-                    label: 'Waiting for Finance review',
-                    count: att?.pendingFinance,
-                    to: '/assets?attention=finance_pending',
-                    tone: 'neutral',
-                  },
-                  {
-                    label: 'Warranty ending in 30 days',
-                    count: att?.warrantyExpiring30,
-                    to: '/warranty-expiry?show=due30',
-                    tone: 'warning',
-                  },
-                  {
-                    label: 'AMC ending in 30 days',
-                    count: att?.amcExpiring30,
-                    to: '/warranty-expiry?cover=amc&show=due30',
-                    tone: 'warning',
-                  },
-                  {
-                    label: 'Custody not yet confirmed',
-                    count: summary.data?.assets?.pendingAcknowledgements,
-                    to: '/assets?attention=unconfirmed',
-                    tone: 'neutral',
-                  },
-                ]}
-              />
-            </Card>
-          </div>
-
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Card title="Team assets by status">
-              <BarList
-                valueLabel="Assets"
-                empty="Your team has no assets yet"
-                items={[...statusTotals.entries()].map(([status, count]) => ({
-                  label: status,
-                  value: count,
-                  note: teamAssets ? `${Math.round((count / teamAssets) * 100)}%` : undefined,
-                  to: `/assets?status=${encodeURIComponent(status)}`,
-                }))}
-              />
-            </Card>
-            <Card
-              title="Maintenance in the next 30 days"
-              action={
-                <Link
-                  to="/maintenance"
-                  className="text-xs font-medium text-navy-700 no-underline hover:underline"
-                >
-                  Open
-                </Link>
-              }
-            >
-              {maintenance.data?.items.length ? (
-                <ul className="divide-y divide-gray-100">
-                  {maintenance.data.items.slice(0, 6).map((m) => (
-                    <li key={m.id} className="flex items-center gap-3 py-2.5 text-sm">
-                      <Link
-                        to={`/assets/${m.assetId}`}
-                        className="font-medium text-navy-700 no-underline hover:underline"
-                      >
-                        {m.assetCode}
-                      </Link>
-                      <span className="flex-1 truncate text-gray-700">{m.title}</span>
-                      <span
-                        className={cx(
-                          'text-xs',
-                          m.daysUntilDue < 0 ? 'font-medium text-red-700' : 'text-gray-500',
-                        )}
-                      >
-                        {m.daysUntilDue < 0
-                          ? `${-m.daysUntilDue}d overdue`
-                          : displayDate(m.nextDue)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <EmptyChart>Nothing due in the next 30 days</EmptyChart>
-              )}
-            </Card>
-          </div>
-
-          {/* The same charts the admin Overview has, limited to this person's teams by the server. */}
-          <section className="flex flex-col gap-4 border-t border-gray-200 pt-6">
-            <h2 className="text-base font-semibold text-navy-900">Support desk</h2>
             <SupportInsights />
           </section>
-          <RegisterCharts />
         </>
       )}
     </div>
+  );
+}
+
+/** Maintenance due soon, for the team dashboard. */
+function MaintenanceCard({ maintenance }: { maintenance?: MaintenanceSummary }) {
+  return (
+      <Card
+        title="Maintenance in the next 30 days"
+        action={
+          <Link
+            to="/maintenance"
+            className="text-xs font-medium text-navy-700 no-underline hover:underline"
+          >
+            Open
+          </Link>
+        }
+      >
+        {maintenance?.items.length ? (
+          <ul className="divide-y divide-gray-100">
+            {maintenance.items.slice(0, 6).map((m) => (
+              <li key={m.id} className="flex items-center gap-3 py-2.5 text-sm">
+                <Link
+                  to={`/assets/${m.assetId}`}
+                  className="font-medium text-navy-700 no-underline hover:underline"
+                >
+                  {m.assetCode}
+                </Link>
+                <span className="flex-1 truncate text-gray-700">{m.title}</span>
+                <span
+                  className={cx(
+                    'text-xs',
+                    m.daysUntilDue < 0 ? 'font-medium text-red-700' : 'text-gray-500',
+                  )}
+                >
+                  {m.daysUntilDue < 0
+                    ? `${-m.daysUntilDue}d overdue`
+                    : displayDate(m.nextDue)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyChart>Nothing due in the next 30 days</EmptyChart>
+        )}
+      </Card>
   );
 }
 
@@ -571,7 +593,7 @@ function EmployeeDashboard() {
         />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6">
         <Card
           title="Your equipment"
           action={
@@ -612,6 +634,8 @@ function EmployeeDashboard() {
             <EmptyChart>No equipment is assigned to you yet</EmptyChart>
           )}
         </Card>
+        <DashboardExtras />
+        {/* Support last, as on every dashboard. */}
         <Card
           title="Your support requests"
           action={
