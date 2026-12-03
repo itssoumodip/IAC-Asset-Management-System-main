@@ -11,6 +11,7 @@ import type { AssignablePerson } from '../types';
 import { PersonPicker } from './PersonPicker';
 import { locationLabel, useReferences } from './References';
 import { useListFilters } from './ColumnFilter';
+import { useDashboardYear } from './dashboard-year';
 import {
   Badge,
   Empty,
@@ -116,6 +117,9 @@ export function Store() {
 }
 
 function StoreWorkspace() {
+  // Page-wide team picker ('' = every team), kept in the address like the dashboard's.
+  const { team, setTeam } = useDashboardYear();
+  const teamQuery = team ? `teamId=${team}` : '';
   const locations = useQuery({
     queryKey: ['store-locations'],
     queryFn: ({ signal }) => api<{ items: StoreLocation[] }>('/store', { signal }),
@@ -125,8 +129,9 @@ function StoreWorkspace() {
     queryFn: ({ signal }) => api<{ items: AssignmentRow[] }>('/store/returns', { signal }),
   });
   const activity = useQuery({
-    queryKey: ['store-activity'],
-    queryFn: ({ signal }) => api<{ items: ActivityRow[] }>('/store/activity', { signal }),
+    queryKey: ['store-activity', team],
+    queryFn: ({ signal }) =>
+      api<{ items: ActivityRow[] }>(`/store/activity${teamQuery ? `?${teamQuery}` : ''}`, { signal }),
   });
   const action = useAction();
 
@@ -291,13 +296,14 @@ function StoreWorkspace() {
   );
   // Issue has its own list: assets currently available in store.
   const storeStock = useQuery({
-    queryKey: ['store-issuable-assets'],
+    queryKey: ['store-issuable-assets', team],
     queryFn: async ({ signal }) => {
       const [inStore, ready] = await Promise.all(
         ['In Store', 'Ready to Assign'].map((status) =>
-          api<{ items: AssetBrief[] }>(`/assets?status=${encodeURIComponent(status)}&limit=100`, {
-            signal,
-          }),
+          api<{ items: AssetBrief[] }>(
+            `/assets?status=${encodeURIComponent(status)}&limit=100${team ? `&owningTeamId=${team}` : ''}`,
+            { signal },
+          ),
         ),
       );
       return [...inStore.items, ...ready.items];
@@ -338,9 +344,13 @@ function StoreWorkspace() {
   }
 
   const summary = useQuery({
-    queryKey: ['store-summary'],
-    queryFn: ({ signal }) => api<StoreSummary>('/store/summary', { signal }),
+    queryKey: ['store-summary', team],
+    queryFn: ({ signal }) => api<StoreSummary>(`/store/summary${teamQuery ? `?${teamQuery}` : ''}`, { signal }),
+    placeholderData: (previous) => previous,
   });
+  // Tile links open the catalog with the same team.
+  const teamLink = (path: string) => (team ? `${path}&owningTeamId=${team}` : path);
+  const teams = (refs.data?.teams ?? []).filter((t) => t.active || t.id === team);
   const s = summary.data;
   const refreshAll = () => {
     void summary.refetch();
@@ -370,15 +380,28 @@ function StoreWorkspace() {
         eyebrow="INVENTORY & STORE"
         title="Store"
         description="Receive assets into a store or rack, issue them to staff, and take returns back in. Numbers and charts below update as you work."
+        action={
+          teams.length > 1 ? (
+            <div className="w-56">
+              <Select
+                label="Team"
+                htmlFor="store-team"
+                value={team}
+                onChange={setTeam}
+                options={[{ value: '', label: 'All teams' }, ...teams.map((t) => ({ value: t.id, label: t.name }))]}
+              />
+            </div>
+          ) : undefined
+        }
       />
       <ErrorNotice error={action.error} />
       <ErrorNotice error={locations.error ?? returns.error ?? activity.error ?? summary.error} />
 
       <div className="flex flex-col gap-6">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-          <StatTile label="Ready to issue" value={n(s?.readyToIssue)} detail="In store or ready" to="/assets?status=In%20Store,Ready%20to%20Assign" />
-          <StatTile label="With staff" value={n(s?.withStaff)} detail="Out on assignment" to="/assets?status=In%20Use,Assigned" />
-          <StatTile label="Under repair" value={n(s?.underRepair)} detail="Not issuable yet" to="/assets?status=Under%20Repair" />
+          <StatTile label="Ready to issue" value={n(s?.readyToIssue)} detail="In store or ready" to={teamLink('/assets?status=In%20Store,Ready%20to%20Assign')} />
+          <StatTile label="With staff" value={n(s?.withStaff)} detail="Out on assignment" to={teamLink('/assets?status=In%20Use,Assigned')} />
+          <StatTile label="Under repair" value={n(s?.underRepair)} detail="Not issuable yet" to={teamLink('/assets?status=Under%20Repair')} />
           <StatTile label="Value in store" value={s ? formatInr(s.storeValue) : '—'} detail="Purchase cost of stock" />
           <StatTile label="Received" value={n(s?.receivedLast4Weeks)} detail="Last 4 weeks, incl. returns" />
           <StatTile label="Issued" value={n(s?.issuedLast4Weeks)} detail="Last 4 weeks" />

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
@@ -109,21 +109,14 @@ export function useBrands() {
   });
 }
 
-/** Charts below each role dashboard, computed over the assets that person may see. */
-const TEAM_KEY = 'iac.insights.team';
-function savedTeam() {
-  try {
-    return localStorage.getItem(TEAM_KEY) ?? '';
-  } catch {
-    return '';
-  }
-}
-
-export function AssetInsights({ variant }: { variant: InsightsVariant }) {
-  // '' = every team the viewer can see; remembered per browser.
-  const [teamId, setTeamId] = useState(savedTeam);
-  // The financial year chosen on the dashboard ('' = all years); shared through the address.
-  const { fy, setFy } = useDashboardYear();
+/**
+ * Charts at the top of each dashboard, computed over the assets that person may see.
+ * Financial year and team are page-wide (in the address). `pickers={false}` when the page already
+ * has the master year / team picker (the Overview), so they are not shown twice.
+ */
+export function AssetInsights({ variant, pickers = true }: { variant: InsightsVariant; pickers?: boolean }) {
+  // '' = all years / every team the viewer can see; shared through the address with the whole page.
+  const { fy, setFy, team: teamId, setTeam: chooseTeam } = useDashboardYear();
   const query = useQuery({
     queryKey: ['dashboard', 'insights', teamId, fy],
     queryFn: ({ signal }) => {
@@ -136,16 +129,7 @@ export function AssetInsights({ variant }: { variant: InsightsVariant }) {
     staleTime: 60_000,
     placeholderData: (previous) => previous,
   });
-  const chooseTeam = (value: string) => {
-    setTeamId(value);
-    try {
-      if (value) localStorage.setItem(TEAM_KEY, value);
-      else localStorage.removeItem(TEAM_KEY);
-    } catch {
-      // The choice still applies for this visit.
-    }
-  };
-  // A remembered team the viewer no longer sees falls back to all teams.
+  // A team (from a link) the viewer does not see falls back to all teams.
   const staleTeam = !!teamId && !!query.data && !query.data.teams.some((t) => t.id === teamId);
   useEffect(() => {
     if (staleTeam) chooseTeam('');
@@ -442,6 +426,7 @@ export function AssetInsights({ variant }: { variant: InsightsVariant }) {
             {fy ? `, bought in ${fyText(fy)}` : ''}
           </span>
         </div>
+        {pickers ? (
         <div className="flex flex-wrap items-end gap-3">
         <div className="w-44">
           <Select
@@ -467,6 +452,7 @@ export function AssetInsights({ variant }: { variant: InsightsVariant }) {
           </div>
         ) : null}
         </div>
+        ) : null}
       </div>
       {d.total === 0 ? (
         <p className="mb-4 text-sm text-gray-500">

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   ConflictException,
   Controller,
@@ -7,6 +8,7 @@ import {
   Injectable,
   Param,
   Post,
+  Query,
   Req,
   UseGuards,
   UnprocessableEntityException,
@@ -40,6 +42,13 @@ const receiveReturnInput = z
     note: text(1000).optional(),
   })
   .strict();
+
+/** The Store page's optional team filter: a team id, or nothing for every team. */
+function storeTeam(teamId?: string) {
+  if (!teamId) return undefined;
+  if (!z.string().uuid().safeParse(teamId).success) throw new BadRequestException('Invalid team');
+  return teamId;
+}
 
 @Injectable()
 export class StoreService {
@@ -311,9 +320,12 @@ export class StoreService {
    * Store snapshot: what can be issued now, what is with staff or in repair, the value sitting in
    * store, stock by product type and condition, and receive/issue/return counts for 8 weeks.
    */
-  async summary(req: AuthRequest) {
+  async summary(req: AuthRequest, teamId?: string) {
     assertCan(req.user, 'store.operations');
-    const live = 'a.removed_at IS NULL';
+    // Optional team: only assets that team owns (the Store page's team picker).
+    const team = storeTeam(teamId);
+    const values = team ? [team] : [];
+    const live = `a.removed_at IS NULL${team ? ' AND a.owning_team_id=$1' : ''}`;
     const [[counts], byType, byCondition, weeks] = await Promise.all([
       this.db.query(`
         SELECT count(*) FILTER (WHERE a.status IN ('In Store','Ready to Assign'))::int AS ready,
@@ -321,15 +333,15 @@ export class StoreService {
                count(*) FILTER (WHERE EXISTS(SELECT 1 FROM assignments g WHERE g.asset_id=a.id AND g.ended_at IS NULL))::int AS with_staff,
                coalesce(sum(a.purchase_cost) FILTER (WHERE a.status IN ('In Store','Ready to Assign')),0)::float8 AS store_value,
                count(*)::int AS total
-          FROM assets a WHERE ${live}`),
+          FROM assets a WHERE ${live}`, values),
       this.db.query(`
         SELECT coalesce(nullif(a.asset_type,''),'Unspecified') AS label, count(*)::int AS value
           FROM assets a WHERE ${live} AND a.status IN ('In Store','Ready to Assign')
-         GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 12`),
+         GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 12`, values),
       this.db.query(`
         SELECT coalesce(a.condition,'Unknown') AS label, count(*)::int AS value
           FROM assets a WHERE ${live} AND a.status IN ('In Store','Ready to Assign','Under Repair')
-         GROUP BY 1 ORDER BY 2 DESC`),
+         GROUP BY 1 ORDER BY 2 DESC`, values),
       this.db.query(`
         WITH w AS (
           SELECT generate_series(date_trunc('week', now() AT TIME ZONE 'Asia/Kolkata') - interval '7 weeks',
@@ -342,7 +354,8 @@ export class StoreService {
            AND e.action IN ('ASSET_RECEIVED','ASSET_ISSUED','STORE_RETURN_RECEIVED')
            AND e.occurred_at AT TIME ZONE 'Asia/Kolkata' >= w.week_start
            AND e.occurred_at AT TIME ZONE 'Asia/Kolkata' < w.week_start + interval '1 week'
-         GROUP BY w.week_start ORDER BY w.week_start`),
+           ${team ? 'AND EXISTS (SELECT 1 FROM assets ta WHERE ta.id = e.entity_id AND ta.owning_team_id = $1)' : ''}
+         GROUP BY w.week_start ORDER BY w.week_start`, values),
     ]);
     const sum = (key: 'received' | 'issued', last: number) =>
       weeks.slice(-last).reduce((s: number, w: any) => s + w[key], 0);
@@ -360,7 +373,9 @@ export class StoreService {
     };
   }
 
-  async listActivity(req: AuthRequest) {    assertCan(req.user, 'store.operations');
+  async listActivity(req: AuthRequest, teamId?: string) {
+    assertCan(req.user, 'store.operations');
+    const team = storeTeam(teamId);
     const rows = await this.db.query(`
       SELECT e.id, e.occurred_at, e.action, ast.asset_code,
         u.display_name AS actor_name, l.code AS location_code, l.name AS location_name
@@ -370,9 +385,10 @@ export class StoreService {
       LEFT JOIN locations l ON l.id::text = e.changes->>'locationId'
       WHERE e.entity_type = 'asset'
         AND e.action IN ('ASSET_RECEIVED','ASSET_ISSUED','STORE_RETURN_RECEIVED')
+        ${team ? 'AND ast.owning_team_id = $1' : ''}
       ORDER BY e.occurred_at DESC, e.id DESC
       LIMIT 20
-    `);
+    `, team ? [team] : []);
 
     return { items: rows.map((r: any) => ({
       id: r.id,
@@ -420,12 +436,12 @@ export class StoreController {
   }
 
   @Get('summary')
-  summary(@Req() req: AuthRequest) {
-    return this.service.summary(req);
+  summary(@Req() req: AuthRequest, @Query('teamId') teamId?: string) {
+    return this.service.summary(req, teamId);
   }
 
   @Get('activity')
-  activity(@Req() req: AuthRequest) {
-    return this.service.listActivity(req);
+  activity(@Req() req: AuthRequest, @Query('teamId') teamId?: string) {
+    return this.service.listActivity(req, teamId);
   }
 }

@@ -99,7 +99,7 @@ interface AdminData {
   /** When the figures were computed; totals are refreshed in the background. */
   asOf?: string;
 }
-type Filters = { fy: string; departmentId: string; category: string; yearOnly?: string };
+type Filters = { fy: string; departmentId: string; category: string; yearOnly?: string; teamId?: string };
 const noFilters: Filters = { fy: '', departmentId: '', category: '' };
 
 const plain = (n: number) => n.toLocaleString('en-IN');
@@ -321,9 +321,10 @@ export function OverviewDashboard({
 }) {
   const { user } = useSession();
   const now = new Date();
-  const { fy, setFy, withYear } = useDashboardYear();
+  // The master picker: one financial year and one team for the whole page (kept in the address).
+  const { fy, setFy, team, setTeam, withYear } = useDashboardYear();
   const [picked, setPicked] = useState({ departmentId: '', category: '' });
-  const filters: Filters = { ...picked, fy };
+  const filters: Filters = { ...picked, fy, teamId: team };
   const setFilters = (next: Filters) => {
     setPicked({ departmentId: next.departmentId, category: next.category });
     if (next.fy !== fy) setFy(next.fy);
@@ -338,7 +339,9 @@ export function OverviewDashboard({
     queryFn: ({ signal }) => api<ExecutiveData>('/dashboard/executive', { signal }),
   });
   // With a year chosen, the headline figures count only assets bought in that year.
-  const all = useAdminData(fy ? { ...noFilters, fy, yearOnly: '1' } : noFilters);
+  const all = useAdminData(
+    fy ? { ...noFilters, fy, yearOnly: '1', teamId: team } : { ...noFilters, teamId: team },
+  );
   const spend = useAdminData(filters);
   const isAdmin = can(user, 'system.admin');
   /** The asset catalog with the Spend filters (year, department, category) plus `extra`. */
@@ -347,6 +350,7 @@ export function OverviewDashboard({
     if (filters.fy) params.set('fy', filters.fy);
     if (filters.departmentId) params.set('departmentId', filters.departmentId);
     if (filters.category) params.set('category', filters.category);
+    if (filters.teamId) params.set('owningTeamId', filters.teamId);
     for (const [key, value] of Object.entries(extra)) params.set(key, value);
     return `/assets?${params}`;
   }
@@ -434,11 +438,20 @@ export function OverviewDashboard({
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight text-navy-900">Overview</h1>
-          {fy ? (
+          {fy || team ? (
             <p className="mt-1 text-sm text-navy-700">
-              Showing assets bought in {fyText(fy)} (1 April {fy} to 31 March {Number(fy) + 1}).{' '}
-              <button type="button" className="text-navy-700 underline" onClick={() => setFy('')}>
-                Show all years
+              Showing{' '}
+              {team ? `${refs.data?.teams?.find((t) => t.id === team)?.name ?? 'one team'}’s assets` : 'assets'}
+              {fy ? ` bought in ${fyText(fy)} (1 April ${fy} to 31 March ${Number(fy) + 1})` : ''}.{' '}
+              <button
+                type="button"
+                className="text-navy-700 underline"
+                onClick={() => {
+                  setFy('');
+                  setTeam('');
+                }}
+              >
+                Show everything
               </button>
             </p>
           ) : null}
@@ -456,6 +469,18 @@ export function OverviewDashboard({
             value={fy}
             onChange={setFy}
             options={[{ value: '', label: 'All years' }, ...fyOptions(now)]}
+          />
+          <FilterSelect
+            id="dash-team-top"
+            label="Team"
+            value={team}
+            onChange={setTeam}
+            options={[
+              { value: '', label: 'All teams' },
+              ...(refs.data?.teams ?? [])
+                .filter((t) => t.active || t.id === team)
+                .map((t) => ({ value: t.id, label: t.name })),
+            ]}
           />
           {can(user, 'report.view') ? (
             <Link to="/warranty-expiry" className={buttonClass('secondary')}>
@@ -580,14 +605,8 @@ export function OverviewDashboard({
                   {filters.fy ? `See all assets bought in FY ${filters.fy}-${String(Number(filters.fy) + 1).slice(-2)}` : 'See these assets in the catalog'} →
                 </Link>
               </div>
+              {/* Year and team come from the master picker at the top of the page. */}
               <div className="flex flex-wrap gap-2">
-                <FilterSelect
-                  id="dash-fy"
-                  label="Financial year"
-                  value={filters.fy}
-                  onChange={(fy) => setFilters({ ...filters, fy })}
-                  options={[{ value: '', label: 'All years' }, ...fyOptions(now)]}
-                />
                 <FilterSelect
                   id="dash-department"
                   label="Department"

@@ -175,5 +175,23 @@ describe('admin dashboard integration', { skip: !connection, concurrency: false 
     assert.equal((await dashboard(employee)).status, 403);
     assert.equal((await dashboard(itAdmin)).status, 403);
     assert.equal((await dashboard(admin, '&fy=abc')).status, 422);
+    assert.equal((await dashboard(admin, '&teamId=not-a-team')).status, 422);
+  });
+
+  it('team filter counts only the assets that team owns', async () => {
+    const [{ owning_team_id: team }] = await db.query('SELECT owning_team_id FROM assets WHERE id=$1', [laptop.id]);
+    const [other] = await db.query('SELECT id FROM teams WHERE id<>$1 ORDER BY code LIMIT 1', [team]);
+    await db.query('UPDATE assets SET owning_team_id=$1 WHERE id=$2', [other.id, monitor.id]);
+    try {
+      const mine = await dashboard(admin, `&teamId=${team}`);
+      assert.equal(mine.status, 200);
+      assert.equal(mine.body.kpis.totalAssets, 2);
+      assert.equal(mine.body.kpis.totalSpend, 85000);
+      const theirs = await dashboard(admin, `&teamId=${other.id}`);
+      assert.equal(theirs.body.kpis.totalAssets, 1);
+      assert.equal(theirs.body.kpis.totalSpend, 15000.5);
+    } finally {
+      await db.query('UPDATE assets SET owning_team_id=$1 WHERE id=$2', [team, monitor.id]);
+    }
   });
 });

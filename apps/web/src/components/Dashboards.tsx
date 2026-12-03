@@ -176,7 +176,7 @@ export function UserDashboard() {
     <OverviewDashboard
       assetCare={<AssetCareCard />}
       subscriptions={<SubscriptionsCard />}
-      assetInsights={<AssetInsights variant="overview" />}
+      assetInsights={<AssetInsights variant="overview" pickers={false} />}
     />
   );
   if (as === 'team') return withInsights(<TeamDashboard />, 'team');
@@ -199,7 +199,7 @@ export function UserDashboard() {
     <OverviewDashboard
       assetCare={<AssetCareCard />}
       subscriptions={<SubscriptionsCard />}
-      assetInsights={<AssetInsights variant="overview" />}
+      assetInsights={<AssetInsights variant="overview" pickers={false} />}
     />
   );
   if (roles.includes('FINANCE')) return withInsights(<FinanceDashboard />, 'finance');

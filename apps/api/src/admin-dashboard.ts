@@ -16,6 +16,8 @@ const filterInput = z
       .optional(),
     departmentId: uuid.optional(),
     category: text(100).optional(),
+    // The dashboard's page-wide team: only assets this team owns.
+    teamId: uuid.optional(),
     // '1' = count only assets bought in `fy` everywhere (the dashboard's year view), not just spend.
     yearOnly: z.literal('1').optional(),
   })
@@ -56,6 +58,7 @@ export class AdminDashboardService {
       filters.departmentId ?? null,
       filters.category ?? null,
       filters.yearOnly ?? null,
+      filters.teamId ?? null,
     ]);
     const hit = this.cache.get(key);
     if (hit && Date.now() - hit.at < ttl) return hit.value;
@@ -82,12 +85,20 @@ export class AdminDashboardService {
       values.push(filters.category);
       where.push(`a.category=$${values.length}`);
     }
+    if (filters.teamId) {
+      values.push(filters.teamId);
+      where.push(`a.owning_team_id=$${values.length}`);
+    }
     const yearOnly = filters.yearOnly === '1' && filters.fy !== undefined;
     if (yearOnly) {
       values.push(filters.fy);
       where.push(`extract(year FROM a.purchase_date - interval '3 months')::int=$${values.length}::int`);
     }
-    const scoped = filters.departmentId !== undefined || filters.category !== undefined || yearOnly;
+    const scoped =
+      filters.departmentId !== undefined ||
+      filters.category !== undefined ||
+      filters.teamId !== undefined ||
+      yearOnly;
     const assetWhere = where.join(' AND ');
     // Financial year runs April to March; default to the current one for the KPI.
     const fyValues = [...values, filters.fy ?? null];
