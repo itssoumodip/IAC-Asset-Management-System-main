@@ -144,7 +144,7 @@ describe('private asset photo HTTP integration', { skip: !connection, concurrenc
     for (const user of [admin, employee]) {
       const result = await request(user);
       assert.equal(result.status, 200);
-      assert.deepEqual(result.body, { dataUrl: null, updatedAt: null });
+      assert.deepEqual(result.body, { dataUrl: null, updatedAt: null, updatedBy: null });
       assert.equal(result.headers.get('Cache-Control'), 'no-store');
     }
     assert.equal((await request(other)).status, 404);

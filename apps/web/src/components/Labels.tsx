@@ -43,6 +43,7 @@ import {
   tableWrapClass,
   tableClass,
 } from './ui';
+import { AssetPicture } from './AssetPicture';
 import { LAYOUTS, layoutPages, maxQrMm, scanUrl } from '../labels/layouts';
 import type { LabelText, LayoutId } from '../labels/layouts';
 import '../labels/labels.css';
@@ -577,8 +578,13 @@ export function LabelPrintPage() {
                         />
                       </td>
                       <td>
-                        <span className="block font-mono text-xs font-medium text-navy-700">{asset.assetCode}</span>
-                        <span className="block max-w-72 truncate text-sm text-gray-700">{asset.description}</span>
+                        <div className="flex items-center gap-3">
+                          <AssetPicture assetId={asset.id} hasPhoto={asset.hasPhoto} />
+                          <div className="min-w-0">
+                            <span className="block font-mono text-xs font-medium text-navy-700">{asset.assetCode}</span>
+                            <span className="block max-w-72 truncate text-sm text-gray-700">{asset.description}</span>
+                          </div>
+                        </div>
                       </td>
                       {shown.map((c) => (
                         <td key={c.key}>{cell(asset, c.key)}</td>

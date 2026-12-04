@@ -24,6 +24,7 @@ import {
   tableClass,
   tableWrapClass,
 } from './ui';
+import { AssetPicture } from './AssetPicture';
 
 /*
  * Warranty, AMC and insurance registers. Built for large registers: the server counts (summary)
@@ -269,12 +270,15 @@ function Custodian({ row }: { row: CareRow }) {
 function AssetCell({ row }: { row: CareRow }) {
   const name = [row.manufacturer, row.model].filter(Boolean).join(' ') || row.description;
   return (
-    <div className="flex min-w-44 flex-col">
+    <div className="flex min-w-56 items-center gap-3">
+      <AssetPicture assetId={row.id} />
+      <div className="flex min-w-0 flex-col">
       <Link to={`/assets/${row.id}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
         {row.assetCode}
       </Link>
       <span className="truncate text-sm text-gray-900">{name}</span>
       <span className="text-xs text-gray-500">{row.assetType || row.category}</span>
+      </div>
     </div>
   );
 }
@@ -760,6 +764,7 @@ export function Insurance() {
                 <ul className="divide-y divide-gray-100">
                   {s.biggestGaps.map((r) => (
                     <li key={r.id} className="flex items-center gap-3 py-2.5 text-sm">
+                      <AssetPicture assetId={r.id} size={32} />
                       <Link to={`/assets/${r.id}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
                         {r.assetCode}
                       </Link>
@@ -949,6 +954,7 @@ export function AssetCareCard() {
               {next.map((x) => (
                 <li key={`${x.id}-${x.cover}`} className="flex items-center gap-3 py-2.5 text-sm">
                   <span className={cx('size-2 shrink-0 rounded-full', dotTone[x.days <= 30 ? 'due30' : 'due90'])} aria-hidden="true" />
+                  <AssetPicture assetId={x.id} size={32} />
                   <Link to={`/assets/${x.id}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
                     {x.assetCode}
                   </Link>

@@ -9,6 +9,7 @@ import { summaryLine } from '../executive';
 import { inrShort } from './OverviewDashboard';
 import { BarList, Card, EmptyChart, StatTile } from './charts';
 import { Badge, ErrorNotice, Loading, buttonClass, displayDate } from './ui';
+import { AssetPicture } from './AssetPicture';
 import { useCareSummary } from './AssetCare';
 
 /*
@@ -201,6 +202,7 @@ export function FinanceDashboard() {
                 <ul className="divide-y divide-gray-100">
                   {waiting.slice(0, 8).map((i) => (
                     <li key={i.id} className="flex items-center gap-3 py-2.5">
+                      <AssetPicture assetId={i.id} size={32} />
                       <div className="min-w-0 flex-1">
                         <Link
                           to="/finance"

@@ -23,6 +23,7 @@ import {
   useReasonDialog,
   useConfirmDialog,
 } from './ui';
+import { AssetPicture } from './AssetPicture';
 
 interface VerificationCycle {
   id: string;
@@ -397,7 +398,12 @@ export function Verification() {
                 <tbody>
                   {itemFilters.filtered.map((item) => (
                     <tr key={item.id}>
-                      <td className="mono">{item.assetCode}</td>
+                      <td className="mono">
+                        <div className="flex items-center gap-3">
+                          <AssetPicture assetId={item.assetId} size={36} />
+                          {item.assetCode}
+                        </div>
+                      </td>
                       <td>{item.assetDescription}</td>
                       <td>{item.expectedLocation}</td>
                       <td>

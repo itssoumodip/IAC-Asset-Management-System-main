@@ -95,6 +95,9 @@ export const assetInput = z
     dataWipeRequired: z.enum(['Yes', 'No', 'Not Applicable']).nullable().optional(),
     remarks: optionalText(5000),
     commentType: optionalText(),
+    // One record for a batch of identical items (Admin / Projects: chairs, tables, books…).
+    quantity: z.number().int().min(1).max(1_000_000).optional(),
+    quantityUnit: optionalText(20),
   })
   .strict();
 export const assetPatch = assetInput
@@ -395,6 +398,18 @@ export function assetScope(actor: Actor, values: any[]) {
   }
   return clauses.length ? `(${clauses.join(' OR ')})` : 'FALSE';
 }
+/**
+ * Asset types kept in a room rather than with a person (chairs, CCTV, racks: "needs a holder" off
+ * in Categories) may be In Use with nobody holding them. Types that need a holder may not.
+ */
+export async function keptInRoom(db: Db, assetType: string, c?: PoolClient) {
+  const [policy] = await db.query(
+    'SELECT requires_custodian FROM asset_type_policies WHERE asset_type_code=$1',
+    [assetType],
+    c,
+  );
+  return !!policy && !policy.requires_custodian;
+}
 /** Lists, dashboards and exports leave out assets removed from the register. */
 export const LIVE_ASSET = 'a.removed_at IS NULL';
 export const employeeAssetColumns = [
@@ -430,6 +445,8 @@ export const employeeAssetColumns = [
   'disposal_date',
   'disposal_method',
   'data_wipe_required',
+  'quantity',
+  'quantity_unit',
 ];
 export const privateAssetColumns = [
   'asset_owner',

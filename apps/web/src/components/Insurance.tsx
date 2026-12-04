@@ -16,6 +16,7 @@ import {
   tableClass,
   cx,
 } from './ui';
+import { AssetPicture } from './AssetPicture';
 
 interface InsurerAsset {
   id: string;
@@ -95,7 +96,12 @@ export function Insurance() {
               <tbody>
                 {list.filtered.map((a) => (
                   <tr key={a.id}>
-                    <td className="mono">{a.assetCode}</td>
+                    <td className="mono">
+                      <div className="flex items-center gap-3">
+                        <AssetPicture assetId={a.id} size={36} />
+                        {a.assetCode}
+                      </div>
+                    </td>
                     <td>{a.description}</td>
                     <td>{a.category}</td>
                     <td>{a.assetType}</td>

@@ -21,6 +21,7 @@ import {
 /** People-list filters kept in the address, like the asset catalog's. */
 const FILTER_KEYS = ['departmentId', 'status', 'designation', 'assets', 'subscriptions'];
 import { SubscriptionLogo, canViewSubscriptions } from './Subscriptions';
+import { AssetPicture } from './AssetPicture';
 import {
   Avatar,
   Badge,
@@ -91,6 +92,7 @@ interface Profile {
     purchaseCost: number | null;
     assignedAt: string;
     acknowledgement: 'PENDING' | 'ACCEPTED' | 'DISPUTED';
+    hasPhoto?: boolean;
   }[];
   pastAssets: { id: string; assetCode: string; description: string; assetType: string; assignedAt: string; endedAt: string }[];
   subscriptions:
@@ -490,12 +492,17 @@ export function PersonPage() {
                   {d.assets.map((a) => (
                     <tr key={a.id}>
                       <td>
+                        <div className="flex items-center gap-3">
+                        <AssetPicture assetId={a.id} hasPhoto={a.hasPhoto} />
+                        <div className="min-w-0">
                         <Link to={`/assets/${a.id}`} className="block font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
                           {a.assetCode}
                         </Link>
                         <span className="block max-w-64 truncate text-sm text-gray-800">
                           {[a.manufacturer, a.model].filter(Boolean).join(' ') || a.description}
                         </span>
+                        </div>
+                        </div>
                       </td>
                       <td className="text-sm">{a.assetType || a.category}</td>
                       <td className="font-mono text-xs">{a.serialNumber ?? '—'}</td>
@@ -565,6 +572,7 @@ export function PersonPage() {
               <ul className="divide-y divide-gray-100">
                 {d.pastAssets.map((a) => (
                   <li key={`${a.id}-${a.endedAt}`} className="flex items-center gap-3 py-2.5 text-sm">
+                    <AssetPicture assetId={a.id} size={32} />
                     <Link to={`/assets/${a.id}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
                       {a.assetCode}
                     </Link>

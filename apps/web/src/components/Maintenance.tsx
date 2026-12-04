@@ -26,6 +26,7 @@ import {
   tableWrapClass,
   useReasonDialog,
 } from './ui';
+import { AssetPicture } from './AssetPicture';
 
 interface Schedule {
   id: string;
@@ -581,6 +582,9 @@ export function Maintenance() {
                 {items.map((s) => (
                   <tr key={s.id}>
                     <td>
+                      <div className="flex items-center gap-3">
+                      <AssetPicture assetId={s.assetId} />
+                      <div className="min-w-0">
                       <Link
                         to={`/assets/${s.assetId}`}
                         className="font-medium text-navy-700 no-underline hover:underline"
@@ -590,6 +594,8 @@ export function Maintenance() {
                       <span className="block max-w-56 truncate text-xs text-gray-500">
                         {s.assetDescription}
                       </span>
+                      </div>
+                      </div>
                     </td>
                     <td className="text-gray-900">{s.title}</td>
                     <td>{everyLabel(s.intervalDays)}</td>

@@ -24,6 +24,7 @@ import {
   formStackClass,
   PersonChip,
 } from './ui';
+import { AssetPicture } from './AssetPicture';
 import { BarList, Card, StatTile } from './charts';
 import { canSeeWarranty, useCareSummary } from './AssetCare';
 import './locations.css';
@@ -578,7 +579,10 @@ export function Locations() {
                       {assetsPage.items.map((asset) => (
                         <tr key={asset.id}>
                           <td className="mono">
-                            <Link to={`/assets/${asset.id}`}>{asset.assetCode}</Link>
+                            <div className="flex items-center gap-3">
+                              <AssetPicture assetId={asset.id} size={36} />
+                              <Link to={`/assets/${asset.id}`}>{asset.assetCode}</Link>
+                            </div>
                           </td>
                           <td>{asset.assetType}</td>
                           <td>{asset.description}</td>

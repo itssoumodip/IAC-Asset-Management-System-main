@@ -69,6 +69,7 @@ import {
   PersonChip,
   fileInputClass,
 } from './ui';
+import { AssetPicture } from './AssetPicture';
 const assetExportColumns = [
   'assetCode',
   'description',
@@ -144,35 +145,9 @@ function canAssign(asset: Asset) {
 function canTransfer(asset: Asset) {
   return !!asset.currentAssignment && !terminalAssetStatuses.has(asset.status);
 }
-// Row thumbnail: fetches the stored photo only for assets that have one; others show a box icon.
+// Row thumbnail: the shared asset picture, sized by the catalog's "image size" picker (CSS).
 function AssetThumb({ asset }: { asset: Asset }) {
-  const photo = useQuery({
-    queryKey: ['asset-photo', asset.id],
-    queryFn: ({ signal }) =>
-      api<{ dataUrl: string | null }>(`/assets/${asset.id}/photo`, { signal }),
-    enabled: !!asset.hasPhoto,
-    staleTime: 10 * 60 * 1000,
-  });
-  const src = photo.data?.dataUrl;
-  return (
-    <div className="asset-catalog-thumb grid shrink-0 place-items-center overflow-hidden rounded-lg bg-gray-100 text-gray-400">
-      {src ? (
-        <img src={src} alt="" loading="lazy" className="size-full object-cover" />
-      ) : (
-        <svg
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-          className="size-5"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinejoin="round"
-        >
-          <path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z M3 7.5 12 12l9-4.5 M12 12v9" />
-        </svg>
-      )}
-    </div>
-  );
+  return <AssetPicture assetId={asset.id} hasPhoto={!!asset.hasPhoto} size={null} className="asset-catalog-thumb" />;
 }
 /** What each `?attention=` value on the catalog means (the dashboard "Needs attention" rows). */
 const attentionLabels: Record<string, string> = {
@@ -514,6 +489,11 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
             <span className="min-w-0">
               <span className="block font-medium text-navy-700">{asset.assetCode}</span>
               <span className="line-clamp-1 block max-w-72 text-xs text-gray-500">{asset.description}</span>
+              {(asset.quantity ?? 1) > 1 ? (
+                <span className="mt-0.5 inline-block rounded-full bg-navy-50 px-2 py-0.5 text-[11px] font-medium text-navy-700">
+                  × {asset.quantity!.toLocaleString('en-IN')} {asset.quantityUnit || 'pcs'}
+                </span>
+              ) : null}
             </span>
           </Link>
         );
@@ -1602,7 +1582,11 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
   // Finance fields: Finance, or a member of this asset's team (approval stays with Finance).
   const canFinance = can(user, 'asset.edit_finance', teamId || undefined);
   const canAssignCustody = can(user, 'asset.custody', teamId || undefined);
-  const assignmentStatus = ['Assigned', 'In Use'].includes(values.status ?? '');
+  const roomKept =
+    refs.data?.assetTypePolicies?.find((item) => item.assetTypeCode === values.assetType)
+      ?.requiresCustodian === false;
+  // Assigned always needs a person; In Use needs one unless the type is kept in a room (chairs, CCTV…).
+  const assignmentStatus = values.status === 'Assigned' || (values.status === 'In Use' && !roomKept);
   const canChangeTeam = !!baseline && can(user, 'asset.change_team');
   // Finance without asset.edit for this team may change only the finance fields.
   const financeOnly =
@@ -1660,6 +1644,33 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
       ? current
       : { ...current, depreciationMethod: suggestedDepreciationMethod });
   }, [teamId, values.category, suggestedDepreciationMethod]);
+  // Defaults for a new asset: the common values, so most people never touch these fields.
+  useEffect(() => {
+    if (baseline || !refs.data) return;
+    const pick = (kind: string, ...preferred: string[]) =>
+      preferred.find((code) => refs.data!.values.some((v) => v.kind === kind && v.code === code && v.active)) ?? '';
+    setValues((current) => ({
+      ...current,
+      ownershipType: current.ownershipType || pick('OWNERSHIP', 'Owned', 'OWNED'),
+      condition: current.condition || pick('CONDITION', 'Good', 'New'),
+      riskLevel: current.riskLevel || pick('RISK', 'Low', 'LOW'),
+    }));
+  }, [baseline, refs.data]);
+  // A new item of a type kept in a room starts In Use (nobody signs for a chair).
+  useEffect(() => {
+    if (baseline || !values.assetType) return;
+    setValues((current) =>
+      roomKept && current.status === 'In Store'
+        ? { ...current, status: 'In Use' }
+        : !roomKept && current.status === 'In Use'
+          ? { ...current, status: 'In Store' }
+          : current,
+    );
+  }, [baseline, values.assetType, roomKept]);
+  // Quantity: Admin / Projects batches (chairs, tables, books…), or any record already above 1.
+  const showQuantity = (!!selectedTeam && selectedTeam.code !== 'IT') || Number(values.quantity ?? 1) > 1;
+  // "More details" (barcode) opens by itself only when the asset already has a barcode.
+  const moreOpen = !!baseline?.barcode;
   const lockedStyle = { display: 'contents' } as const;
   const roomHeld =
     refs.data?.assetTypePolicies?.find((item) => item.assetTypeCode === values.assetType)
@@ -1837,6 +1848,8 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
       'dataWipeRequired',
       'disposalReference',
       'remarks',
+      'quantity',
+      'quantityUnit',
     ];
     if (blocked) {
       setValidation(
@@ -1878,6 +1891,12 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
     for (const name of allowed) {
       if (lockFinance(name)) continue;
       const value = values[name];
+      if (name === 'quantity') {
+        // Only whole numbers 1 and up; an empty box keeps the current quantity.
+        const quantity = Number(value);
+        if (value?.trim() && Number.isInteger(quantity) && quantity >= 1) body.quantity = quantity;
+        continue;
+      }
       if (value?.trim()) body[name] = name === 'usefulLifeYears' ? Number(value) : value.trim();
       else if (
         baseline &&
@@ -2114,41 +2133,6 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
                   ).map((item) => ({ value: item.id, label: `${item.name} (${item.code})` })),
                 ]}
               />
-              {textFields.map(([name, label]) => (
-                <Field key={name} label={label} htmlFor={name}>
-                  <input
-                    id={name}
-                    value={values[name] ?? ''}
-                    onChange={(event) => set(name, event.target.value)}
-                    required={name === 'description'}
-                    maxLength={name === 'description' ? 2000 : 200}
-                  />
-                </Field>
-              ))}
-              {['ownershipType', 'status', 'condition', 'riskLevel'].map((name) => (
-                <Field
-                  key={name}
-                  label={
-                    {
-                      category: 'Category',
-                      ownershipType: 'Ownership type',
-                      status: 'Status',
-                      condition: 'Condition',
-                      riskLevel: 'Risk level',
-                    }[name] ?? name
-                  }
-                  htmlFor={name}
-                >
-                  <ReferenceSelect
-                    refs={refs.data}
-                    kind={name}
-                    id={name}
-                    value={values[name] ?? ''}
-                    onChange={(value) => set(name, value)}
-                    preserveCurrent={!!baseline}
-                  />
-                </Field>
-              ))}
               <Field label="Category" htmlFor="category">
                 <Select
                   label=""
@@ -2237,6 +2221,72 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
                   ]}
                 />
               </Field>
+              {textFields.filter(([name]) => name !== 'barcode').map(([name, label]) => (
+                <Field key={name} label={label} htmlFor={name}>
+                  <input
+                    id={name}
+                    value={values[name] ?? ''}
+                    onChange={(event) => set(name, event.target.value)}
+                    required={name === 'description'}
+                    maxLength={name === 'description' ? 2000 : 200}
+                  />
+                </Field>
+              ))}
+              {showQuantity ? (
+                <Field
+                  label="Quantity"
+                  htmlFor="quantity"
+                  hint="One record for the whole batch, e.g. 61 chairs. Leave 1 for a single item."
+                >
+                  <div className="flex gap-2">
+                    <input
+                      id="quantity"
+                      type="number"
+                      min={1}
+                      max={1000000}
+                      step={1}
+                      inputMode="numeric"
+                      className="min-w-0 flex-1"
+                      value={values.quantity ?? '1'}
+                      onChange={(event) => set('quantity', event.target.value)}
+                    />
+                    <input
+                      id="quantityUnit"
+                      aria-label="Unit"
+                      placeholder="pcs"
+                      className="w-24"
+                      maxLength={20}
+                      value={values.quantityUnit ?? ''}
+                      onChange={(event) => set('quantityUnit', event.target.value)}
+                    />
+                  </div>
+                </Field>
+              ) : null}
+              {/* Ownership and risk start at the usual values (Owned, Low); change them if needed. */}
+              {['status', 'condition', 'ownershipType', 'riskLevel'].map((name) => (
+                <Field
+                  key={name}
+                  label={
+                    {
+                      category: 'Category',
+                      ownershipType: 'Ownership type',
+                      status: 'Status',
+                      condition: 'Condition',
+                      riskLevel: 'Risk level',
+                    }[name] ?? name
+                  }
+                  htmlFor={name}
+                >
+                  <ReferenceSelect
+                    refs={refs.data}
+                    kind={name}
+                    id={name}
+                    value={values[name] ?? ''}
+                    onChange={(value) => set(name, value)}
+                    preserveCurrent={!!baseline}
+                  />
+                </Field>
+              ))}
               <Select
                 label="Department"
                 htmlFor="departmentId"
@@ -2306,6 +2356,23 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
                 maxLength={5000}
               />
             </Field>
+            {/* Rarely needed: only items that already carry their own barcode or QR label. */}
+            <details className="mt-5 rounded-lg border border-gray-200 px-4 py-3" open={moreOpen}>
+              <summary className="cursor-pointer text-sm font-medium text-gray-700">
+                More details
+                {values.barcode ? <span className="ml-2 font-normal text-gray-500">Barcode {values.barcode}</span> : null}
+              </summary>
+              <div className="form-grid mt-4">
+                <Field label="Barcode / QR value" htmlFor="barcode" hint="Only if the item already has its own barcode.">
+                  <input
+                    id="barcode"
+                    value={values.barcode ?? ''}
+                    onChange={(event) => set('barcode', event.target.value)}
+                    maxLength={200}
+                  />
+                </Field>
+              </div>
+            </details>
           </Panel>
         </fieldset>
         <Panel title="Dates & coverage">

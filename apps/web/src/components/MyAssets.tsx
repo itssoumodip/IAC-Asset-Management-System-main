@@ -17,6 +17,7 @@ import {
   displayDate,
   inputClass,
 } from './ui';
+import { AssetPicture } from './AssetPicture';
 
 /** The signed-in person's equipment: confirm receipt, report a discrepancy, or raise a problem. */
 export function MyAssets() {
@@ -104,7 +105,8 @@ function AssetCard({
       )}
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+        <AssetPicture assetId={asset.id} hasPhoto={asset.hasPhoto} size={56} />
+        <div className="min-w-0 flex-1">
           <Link
             to={`/assets/${asset.id}`}
             className="font-medium text-navy-700 no-underline hover:underline"

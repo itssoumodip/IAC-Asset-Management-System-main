@@ -29,6 +29,7 @@ import {
   tableClass,
   tableWrapClass,
 } from './ui';
+import { AssetPicture } from './AssetPicture';
 
 /* ------------------------------------------------------------- access */
 
@@ -734,6 +735,9 @@ export function VendorDetail() {
                     {v.assets.map((a) => (
                       <tr key={a.id}>
                         <td>
+                          <div className="flex items-center gap-3">
+                          <AssetPicture assetId={a.id} />
+                          <div className="min-w-0">
                           <Link to={`/assets/${a.id}`} className="block font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
                             {a.assetCode}
                           </Link>
@@ -742,6 +746,8 @@ export function VendorDetail() {
                             {a.assetType || a.category}
                             {a.invoiceNumber ? ` · Invoice ${a.invoiceNumber}` : ''}
                           </span>
+                          </div>
+                          </div>
                         </td>
                         <td>
                           {a.holder ? (

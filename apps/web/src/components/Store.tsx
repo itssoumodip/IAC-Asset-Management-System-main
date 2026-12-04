@@ -12,6 +12,7 @@ import { PersonPicker } from './PersonPicker';
 import { locationLabel, useReferences } from './References';
 import { useListFilters } from './ColumnFilter';
 import { useDashboardYear } from './dashboard-year';
+import { AssetPicture } from './AssetPicture';
 import {
   Badge,
   Empty,
@@ -483,10 +484,15 @@ function StoreWorkspace() {
                   {stockRows.map((a) => (
                     <tr key={a.id}>
                       <td>
-                        <Link to={`/assets/${a.id}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
-                          {a.assetCode}
-                        </Link>
-                        <span className="block max-w-72 truncate text-sm text-gray-700">{a.description}</span>
+                        <div className="flex items-center gap-3">
+                          <AssetPicture assetId={a.id} />
+                          <div className="min-w-0">
+                            <Link to={`/assets/${a.id}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
+                              {a.assetCode}
+                            </Link>
+                            <span className="block max-w-72 truncate text-sm text-gray-700">{a.description}</span>
+                          </div>
+                        </div>
                       </td>
                       <td className="text-sm">{a.assetType}</td>
                       <td className="text-sm">{[a.manufacturer, a.model].filter(Boolean).join(' ') || '—'}</td>
@@ -730,10 +736,15 @@ function StoreWorkspace() {
                     <Fragment key={a.id}>
                       <tr>
                         <td>
-                          <Link to={`/assets/${a.assetId}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
-                            {a.assetCode}
-                          </Link>
-                          <span className="block max-w-64 truncate text-sm text-gray-700">{a.description}</span>
+                          <div className="flex items-center gap-3">
+                            <AssetPicture assetId={a.assetId} />
+                            <div className="min-w-0">
+                              <Link to={`/assets/${a.assetId}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
+                                {a.assetCode}
+                              </Link>
+                              <span className="block max-w-64 truncate text-sm text-gray-700">{a.description}</span>
+                            </div>
+                          </div>
                         </td>
                         <td>
                           <PersonChip

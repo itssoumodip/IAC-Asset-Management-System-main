@@ -140,6 +140,9 @@ export interface Asset {
   disposalReference?: string | null;
   dataWipeRequired?: string | null;
   commentType?: string | null;
+  /** One record for a batch (Admin / Projects): 61 chairs = quantity 61. IT items are 1. */
+  quantity?: number;
+  quantityUnit?: string | null;
   lastLabelPrintedAt?: string | null;
   remarks?: string;
   financePending?: boolean;

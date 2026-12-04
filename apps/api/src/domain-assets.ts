@@ -50,6 +50,7 @@ import {
   id,
   idempotent,
   insertObject,
+  keptInRoom,
   page,
   parse,
   patchObject,
@@ -363,9 +364,12 @@ export class AssetDomain extends MasterDomain {
       !can(req.user, 'asset.edit_finance', data.owningTeamId)
     )
       throw new ForbiddenException('Finance fields are set by Finance');
-    if (['Assigned', 'In Use'].includes(data.status))
+    if (data.status === 'Assigned')
       throw new ConflictException('Assign custody using the assignment workflow');
     return idempotent(this.db, req, 'POST /assets', data, async (c) => {
+      // In Use with nobody holding it: only for types kept in a room (chairs, CCTV…).
+      if (data.status === 'In Use' && !(await keptInRoom(this.db, data.assetType, c)))
+        throw new ConflictException('Assign custody using the assignment workflow');
       await validateAsset(this.db, data, c, undefined, req.user, overrideReason ?? undefined);
       const assetCode = await allocateAssetCode(this.db, data.owningTeamId, c);
       const asset = await insertObject(
@@ -439,7 +443,11 @@ export class AssetDomain extends MasterDomain {
       );
       if (terminal.has(before.status) && changes.status && changes.status !== before.status)
         throw new ConflictException('Terminal assets cannot return to active inventory');
-      if (['Assigned', 'In Use'].includes(merged.status) && !custody)
+      if (
+        ['Assigned', 'In Use'].includes(merged.status) &&
+        !custody &&
+        !(merged.status === 'In Use' && (await keptInRoom(this.db, merged.assetType, c)))
+      )
         throw new ConflictException('Assigned or In Use status requires assignment workflow');
       if (custody && (terminal.has(merged.status) || merged.status === 'In Store'))
         throw new ConflictException(

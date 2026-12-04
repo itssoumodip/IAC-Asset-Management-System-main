@@ -25,6 +25,7 @@ import {
   formStackClass,
   Select,
 } from './ui';
+import { AssetPicture } from './AssetPicture';
 
 export const INVOICE_MAX_BYTES = 10 * 1024 * 1024;
 export const INVOICE_ACCEPT = 'application/pdf,image/jpeg,image/png';
@@ -815,7 +816,10 @@ export function FinanceReview() {
                     className="flex h-full w-full flex-col gap-0.5 rounded-lg border border-gray-200 bg-white px-4 py-3 text-left text-sm transition-colors hover:border-navy-300 hover:bg-navy-50/40"
                     onClick={() => setSelected(item)}
                   >
-                    <strong className="font-medium text-navy-700">{item.assetCode}</strong>
+                    <span className="mb-1 flex items-center gap-3">
+                      <AssetPicture assetId={item.id} size={36} />
+                      <strong className="font-medium text-navy-700">{item.assetCode}</strong>
+                    </span>
                     <span className="line-clamp-2 text-gray-700">{item.description}</span>
                     <small className="mt-1 text-xs text-gray-500">
                       {item.teamCode} ·{' '}

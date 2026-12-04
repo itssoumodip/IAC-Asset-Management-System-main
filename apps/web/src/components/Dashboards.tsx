@@ -23,6 +23,7 @@ import {
   StoreDashboard,
 } from './RoleDashboards';
 import { Badge, ErrorNotice, Loading, buttonClass, cx, displayDate } from './ui';
+import { AssetPicture } from './AssetPicture';
 
 interface Summary {
   assets?: {
@@ -478,6 +479,7 @@ function MaintenanceCard({ maintenance }: { maintenance?: MaintenanceSummary }) 
           <ul className="divide-y divide-gray-100">
             {maintenance.items.slice(0, 6).map((m) => (
               <li key={m.id} className="flex items-center gap-3 py-2.5 text-sm">
+                <AssetPicture assetId={m.assetId} size={32} />
                 <Link
                   to={`/assets/${m.assetId}`}
                   className="font-medium text-navy-700 no-underline hover:underline"
@@ -611,6 +613,7 @@ function EmployeeDashboard() {
             <ul className="divide-y divide-gray-100">
               {mine.slice(0, 6).map((a) => (
                 <li key={a.id} className="flex items-center gap-3 py-2.5">
+                  <AssetPicture assetId={a.id} hasPhoto={a.hasPhoto} size={36} />
                   <div className="min-w-0 flex-1">
                     <Link
                       to={`/assets/${a.id}`}

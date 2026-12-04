@@ -309,6 +309,11 @@ export function AssetDetailZoho() {
                   <dt>Purchase cost</dt>
                   <dd>
                     {asset.purchaseCost == null ? 'Pending' : formatInr(Number(asset.purchaseCost))}
+                    {asset.purchaseCost != null && (asset.quantity ?? 1) > 1 ? (
+                      <span className="block text-xs text-gray-500">
+                        {formatInr(Number(asset.purchaseCost) / asset.quantity!)} each × {asset.quantity!.toLocaleString('en-IN')}
+                      </span>
+                    ) : null}
                   </dd>
                   <dt>Current value</dt>
                   <dd>
@@ -353,6 +358,10 @@ export function AssetDetailZoho() {
                 <dd>{referenceLabel(refs.data, 'CATEGORY', asset.category)}</dd>
                 <dt>Asset type</dt>
                 <dd>{referenceLabel(refs.data, 'ASSET_TYPE', asset.assetType)}</dd>
+                <dt>Quantity</dt>
+                <dd>
+                  {(asset.quantity ?? 1).toLocaleString('en-IN')} {asset.quantityUnit || ((asset.quantity ?? 1) > 1 ? 'pcs' : 'item')}
+                </dd>
                 <dt>Manufacturer</dt>
                 <dd>{asset.manufacturer || 'Unknown'}</dd>
                 <dt>Model</dt>

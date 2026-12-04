@@ -24,6 +24,7 @@ import {
   useReasonDialog,
   useConfirmDialog,
 } from './ui';
+import { AssetPicture } from './AssetPicture';
 
 interface CatalogItem {
   assetTypeCode: string;
@@ -523,6 +524,7 @@ function HandOverDrawer({
                     )}
                   >
                     <Checkbox checked={on} onChange={() => toggle(a.id)} ariaLabel={`Select ${a.assetCode}`} />
+                    <AssetPicture assetId={a.id} size={36} />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-medium text-navy-700">{a.assetCode}</span>
                       <span className="block truncate text-xs text-gray-500">
