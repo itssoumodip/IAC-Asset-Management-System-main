@@ -137,13 +137,32 @@ const catalogColumns = [
   { key: 'warrantyExpiry', label: 'Warranty expiry' },
   { key: 'purchaseDate', label: 'Purchase date' },
   { key: 'purchaseCost', label: 'Purchase cost' },
+  { key: 'verified', label: 'Verified' },
 ] as const;
-const defaultCatalogColumns = ['asset', 'manufacturer', 'category', 'assetType', 'departmentId', 'holderId', 'status', 'model', 'serialNumber', 'locationId'];
+const defaultCatalogColumns = ['asset', 'manufacturer', 'category', 'assetType', 'departmentId', 'holderId', 'status', 'model', 'serialNumber', 'locationId', 'verified'];
 function canAssign(asset: Asset) {
   return ['In Store', 'Ready to Assign'].includes(asset.status) && !asset.currentAssignment;
 }
 function canTransfer(asset: Asset) {
   return !!asset.currentAssignment && !terminalAssetStatuses.has(asset.status);
+}
+/** Verified column: when the asset was last physically checked and how, or "Not checked". */
+function VerifiedCell({ asset }: { asset: Asset }) {
+  if (!asset.lastVerifiedAt)
+    return <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700"><span className="size-1.5 rounded-full bg-red-600" aria-hidden="true" />Not checked</span>;
+  const old = Date.now() - new Date(asset.lastVerifiedAt).getTime() > 365 * 864e5;
+  const how = asset.lastVerifiedHow === 'PHOTO' ? 'photo' : asset.lastVerifiedHow === 'CYCLE' ? 'stocktake' : 'checked';
+  // One line, like the other cells: ● 1 Dec 2026 · photo
+  return (
+    <span
+      className={cx('inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap', old ? 'text-yellow-800' : 'text-green-800')}
+      title={old ? `Last checked by ${how}, over a year ago` : `Last checked by ${how}`}
+    >
+      <span className={cx('size-1.5 shrink-0 rounded-full', old ? 'bg-yellow-500' : 'bg-green-600')} aria-hidden="true" />
+      {displayDate(asset.lastVerifiedAt)}
+      <span className="font-normal text-gray-500">· {old ? `${how}, over a year ago` : how}</span>
+    </span>
+  );
 }
 // Row thumbnail: the shared asset picture, sized by the catalog's "image size" picker (CSS).
 function AssetThumb({ asset }: { asset: Asset }) {
@@ -231,6 +250,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
     sort: params.get('sort') || undefined,
     removed: params.get('removed') === 'only' ? 'only' : undefined,
     attention: params.get('attention') || undefined,
+    verified: params.get('verified') || undefined,
     // Financial years bought (2022 = FY 2022-23), e.g. from the dashboard's Spend charts.
     fy: params.get('fy') || undefined,
   };
@@ -239,10 +259,15 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
   const query = usePages<Asset>('/assets', filters);
   const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
     try {
-      const saved = localStorage.getItem('asset-catalog-columns-v2');
+      const saved = localStorage.getItem('asset-catalog-columns-v3') ?? localStorage.getItem('asset-catalog-columns-v2');
       const parsed: unknown = saved ? JSON.parse(saved) : null;
+      const fromV2 = !localStorage.getItem('asset-catalog-columns-v3');
       return Array.isArray(parsed)
-        ? parsed.filter((key): key is string => typeof key === 'string' && catalogColumns.some((column) => column.key === key))
+        ? [
+            ...parsed.filter((key): key is string => typeof key === 'string' && catalogColumns.some((column) => column.key === key)),
+            // The Verified column arrived after v2: show it once to people with a saved choice.
+            ...(fromV2 && !parsed.includes('verified') ? ['verified'] : []),
+          ]
         : defaultCatalogColumns;
     } catch {
       return defaultCatalogColumns;
@@ -259,7 +284,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
     thumbSize <= 40 ? { key: 's', avatar: 22 } : thumbSize <= 58 ? { key: 'm', avatar: 26 } : thumbSize <= 76 ? { key: 'l', avatar: 32 } : { key: 'xl', avatar: 38 };
   useEffect(() => {
     try {
-      localStorage.setItem('asset-catalog-columns-v2', JSON.stringify(visibleColumns));
+      localStorage.setItem('asset-catalog-columns-v3', JSON.stringify(visibleColumns));
     } catch {
       // The selected columns still work for this page view if storage is unavailable.
     }
@@ -377,6 +402,16 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
           .map((y) => ({ value: y, label: `FY ${y}-${String(Number(y) + 1).slice(-2)}` })),
       ],
       selected: sel('fy'),
+    },
+    {
+      key: 'verified',
+      title: 'Verified',
+      options: [
+        { value: 'yes', label: 'Checked in the last 12 months' },
+        { value: 'old', label: 'Checked over 12 months ago' },
+        { value: 'no', label: 'Never checked' },
+      ],
+      selected: sel('verified'),
     },
     ...(manage
       ? [
@@ -524,6 +559,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
       case 'condition': return referenceLabel(refs.data, 'CONDITION', asset.condition);
       case 'riskLevel': return referenceLabel(refs.data, 'RISK', asset.riskLevel);
       case 'warrantyExpiry': return asset.warrantyExpiry ? displayDate(asset.warrantyExpiry) : '—';
+      case 'verified': return <VerifiedCell asset={asset} />;
       case 'purchaseDate': return asset.purchaseDate ? displayDate(asset.purchaseDate) : '—';
       case 'purchaseCost': return asset.purchaseCost == null ? '—' : `₹${Number(asset.purchaseCost).toLocaleString('en-IN')}`;
     }
@@ -1587,6 +1623,8 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
       ?.requiresCustodian === false;
   // Assigned always needs a person; In Use needs one unless the type is kept in a room (chairs, CCTV…).
   const assignmentStatus = values.status === 'Assigned' || (values.status === 'In Use' && !roomKept);
+  // The assignee picker: required for the statuses above, optional for In Use on a room-kept type.
+  const showAssignee = assignmentStatus || (values.status === 'In Use' && roomKept);
   const canChangeTeam = !!baseline && can(user, 'asset.change_team');
   // Finance without asset.edit for this team may change only the finance fields.
   const financeOnly =
@@ -1616,7 +1654,7 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
         `${baseline ? `/assets/${baseline.id}/assignable-people` : '/assignable-people'}?limit=25${assigneeQuery ? `&q=${encodeURIComponent(assigneeQuery)}` : ''}`,
         { signal },
       ),
-    enabled: assignmentStatus && canAssignCustody,
+    enabled: showAssignee && canAssignCustody,
   });
   const selectedAssignee =
     pickedAssignee ??
@@ -1914,7 +1952,7 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
         body[name] = null;
     }
     const needsAssignment =
-      assignmentStatus && !!selectedAssignee &&
+      showAssignee && !!selectedAssignee &&
       selectedAssignee.id !== baseline?.currentAssignment?.userId;
     // Custody is recorded by the assignment endpoint, which changes status to In Use.
     if (needsAssignment && !baseline?.currentAssignment?.userId) body.status = 'In Store';
@@ -2320,12 +2358,12 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
                 ]}
               />
             </div>
-            {assignmentStatus ? (
+            {showAssignee ? (
               <div className="mt-5">
                 {canAssignCustody ? (
                   <>
                     <PersonPicker
-                      label="Assignee"
+                      label={assignmentStatus ? 'Assignee' : 'Assignee (optional: this type is kept in a room)'}
                       people={assignablePeople.data?.items ?? []}
                       loading={assignablePeople.isFetching}
                       search={assigneeSearch}

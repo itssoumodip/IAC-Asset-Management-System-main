@@ -133,8 +133,8 @@ const PAGES: PageFields[] = [
     appliesTo: 'Subscriptions list, a subscription’s page and its add/edit form, and subscriptions on a person’s page.',
     groups: {
       Plan: ['vendor', 'plan', 'cost', 'billingCycle', 'renewal', 'seats'],
-      'Who uses it': ['people', 'department'],
-      Account: ['accountEmail', 'paymentMethod', 'website', 'notes'],
+      'Who uses it': ['people', 'department', 'responsible'],
+      Account: ['accountEmail', 'login', 'paymentMethod', 'website', 'notes'],
     },
     labels: {
       vendor: 'Vendor',
@@ -146,7 +146,9 @@ const PAGES: PageFields[] = [
       people: 'People using it',
       department: 'Department',
       accountEmail: 'Account email',
-      paymentMethod: 'Payment method',
+      responsible: 'Responsible person',
+      login: 'Login ID and password (people who use it always see theirs)',
+      paymentMethod: 'Payment mode / paid by',
       website: 'Website',
       notes: 'Notes',
     },

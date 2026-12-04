@@ -16,6 +16,7 @@ import { can } from './policy';
 import { AuthRequest, SessionGuard, type Actor } from './security';
 import { canViewSubscriptions } from './subscriptions';
 import { hideFields, pageRestrictions } from './page-fields';
+import { assetFieldRestrictions, stripHiddenFields } from './role-field';
 
 /**
  * Person pages: everything one person holds (assets, subscriptions), what they held before, and
@@ -237,6 +238,8 @@ export class PersonProfileService {
 
     // Field permissions for the People page; a person's own page is never limited.
     const hidden = self ? new Set<string>() : (await pageRestrictions(this.db, req.user, 'person')).hidden;
+    // The Assets tab of Field permissions also applies to the assets listed here (cost, serial…).
+    const assetHidden = self ? new Set<string>() : (await assetFieldRestrictions(this.db, req.user)).hidden;
     const noAssets = hidden.has('assets');
     const noSubs = hidden.has('subscriptions');
     const result = {
@@ -254,7 +257,7 @@ export class PersonProfileService {
       },
       totals: {
         assets: noAssets ? 0 : current.length,
-        assetValue: noAssets ? null : assetValue,
+        assetValue: noAssets || assetHidden.has('purchaseCost') ? null : assetValue,
         pendingConfirmation: noAssets ? 0 : current.filter((a: any) => a.acknowledgement === 'PENDING').length,
         subscriptions: subs && !noSubs ? subscriptionRows.length : null,
         namedSubscriptions: subs && !noSubs ? subscriptionRows.filter((s) => s.via === 'PERSON').length : null,
@@ -299,6 +302,7 @@ export class PersonProfileService {
       scopeNote: self || assetScope(req.user, []) === 'TRUE' ? null : 'Showing assets owned by your team only.',
     };
     hideFields(result.person, 'person', hidden);
+    stripHiddenFields(result.assets as Record<string, unknown>[], assetHidden);
     return hideFields(result, 'person', hidden);
   }
 }

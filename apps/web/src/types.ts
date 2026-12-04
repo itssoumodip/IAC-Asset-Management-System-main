@@ -143,6 +143,9 @@ export interface Asset {
   /** One record for a batch (Admin / Projects): 61 chairs = quantity 61. IT items are 1. */
   quantity?: number;
   quantityUnit?: string | null;
+  /** When the asset was last physically checked (a picture taken, or found in a stocktake). */
+  lastVerifiedAt?: string | null;
+  lastVerifiedHow?: 'PHOTO' | 'CYCLE' | 'MANUAL' | null;
   lastLabelPrintedAt?: string | null;
   remarks?: string;
   financePending?: boolean;

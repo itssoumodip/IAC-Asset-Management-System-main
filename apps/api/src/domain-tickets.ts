@@ -235,6 +235,12 @@ export class TicketDomain extends AssetDomain {
       await this.db.notify(c, `ticket:${row.id}:created`, 'TICKET_CREATED', recipients, {
         subject: `IAC support ticket #${row.ticket_number} created`,
         text: 'A support ticket has been created. Sign in to the IAC Asset portal to view the ticket.',
+        vars: {
+          ticket_number: String(row.ticket_number),
+          ticket_subject: row.subject ?? '',
+          priority: row.priority ?? '',
+          link: `/tickets/${row.id}`,
+        },
       });
       return { ...(await this.ticket(req, row.id, c)), notificationState: 'QUEUED' };
     });
@@ -314,6 +320,7 @@ export class TicketDomain extends AssetDomain {
         await this.db.notify(c, `ticket-update:${row.id}`, 'TICKET_REPLY', recipients, {
           subject: `IAC support ticket #${before.ticketNumber} updated`,
           text: 'A public reply has been added to your support ticket. Sign in to read the reply.',
+          vars: { ticket_number: String(before.ticketNumber), ticket_subject: before.subject ?? '', link: `/tickets/${ticketId}` },
         });
       }
       return { ...camel(row), ticketVersion: after.version };
@@ -456,6 +463,7 @@ export class TicketDomain extends AssetDomain {
           {
             subject: `IAC support ticket #${before.ticketNumber} completed`,
             text: 'Your support ticket was completed. Sign in to review the resolution. For follow-up, create a related ticket.',
+            vars: { ticket_number: String(before.ticketNumber), ticket_subject: before.subject ?? '', link: `/tickets/${ticketId}` },
           },
         );
       }

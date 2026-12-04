@@ -117,13 +117,13 @@ export class AdminDashboardService {
     const [liveKpis] = cached
       ? [null]
       : await this.db.query(
-      `SELECT count(*)::int AS total_assets,
+      `SELECT coalesce(sum(a.pieces),0)::int AS total_assets,
         coalesce(sum(a.purchase_cost) FILTER(WHERE ${priced}),0)::float8 AS total_spend,
         coalesce(sum(a.purchase_cost) FILTER(WHERE ${priced} AND ${inFy}),0)::float8 AS fy_spend,
         ${fyStart} AS fy_start,
         count(*) FILTER(WHERE a.purchase_cost IS NULL)::int AS missing_cost,
-        count(*) FILTER(WHERE a.status IN ('Assigned','In Use'))::int AS assigned,
-        count(*) FILTER(WHERE a.warranty_expiry BETWEEN ${TODAY} AND ${TODAY}+30)::int AS warranty_expiring,
+        coalesce(sum(a.pieces) FILTER(WHERE a.status IN ('Assigned','In Use')),0)::int AS assigned,
+        coalesce(sum(a.pieces) FILTER(WHERE a.warranty_expiry BETWEEN ${TODAY} AND ${TODAY}+30),0)::int AS warranty_expiring,
         (SELECT count(*)::int FROM tickets t WHERE t.status<>'COMPLETED' AND ${ticketAsset}) AS open_tickets
        FROM assets a WHERE ${assetWhere}`,
       fyValues,
@@ -150,7 +150,7 @@ export class AdminDashboardService {
       : (
       await this.db.query(
         `SELECT extract(year FROM a.purchase_date - interval '3 months')::int AS fy_start,
-          sum(a.purchase_cost)::float8 AS spend,count(*)::int AS count
+          sum(a.purchase_cost)::float8 AS spend,sum(a.pieces)::int AS count
          FROM assets a WHERE ${assetWhere} AND ${priced} AND a.purchase_date IS NOT NULL
          GROUP BY 1 ORDER BY 1 DESC LIMIT 6`,
         values,
@@ -161,7 +161,7 @@ export class AdminDashboardService {
     const breakdown = async (label: string, join = '') =>
       top(
         await this.db.query(
-          `SELECT ${label} AS label,sum(a.purchase_cost)::float8 AS spend,count(*)::int AS count
+          `SELECT ${label} AS label,sum(a.purchase_cost)::float8 AS spend,sum(a.pieces)::int AS count
            FROM assets a ${join} WHERE ${assetWhere} AND ${priced} AND ${spendFilter}
            GROUP BY 1 ORDER BY 2 DESC,1`,
           filters.fy === undefined ? values : fyValues,
@@ -180,7 +180,7 @@ export class AdminDashboardService {
     const statusCounts = cached
       ? cached.payload.statusCounts
       : await this.db.query(
-      `SELECT a.status AS label,count(*)::int AS count FROM assets a WHERE ${assetWhere}
+      `SELECT a.status AS label,sum(a.pieces)::int AS count FROM assets a WHERE ${assetWhere}
        GROUP BY 1 ORDER BY 2 DESC,1`,
       values,
     );

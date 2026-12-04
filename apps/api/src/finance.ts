@@ -81,6 +81,31 @@ function sniff(bytes: Buffer): (typeof MIMES)[number] | null {
 const invalidFile = () =>
   new UnprocessableEntityException('Upload a PDF, JPEG or PNG invoice up to 10 MB');
 
+/**
+ * Validates an uploaded invoice (declared type, size, real content, decodable image) and returns
+ * its bytes. Shared by asset invoices and subscription invoices.
+ */
+export async function readInvoiceUpload(body: unknown) {
+  const input = parse(uploadInput, body);
+  const match = input.dataUrl.match(/^data:([a-z/+.-]+);base64,([A-Za-z0-9+/=\s]+)$/);
+  if (!match || !match[1] || !match[2] || !(MIMES as readonly string[]).includes(match[1])) throw invalidFile();
+  const bytes = Buffer.from(match[2], 'base64');
+  if (!bytes.length || bytes.length > INVOICE_MAX_BYTES) throw invalidFile();
+  const mime = sniff(bytes);
+  if (!mime || mime !== match[1]) throw invalidFile();
+  if (mime !== 'application/pdf') {
+    try {
+      const info = await sharp(bytes, { limitInputPixels: 40_000_000 }).metadata();
+      if (!info.width || !info.height) throw invalidFile();
+    } catch {
+      throw invalidFile();
+    }
+  }
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const fileName = (input.fileName ?? 'invoice').replace(/[^\w.\- ()]/g, '_').slice(0, 200);
+  return { bytes, mime, fileName, sha256 };
+}
+
 const meta = (row: any, assetIds: string[] = []) => ({
   id: row.id,
   mime: row.mime,
@@ -494,6 +519,7 @@ export class FinanceService {
           {
             subject: `Finance rejected asset ${before.asset_code}`,
             text: `Finance sent asset ${before.asset_code} back for correction.\n\nReason: ${reason}\n\nPlease fix the invoice or details in the portal and resubmit it for review.`,
+            vars: { asset_code: before.asset_code, reason, link: `/assets/${assetId}` },
           },
         );
       return this.domain.asset(req, assetId, c);

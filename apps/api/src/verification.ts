@@ -266,6 +266,12 @@ export class VerificationService {
     `,
       [cycleId, assetId, expectedLocation, actualLocation, verificationStatus, reason, req.user.id],
     );
+    // Found in a stocktake: the asset is verified.
+    if (verificationStatus === 'FOUND')
+      await this.db.query(
+        `UPDATE assets SET last_verified_at=now(),last_verified_by=$2,last_verified_how='CYCLE' WHERE id=$1`,
+        [assetId, req.user.id],
+      );
 
     return { assetId, verificationStatus, verifiedAt: new Date().toISOString() };
   }

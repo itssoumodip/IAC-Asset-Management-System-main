@@ -195,6 +195,15 @@ export class AssetDomain extends MasterDomain {
       finance_pending: `a.finance_status<>'APPROVED'`,
     };
     if (p.attention) where.push(attention[p.attention]!);
+    // Verified column: checked in the last 12 months, longer ago, or never.
+    if (p.verified) {
+      const when: Record<string, string> = {
+        yes: `a.last_verified_at >= now() - interval '12 months'`,
+        old: `a.last_verified_at < now() - interval '12 months'`,
+        no: 'a.last_verified_at IS NULL',
+      };
+      where.push(`(${[...new Set(p.verified.split(','))].map((v) => when[v]).join(' OR ')})`);
+    }
     if (p.labelPrinted && canSomewhere(req.user, 'asset.label'))
       where.push('NOT EXISTS(SELECT 1 FROM asset_label_prints lp WHERE lp.asset_id=a.id)');
     if (p.q) {
@@ -635,6 +644,7 @@ export class AssetDomain extends MasterDomain {
               {
                 subject: `Asset ${asset.asset_code} returned`,
                 text: 'Your custody record was closed. Sign in to review your assigned assets.',
+                vars: { asset_code: asset.asset_code, asset_description: asset.description ?? '', link: '/my-assets' },
               },
             );
         }
@@ -693,6 +703,7 @@ export class AssetDomain extends MasterDomain {
             {
               subject: `Asset ${asset.asset_code} assigned`,
               text: 'An asset has been assigned to you. Sign in to verify its details and accept or dispute the assignment.',
+              vars: { asset_code: asset.asset_code, asset_description: asset.description ?? '', link: '/my-assets' },
             },
           );
         return {
@@ -872,6 +883,7 @@ export class AssetDomain extends MasterDomain {
         {
           subject: `Asset ${asset.asset_code} returned`,
           text: 'Your custody record was closed. Sign in to review your assigned assets.',
+          vars: { asset_code: asset.asset_code, asset_description: asset.description ?? '', link: '/my-assets' },
         },
       );
       return { ...camel(ended), assetVersion: updated.version };

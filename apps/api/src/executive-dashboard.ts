@@ -36,7 +36,7 @@ export class ExecutiveDashboardService {
     }
     const [assetsByTeam, [attention], spendByFy, weeks, teams] = await Promise.all([
       this.db.query(
-        `SELECT a.owning_team_id AS "teamId",t.name AS "teamName",a.status,count(*)::int AS count,
+        `SELECT a.owning_team_id AS "teamId",t.name AS "teamName",a.status,sum(a.pieces)::int AS count,
            coalesce(sum(a.purchase_cost) FILTER(WHERE a.currency='INR'),0)::float8 AS value
          FROM assets a JOIN teams t ON t.id=a.owning_team_id
          GROUP BY a.owning_team_id,t.name,a.status ORDER BY t.name,a.status`,
@@ -52,7 +52,7 @@ export class ExecutiveDashboardService {
       ),
       this.db.query(
         `SELECT extract(year FROM a.purchase_date - interval '3 months')::int AS "fyStart",
-           sum(a.purchase_cost)::float8 AS spend,count(*)::int AS count
+           sum(a.purchase_cost)::float8 AS spend,sum(a.pieces)::int AS count
          FROM assets a
          WHERE a.purchase_cost IS NOT NULL AND a.currency='INR' AND a.purchase_date IS NOT NULL
          GROUP BY 1 ORDER BY 1 DESC LIMIT 15`,
@@ -173,7 +173,7 @@ export class ExecutiveDashboardService {
 
     const [assetsByTeam, [attention], openTickets] = await Promise.all([
       this.db.query(
-        `SELECT a.owning_team_id AS "teamId",t.name AS "teamName",a.status,count(*)::int AS count,
+        `SELECT a.owning_team_id AS "teamId",t.name AS "teamName",a.status,sum(a.pieces)::int AS count,
            coalesce(sum(a.purchase_cost) FILTER(WHERE a.currency='INR'),0)::float8 AS value
          FROM assets a JOIN teams t ON t.id=a.owning_team_id
          ${assetFilter}

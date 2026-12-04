@@ -412,6 +412,7 @@ export function AssetDetailZoho() {
                     ['Invoice number', 'invoiceNumber', 'text'],
                     ['Insurance policy', 'insurancePolicyNumber', 'text'],
                     ['Insurance expiry', 'insuranceExpiry', 'date'],
+                    ['Last checked (photo or stocktake)', 'lastVerifiedAt', 'date'],
                     ['Last audit', 'lastAuditDate', 'date'],
                     ['Next audit', 'nextAuditDate', 'date'],
                     ['Useful life', 'usefulLifeYears', 'years'],

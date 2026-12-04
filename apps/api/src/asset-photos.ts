@@ -89,9 +89,12 @@ export class AssetPhotoService {
         [assetId, content, sha256, req.user.id],
         client,
       );
+      // A picture of the asset is proof someone has seen it: it counts as verified.
       const [updated] = await this.db.query(
-        'UPDATE assets SET version=version+1,updated_at=now() WHERE id=$1 RETURNING version',
-        [assetId],
+        `UPDATE assets SET version=version+1,updated_at=now(),
+                last_verified_at=now(),last_verified_by=$2,last_verified_how='PHOTO'
+          WHERE id=$1 RETURNING version`,
+        [assetId, req.user.id],
         client,
       );
       await this.db.audit(client, req.user, 'asset', assetId, 'ASSET_PHOTO_UPDATED', {
@@ -190,6 +193,12 @@ export class AssetExtraPhotoService {
         `INSERT INTO asset_extra_photos(asset_id,label,content,sha256,created_by)
          VALUES($1,$2,$3,$4,$5) RETURNING id,created_at`,
         [assetId, label, content, sha256, req.user.id],
+        client,
+      );
+      // A picture of the asset counts as verifying it (no version bump: the record itself is unchanged).
+      await this.db.query(
+        `UPDATE assets SET last_verified_at=now(),last_verified_by=$2,last_verified_how='PHOTO' WHERE id=$1`,
+        [assetId, req.user.id],
         client,
       );
       await this.db.audit(client, req.user, 'asset', assetId, 'ASSET_EXTRA_PHOTO_ADDED', {

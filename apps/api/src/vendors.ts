@@ -22,6 +22,7 @@ import { can } from './policy';
 import { AuthRequest, SessionGuard, type Actor } from './security';
 import { canViewSubscriptions } from './subscriptions';
 import { hideFields, keepLockedValues, pageRestrictions } from './page-fields';
+import { assetFieldRestrictions, stripHiddenFields } from './role-field';
 
 /**
  * Vendors: companies the organisation buys from or works with, our rating of each, and the
@@ -163,28 +164,32 @@ export class VendorService {
         : Promise.resolve(null),
     ]);
     const { hidden, locked } = await pageRestrictions(this.db, req.user, 'vendor');
+    // The Assets tab of Field permissions also applies to the vendor's assets (cost, invoice…).
+    const assetHidden = (await assetFieldRestrictions(this.db, req.user)).hidden;
+    const listed = assets.map((a: any) => ({
+      id: a.id,
+      assetCode: a.asset_code,
+      description: a.description,
+      category: a.category,
+      assetType: a.asset_type,
+      manufacturer: a.manufacturer,
+      model: a.model,
+      status: a.status,
+      purchaseDate: a.purchase_date,
+      purchaseCost: money && a.purchase_cost != null ? Number(a.purchase_cost) : null,
+      invoiceNumber: a.invoice_number,
+      warrantyExpiry: a.warranty_expiry,
+      holder: a.holder_id ? { userId: a.holder_id, name: a.holder_name, hasPhoto: a.holder_has_photo } : null,
+    }));
+    stripHiddenFields(listed, assetHidden);
     return hideFields({
       ...mapVendor(v),
       createdBy: v.created_by_name,
       canManage: canManageVendors(req.user),
       // Which fields the form should show read-only for this person.
       lockedFields: [...locked],
-      showsMoney: money,
-      assets: assets.map((a: any) => ({
-        id: a.id,
-        assetCode: a.asset_code,
-        description: a.description,
-        category: a.category,
-        assetType: a.asset_type,
-        manufacturer: a.manufacturer,
-        model: a.model,
-        status: a.status,
-        purchaseDate: a.purchase_date,
-        purchaseCost: money && a.purchase_cost != null ? Number(a.purchase_cost) : null,
-        invoiceNumber: a.invoice_number,
-        warrantyExpiry: a.warranty_expiry,
-        holder: a.holder_id ? { userId: a.holder_id, name: a.holder_name, hasPhoto: a.holder_has_photo } : null,
-      })),
+      showsMoney: money && !assetHidden.has('purchaseCost'),
+      assets: listed,
       subscriptions: subscriptions
         ? subscriptions.map((s: any) => ({
             id: s.id,

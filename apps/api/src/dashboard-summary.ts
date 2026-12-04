@@ -37,15 +37,15 @@ async function compute(db: Db, teamId: string | null): Promise<SummaryPayload> {
   const scope = teamId ? 'a.owning_team_id=$1 AND a.removed_at IS NULL' : 'a.removed_at IS NULL';
   const fyStart = `extract(year FROM ${TODAY} - interval '3 months')::int`;
   const [kpis] = await db.query(
-    `SELECT count(*)::int AS "totalAssets",
+    `SELECT coalesce(sum(a.pieces),0)::int AS "totalAssets",
        coalesce(sum(a.purchase_cost) FILTER(WHERE ${PRICED}),0)::float8 AS "totalSpend",
        coalesce(sum(a.purchase_cost) FILTER(WHERE ${PRICED}
          AND a.purchase_date>=make_date(${fyStart},4,1) AND a.purchase_date<make_date(${fyStart}+1,4,1)),0)::float8 AS "fySpend",
        ${fyStart} AS "fyStart",
        count(*) FILTER(WHERE a.purchase_cost IS NULL)::int AS "missingCost",
        -- Assigned and In Use are the same held state (assignment now records In Use).
-       count(*) FILTER(WHERE a.status IN ('Assigned','In Use'))::int AS assigned,
-       count(*) FILTER(WHERE a.warranty_expiry BETWEEN ${TODAY} AND ${TODAY}+30)::int AS "warrantyExpiring",
+       coalesce(sum(a.pieces) FILTER(WHERE a.status IN ('Assigned','In Use')),0)::int AS assigned,
+       coalesce(sum(a.pieces) FILTER(WHERE a.warranty_expiry BETWEEN ${TODAY} AND ${TODAY}+30),0)::int AS "warrantyExpiring",
        count(*) FILTER(WHERE a.finance_status<>'APPROVED')::int AS "pendingFinance",
        count(*) FILTER(WHERE a.amc_applies AND a.amc_expiry BETWEEN ${TODAY} AND ${TODAY}+30)::int AS "amcExpiring30"
      FROM assets a WHERE ${scope}`,
@@ -58,7 +58,7 @@ async function compute(db: Db, teamId: string | null): Promise<SummaryPayload> {
     values,
   );
   const assetsByTeam = await db.query(
-    `SELECT a.owning_team_id AS "teamId",t.name AS "teamName",a.status,count(*)::int AS count,
+    `SELECT a.owning_team_id AS "teamId",t.name AS "teamName",a.status,sum(a.pieces)::int AS count,
        coalesce(sum(a.purchase_cost) FILTER(WHERE a.currency='INR'),0)::float8 AS value
      FROM assets a JOIN teams t ON t.id=a.owning_team_id WHERE ${scope}
      GROUP BY a.owning_team_id,t.name,a.status ORDER BY t.name,a.status`,
@@ -66,14 +66,14 @@ async function compute(db: Db, teamId: string | null): Promise<SummaryPayload> {
   );
   const spendByFy = await db.query(
     `SELECT extract(year FROM a.purchase_date - interval '3 months')::int AS "fyStart",
-       sum(a.purchase_cost)::float8 AS spend,count(*)::int AS count
+       sum(a.purchase_cost)::float8 AS spend,sum(a.pieces)::int AS count
      FROM assets a WHERE ${scope} AND ${PRICED} AND a.purchase_date IS NOT NULL
      GROUP BY 1 ORDER BY 1 DESC LIMIT 15`,
     values,
   );
   const breakdown = (label: string, join = '') =>
     db.query(
-      `SELECT ${label} AS label,sum(a.purchase_cost)::float8 AS spend,count(*)::int AS count
+      `SELECT ${label} AS label,sum(a.purchase_cost)::float8 AS spend,sum(a.pieces)::int AS count
        FROM assets a ${join} WHERE ${scope} AND ${PRICED} GROUP BY 1 ORDER BY 2 DESC,1`,
       values,
     );
@@ -83,7 +83,7 @@ async function compute(db: Db, teamId: string | null): Promise<SummaryPayload> {
     'LEFT JOIN departments d ON d.id=a.department_id',
   );
   const statusCounts = await db.query(
-    `SELECT a.status AS label,count(*)::int AS count FROM assets a WHERE ${scope}
+    `SELECT a.status AS label,sum(a.pieces)::int AS count FROM assets a WHERE ${scope}
      GROUP BY 1 ORDER BY 2 DESC,1`,
     values,
   );

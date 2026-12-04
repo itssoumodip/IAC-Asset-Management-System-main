@@ -140,6 +140,7 @@ export class RequestsService {
       await this.db.notify(c, `request-created:${requestId}`, 'request_created', leads, {
         subject: `Request #${number} from ${requester} needs your decision`,
         text: `${requester} has requested items from your team.\n\nOpen Approvals in the portal to approve or reject each item.`,
+        vars: { request_number: String(number), requester, link: '/approvals' },
       });
   }
 
@@ -208,7 +209,7 @@ export class RequestsService {
   private async lineFor(c: PoolClient, itemId: string) {
     id(itemId);
     const [row] = await this.db.query(
-      `SELECT i.*,r.request_number,r.requester_id,r.cancelled_at,u.email AS requester_email
+      `SELECT i.*,r.request_number,r.requester_id,r.cancelled_at,u.email AS requester_email,u.display_name AS requester_name
          FROM asset_request_items i JOIN asset_requests r ON r.id=i.request_id
          JOIN users u ON u.id=r.requester_id
         WHERE i.id=$1 FOR UPDATE OF i`,
@@ -253,6 +254,18 @@ export class RequestsService {
         {
           subject: `Request #${line.request_number}: ${line.asset_type_code} ${status === 'APPROVED' ? 'approved' : 'not approved'}`,
           text: `Your request for ${line.quantity} × ${line.asset_type_code} was ${status === 'APPROVED' ? 'approved. The team will hand it over soon.' : 'not approved.'}\n\nNote: ${reason}`,
+          vars: {
+            request_number: String(line.request_number),
+            item: line.asset_type_code,
+            quantity: String(line.quantity),
+            decision: status === 'APPROVED' ? 'approved' : 'not approved',
+            note: reason || 'none',
+            next_step:
+              status === 'APPROVED'
+                ? 'The team will hand the item over to you soon. You will get another email when it is ready.'
+                : 'If you still need it, you can raise a new request with more details, or speak to the team.',
+            link: '/requests',
+          },
         },
       );
       // Approved lines go to the handling team to hand over: tell its members.
@@ -274,6 +287,13 @@ export class RequestsService {
             {
               subject: `Request #${line.request_number}: hand over ${line.quantity} × ${line.asset_type_code}`,
               text: `${line.quantity} × ${line.asset_type_code} was approved for a colleague.\n\nOpen Requests → Team requests in the portal and use Hand over to give them an asset.`,
+              vars: {
+                request_number: String(line.request_number),
+                item: line.asset_type_code,
+                quantity: String(line.quantity),
+                requester: line.requester_name ?? 'a colleague',
+                link: '/requests',
+              },
             },
           );
       }
@@ -321,6 +341,7 @@ export class RequestsService {
         {
           subject: `Request #${line.request_number}: ${line.asset_type_code} is ready`,
           text: `Your requested ${line.asset_type_code} has been handed over. Please confirm it on My assets when you receive it.`,
+          vars: { request_number: String(line.request_number), item: line.asset_type_code, link: '/my-assets' },
         },
       );
       return { id: line.id, status: 'FULFILLED' };

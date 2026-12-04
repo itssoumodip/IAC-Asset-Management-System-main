@@ -27,6 +27,7 @@ import {
   validateAsset,
 } from './domain-helpers';
 import { assertNotKitPart, cascadeReturn, lockKitParts } from './asset-kits';
+import { assetFieldRestrictions } from './role-field';
 
 /** Asset status and condition code recorded for each inspected return condition. */
 const RETURN_OUTCOMES = {
@@ -64,10 +65,10 @@ export class StoreService {
         l.name,
         l.level,
         l.parent_id,
-        COUNT(a.id)::int AS asset_count,
+        coalesce(sum(a.pieces),0)::int AS asset_count,
         COALESCE(SUM(a.purchase_cost)::float8, 0) AS purchase_value,
-        COUNT(*) FILTER (WHERE a.status = 'In Store')::int AS in_store_count,
-        COUNT(*) FILTER (WHERE a.status IN ('Assigned','In Use'))::int AS assigned_count
+        coalesce(sum(a.pieces) FILTER (WHERE a.status = 'In Store'),0)::int AS in_store_count,
+        coalesce(sum(a.pieces) FILTER (WHERE a.status IN ('Assigned','In Use')),0)::int AS assigned_count
       FROM locations l
       LEFT JOIN assets a ON a.location_id = l.id AND a.removed_at IS NULL
       WHERE l.level = 'STORE' OR l.level = 'RACK'
@@ -303,6 +304,7 @@ export class StoreService {
         {
           subject: `Asset ${asset.asset_code} returned`,
           text: 'Your custody record was closed. Sign in to review your assigned assets.',
+          vars: { asset_code: asset.asset_code, asset_description: asset.description ?? '', link: '/my-assets' },
         },
       );
       return {
@@ -328,18 +330,18 @@ export class StoreService {
     const live = `a.removed_at IS NULL${team ? ' AND a.owning_team_id=$1' : ''}`;
     const [[counts], byType, byCondition, weeks] = await Promise.all([
       this.db.query(`
-        SELECT count(*) FILTER (WHERE a.status IN ('In Store','Ready to Assign'))::int AS ready,
-               count(*) FILTER (WHERE a.status = 'Under Repair')::int AS repair,
-               count(*) FILTER (WHERE EXISTS(SELECT 1 FROM assignments g WHERE g.asset_id=a.id AND g.ended_at IS NULL))::int AS with_staff,
+        SELECT coalesce(sum(a.pieces) FILTER (WHERE a.status IN ('In Store','Ready to Assign')),0)::int AS ready,
+               coalesce(sum(a.pieces) FILTER (WHERE a.status = 'Under Repair'),0)::int AS repair,
+               coalesce(sum(a.pieces) FILTER (WHERE EXISTS(SELECT 1 FROM assignments g WHERE g.asset_id=a.id AND g.ended_at IS NULL)),0)::int AS with_staff,
                coalesce(sum(a.purchase_cost) FILTER (WHERE a.status IN ('In Store','Ready to Assign')),0)::float8 AS store_value,
-               count(*)::int AS total
+               coalesce(sum(a.pieces),0)::int AS total
           FROM assets a WHERE ${live}`, values),
       this.db.query(`
-        SELECT coalesce(nullif(a.asset_type,''),'Unspecified') AS label, count(*)::int AS value
+        SELECT coalesce(nullif(a.asset_type,''),'Unspecified') AS label, sum(a.pieces)::int AS value
           FROM assets a WHERE ${live} AND a.status IN ('In Store','Ready to Assign')
          GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 12`, values),
       this.db.query(`
-        SELECT coalesce(a.condition,'Unknown') AS label, count(*)::int AS value
+        SELECT coalesce(a.condition,'Unknown') AS label, sum(a.pieces)::int AS value
           FROM assets a WHERE ${live} AND a.status IN ('In Store','Ready to Assign','Under Repair')
          GROUP BY 1 ORDER BY 2 DESC`, values),
       this.db.query(`
@@ -359,11 +361,13 @@ export class StoreService {
     ]);
     const sum = (key: 'received' | 'issued', last: number) =>
       weeks.slice(-last).reduce((s: number, w: any) => s + w[key], 0);
+    // Value in store is purchase cost: hidden when the Assets field permissions hide it.
+    const costHidden = (await assetFieldRestrictions(this.db, req.user)).hidden.has('purchaseCost');
     return {
       readyToIssue: counts.ready,
       underRepair: counts.repair,
       withStaff: counts.with_staff,
-      storeValue: Number(counts.store_value),
+      storeValue: costHidden ? null : Number(counts.store_value),
       totalAssets: counts.total,
       receivedLast4Weeks: sum('received', 4),
       issuedLast4Weeks: sum('issued', 4),

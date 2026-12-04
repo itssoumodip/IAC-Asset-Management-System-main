@@ -65,6 +65,8 @@ const treeInput = z
       .union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')])
       .default(false),
     level: z.enum(['SITE', 'ZONE', 'BUILDING', 'FLOOR', 'UNIT', 'STORE', 'RACK']).optional(),
+    // Count only this team's assets (the page's Team picker).
+    teamId: z.string().uuid().optional(),
   })
   .strict();
 
@@ -81,6 +83,13 @@ export class LocationsService {
     if (input.level) {
       values.push(input.level);
       where += ` AND l.level = $${values.length}`;
+    }
+    let teamA = '';
+    let teamDirect = '';
+    if (input.teamId) {
+      values.push(input.teamId);
+      teamA = ` AND a.owning_team_id = $${values.length}`;
+      teamDirect = ` AND direct.owning_team_id = $${values.length}`;
     }
     const rows = await this.db.query(
       `WITH RECURSIVE loc_tree AS (
@@ -102,11 +111,11 @@ export class LocationsService {
         SELECT DISTINCT ON (asset_id) asset_id,accumulated_depreciation
         FROM depreciation_schedules ORDER BY asset_id,financial_year_start DESC
       ), rollups AS (
-        SELECT d.ancestor_id,COUNT(a.id)::int AS subtree_asset_count,
+        SELECT d.ancestor_id,coalesce(sum(a.pieces),0)::int AS subtree_asset_count,
                COALESCE(SUM(a.purchase_cost),0)::float8 AS subtree_purchase_value,
                GREATEST(COALESCE(SUM(a.purchase_cost),0)-COALESCE(SUM(dep.accumulated_depreciation),0),0)::float8 AS subtree_current_value
         FROM descendants d
-        LEFT JOIN assets a ON a.location_id=d.descendant_id AND a.removed_at IS NULL
+        LEFT JOIN assets a ON a.location_id=d.descendant_id AND a.removed_at IS NULL${teamA}
         LEFT JOIN latest_depreciation dep ON dep.asset_id=a.id
         GROUP BY d.ancestor_id
       )
@@ -119,7 +128,7 @@ export class LocationsService {
              COALESCE(r.subtree_current_value,0)::float8 AS subtree_current_value
       FROM loc_tree lt
       LEFT JOIN rollups r ON r.ancestor_id=lt.id
-      LEFT JOIN assets direct ON direct.location_id=lt.id AND direct.removed_at IS NULL
+      LEFT JOIN assets direct ON direct.location_id=lt.id AND direct.removed_at IS NULL${teamDirect}
       GROUP BY lt.id,lt.code,lt.level,lt.name,lt.parent_id,lt.active,lt.version,lt.depth,lt.root_id,r.subtree_asset_count,r.subtree_purchase_value,r.subtree_current_value
       ORDER BY lt.root_id, lt.depth, lt.name`,
       values,
@@ -280,6 +289,7 @@ export class LocationsService {
           cursor: z.string().max(1000).optional(),
           q: z.string().trim().max(100).optional(),
           status: z.string().max(100).optional(),
+          teamId: z.string().uuid().optional(),
         })
         .strict(),
       query ?? {},
@@ -313,6 +323,10 @@ export class LocationsService {
     if (p.status) {
       values.push(p.status);
       where.push(`a.status=$${values.length}`);
+    }
+    if (p.teamId) {
+      values.push(p.teamId);
+      where.push(`a.owning_team_id=$${values.length}`);
     }
     if (after) {
       values.push(after[0], after[1]);

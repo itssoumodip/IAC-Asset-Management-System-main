@@ -137,6 +137,8 @@ export function Inventory() {
   const search = params.get('q') ?? '';
   const locationId = params.get('locationId') ?? '';
   const allTeams = params.get('allTeams') === 'true';
+  // One team picked in the Team box (wins over My teams / All teams).
+  const owningTeamId = /^[0-9a-f-]{36}$/i.test(params.get('owningTeamId') ?? '') ? params.get('owningTeamId')! : '';
   const status: StatusView = params.get('view') === 'low' || params.get('view') === 'out' ? (params.get('view') as StatusView) : 'all';
   const sort = params.get('sort') ?? 'total';
   const picked = (key: string) => toList(params.get(key));
@@ -174,7 +176,8 @@ export function Inventory() {
   // Server side: search, location, team scope and the low / out view. Column filters run on the rows.
   const apiParams = new URLSearchParams();
   if (search) apiParams.set('q', search);
-  if (allTeams) apiParams.set('allTeams', 'true');
+  if (owningTeamId) apiParams.set('owningTeamId', owningTeamId);
+  else if (allTeams) apiParams.set('allTeams', 'true');
   if (locationId) apiParams.set('locationId', locationId);
   if (status !== 'all') apiParams.set('status', status);
   const qs = apiParams.toString();
@@ -187,6 +190,7 @@ export function Inventory() {
   const allRows = query.data?.items ?? [];
   const summary = query.data?.summary;
   const defaultOwn = query.data?.defaultScope === 'own';
+  const teamChoices = (refs.data?.teams ?? []).filter((t) => t.active || t.id === owningTeamId);
 
   const count = (pick: (r: InventoryRow) => string) => {
     const map = new Map<string, number>();
@@ -391,21 +395,30 @@ export function Inventory() {
             />
           </div>
         </div>
-        {defaultOwn ? (
-        <div className="mb-4 flex flex-wrap items-end gap-3">
-            <div className="w-44">
+        {defaultOwn || teamChoices.length > 1 ? (
+          <div className="mb-4 flex flex-wrap items-end gap-3">
+            <div className="w-56">
               <Select
-                label="Teams"
+                label="Team"
                 htmlFor="inventory-scope"
-                value={allTeams ? ALL_TEAMS : ''}
-                onChange={(value) => setParam('allTeams', value === ALL_TEAMS ? 'true' : '')}
+                value={owningTeamId || (allTeams || !defaultOwn ? ALL_TEAMS : '')}
+                onChange={(value) => {
+                  const next = new URLSearchParams(params);
+                  next.delete('allTeams');
+                  next.delete('owningTeamId');
+                  if (value === ALL_TEAMS) {
+                    if (defaultOwn) next.set('allTeams', 'true');
+                  } else if (value) next.set('owningTeamId', value);
+                  setParams(next, { replace: true });
+                }}
                 options={[
-                  { value: '', label: 'My teams' },
+                  ...(defaultOwn ? [{ value: '', label: 'My teams' }] : []),
                   { value: ALL_TEAMS, label: 'All teams' },
+                  ...teamChoices.map((t) => ({ value: t.id, label: t.name })),
                 ]}
               />
             </div>
-        </div>
+          </div>
         ) : null}
         <FilterChips
           groups={filterGroups}

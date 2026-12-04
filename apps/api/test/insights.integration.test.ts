@@ -199,8 +199,11 @@ describe('dashboard insights and holder filter', { skip: !connection, concurrenc
     assert.equal(it.teamId, IT_TEAM_ID);
     assert.deepEqual(it.teams, all.teams);
     assert.ok(all.teams.some((t: any) => t.id === IT_TEAM_ID));
+    // Totals count pieces (a batch of 61 chairs is 61), not records.
     const [count] = await db.query(
-      'SELECT count(*)::int AS n FROM assets WHERE owning_team_id=$1 AND removed_at IS NULL',
+      `SELECT coalesce(sum(pieces),0)::int AS n,
+              count(*) FILTER (WHERE status NOT IN ('Retired','Disposed','Sold','Scrapped','Lost','Stolen'))::int AS live_records
+         FROM assets WHERE owning_team_id=$1 AND removed_at IS NULL`,
       [IT_TEAM_ID],
     );
     assert.equal(it.total, count.n);
@@ -211,7 +214,8 @@ describe('dashboard insights and holder filter', { skip: !connection, concurrenc
     // Every department (with ids for the catalog link), locations, completeness and idle stock.
     assert.ok(it.byDepartment.every((d: any) => 'id' in d));
     assert.ok(it.byLocation.some((l: any) => l.label === 'No location'));
-    assert.equal(it.completeness.total, it.live);
+    // "What is missing" counts records to fix, not pieces.
+    assert.equal(it.completeness.total, count.live_records);
     assert.ok(it.completeness.serial >= 0 && it.completeness.location >= 0);
     assert.equal(typeof it.idle.over180, 'number');
     const store = await insights.insights({ user: actor(['STORE']) } as any);

@@ -170,6 +170,17 @@ export async function createApp(): Promise<INestApplication> {
       ? json({ limit: '15mb' })(req, res, next)
       : next(),
   );
+  // Subscription invoices: same allowance and checks as asset invoices.
+  app.use('/api/v1/subscriptions', (req: Request, res: Response, next: () => void) =>
+    req.method === 'POST' &&
+    /^\/[0-9a-f-]{36}\/invoices$/i.test(req.path) &&
+    isAllowedAppOrigin(req.headers.origin || '') &&
+    (req.headers.cookie || '')
+      .split(';')
+      .some((c) => c.trim().startsWith(`${configuration().sessionCookie}=`))
+      ? json({ limit: '15mb' })(req, res, next)
+      : next(),
+  );
   app.use('/api/v1/invoices', (req: Request, res: Response, next: () => void) =>
     req.method === 'POST' &&
     req.path === '/preview' &&

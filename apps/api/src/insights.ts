@@ -38,11 +38,19 @@ export class InsightsService {
     const scope = scopeFor(req, values, teamId, fy);
     const money = can(req.user, 'asset.view_private');
     const [row] = await this.db.query(
-      `WITH scoped AS (
+      `WITH base AS (
          SELECT a.*, (a.status IN ('Retired','Disposed','Sold','Scrapped','Lost','Stolen')) AS gone,
-                coalesce(a.purchase_cost, 0)::float8 AS cost
+                coalesce(a.purchase_cost, 0)::float8 AS full_cost
          FROM assets a WHERE ${scope}
-       ), live AS (SELECT * FROM scoped WHERE NOT gone)
+       ),
+       -- One row per physical piece (61 chairs = 61 rows), each with its share of the cost, so
+       -- every count below counts pieces and every sum still adds up to the purchase cost.
+       scoped AS (
+         SELECT b.*, b.full_cost / b.pieces AS cost
+           FROM base b CROSS JOIN LATERAL generate_series(1, b.pieces) AS piece(n)
+       ), live AS (SELECT * FROM scoped WHERE NOT gone),
+       -- One row per record: for "what is missing" and idle stock (records to look at, not pieces).
+       live_records AS (SELECT b.*, b.full_cost AS cost FROM base b WHERE NOT gone)
        SELECT
          (SELECT count(*)::int FROM scoped) AS total,
          (SELECT count(*)::int FROM live) AS live,
@@ -74,7 +82,7 @@ export class InsightsService {
             'cost', count(*) FILTER (WHERE purchase_cost IS NULL),
             'purchaseDate', count(*) FILTER (WHERE purchase_date IS NULL),
             'warranty', count(*) FILTER (WHERE warranty_expiry IS NULL),
-            'location', count(*) FILTER (WHERE location_id IS NULL)) FROM live) AS completeness,
+            'location', count(*) FILTER (WHERE location_id IS NULL)) FROM live_records) AS completeness,
          -- Unassigned assets by how long since they last moved (returned, received, issued).
          (SELECT json_build_object(
             'under30', count(*) FILTER (WHERE idle < 30),
@@ -83,7 +91,7 @@ export class InsightsService {
             'over180', count(*) FILTER (WHERE idle >= 180))
             -- One grouped pass over movements (a per-asset lookup is far too slow at scale).
             FROM (SELECT current_date - coalesce(lm.last_moved, st.created_at::date) AS idle
-                    FROM (SELECT l.id, l.created_at FROM live l
+                    FROM (SELECT l.id, l.created_at FROM live_records l
                            WHERE l.status IN ('In Store','Ready to Assign')
                              AND NOT EXISTS (SELECT 1 FROM assignments s WHERE s.asset_id = l.id AND s.ended_at IS NULL)) st
                     LEFT JOIN (SELECT m.asset_id, max(m.occurred_at)::date AS last_moved
@@ -137,7 +145,7 @@ export class InsightsService {
     const mine = teamValues.length;
     const teams = await this.db.query(
       `WITH counts AS (
-         SELECT a.owning_team_id AS id, count(*)::int AS count FROM assets a WHERE ${visible} GROUP BY 1
+         SELECT a.owning_team_id AS id, sum(a.pieces)::int AS count FROM assets a WHERE ${visible} GROUP BY 1
        )
        SELECT t.id, t.name, coalesce(c.count, 0) AS count
          FROM teams t LEFT JOIN counts c ON c.id = t.id
@@ -193,14 +201,14 @@ export class InsightsService {
     const values: unknown[] = [];
     const scope = scopeFor(req, values, teamId, fy);
     const rows = await this.db.query(
-      `SELECT u.id AS "userId", u.display_name AS name, d.name AS department, count(*)::int AS count
+      `SELECT u.id AS "userId", u.display_name AS name, d.name AS department, sum(a.pieces)::int AS count
        FROM assets a
        JOIN assignments s ON s.asset_id=a.id AND s.ended_at IS NULL
        JOIN users u ON u.id=s.user_id
        LEFT JOIN departments d ON d.id=u.department_id
        WHERE ${scope}
        GROUP BY u.id, u.display_name, d.name
-       ORDER BY count(*) DESC, u.display_name
+       ORDER BY sum(a.pieces) DESC, u.display_name
        LIMIT 500`,
       values,
     );

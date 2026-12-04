@@ -666,6 +666,7 @@ export class ZohoSyncService {
     await this.db.notify(c, `zoho:leavers:${runId}`, 'ZOHO_LEAVERS', recipients, {
       subject: 'IAC assets to recover from people who left',
       text: `Zoho People reports these people have left but still hold assets:\n\n${lines.join('\n')}${portal}\n\nOpen Directory & Zoho in the IAC Asset portal to see the full To recover list. Nothing has been returned automatically.`,
+      vars: { leavers: lines.join('\n'), accounts_note: portal ? `${portal.trim()}\n` : '', link: '/admin/directory' },
     });
   }
 }

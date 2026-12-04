@@ -19,6 +19,7 @@ import { TicketForm, TicketList, TicketDetail } from './components/Tickets';
 import { UserDashboard } from './components/Dashboards';
 import { UserAdmin, AuditView, ImportsView } from './components/Admin';
 import { RoleFieldPermissions } from './components/RoleFieldPermissions';
+import { EmailCentre } from './components/EmailCentre';
 import { Locations } from './components/Locations';
 import { Categories } from './components/Categories';
 import { MyAssets } from './components/MyAssets';
@@ -44,6 +45,7 @@ import {
   SubscriptionDetail,
   SubscriptionForm,
   SubscriptionList,
+  MySubscriptionsPage,
   canManageSubscriptions,
   canViewSubscriptions,
 } from './components/Subscriptions';
@@ -247,6 +249,7 @@ const navIconPaths = {
     </>
   ),
   announcements: <path d="M4 10v4h3l7 4V6l-7 4zM17 9.5a3.5 3.5 0 0 1 0 5" />,
+  emails: <path d="M3.5 6.5h17v11h-17zM3.5 7l8.5 6.5L20.5 7" />,
   audit: <path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4h4M12 8v4l3 2" />,
   notifications: (
     <>
@@ -461,6 +464,11 @@ function Shell() {
             <SideLink to="/my-assets" icon="myAssets">
               My assets
             </SideLink>
+            {!canViewSubscriptions(user) && (
+              <SideLink to="/my-subscriptions" icon="subscriptions">
+                My subscriptions
+              </SideLink>
+            )}
             <SideLink to="/requests" icon="requests">
               Requests
             </SideLink>
@@ -610,6 +618,9 @@ function Shell() {
                   Announcements
                 </SideLink>
               )}
+              <SideLink to="/admin/emails" icon="emails">
+                Emails
+              </SideLink>
               <SideLink to="/admin/audit" icon="audit">
                 Audit trail
               </SideLink>
@@ -1009,6 +1020,8 @@ export function App() {
             <Route element={<Guard allow={canBrowsePeople} />}>
               <Route path="/people" element={<PeopleDirectory />} />
             </Route>
+            {/* Anyone: the subscriptions they use, read-only. */}
+            <Route path="/my-subscriptions" element={<MySubscriptionsPage />} />
             <Route element={<Guard allow={canViewSubscriptions} />}>
               <Route path="/subscriptions" element={<SubscriptionList />} />
               <Route path="/subscriptions/:id" element={<SubscriptionDetail />} />
@@ -1055,6 +1068,7 @@ export function App() {
             </Route>
             <Route element={<Guard action="system.admin" />}>
               <Route path="/admin/roles" element={<RoleFieldPermissions />} />
+              <Route path="/admin/emails" element={<EmailCentre />} />
               <Route path="/admin/teams" element={<TeamsAndProjects />} />
               <Route path="/admin/locations" element={<Locations />} />
               {/* Main's field-permission page is covered by the fuller /admin/roles page. */}

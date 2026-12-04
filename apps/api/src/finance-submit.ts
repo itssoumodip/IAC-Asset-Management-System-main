@@ -56,6 +56,13 @@ export async function submitAssetToFinance(
       {
         subject,
         text: `Asset ${asset.asset_code} (${asset.description}) ${resubmitted ? 'was corrected and resubmitted, and is back' : 'was registered and is waiting'} in the Finance review queue.${note}\n\nOpen Finance review in the portal to approve or reject it.`,
+        vars: {
+          asset_code: asset.asset_code,
+          asset_description: asset.description,
+          state: resubmitted ? 'was corrected and resubmitted' : 'was registered',
+          cost_note: missing ? '\n\nThe purchase cost is missing; please add it while approving.' : '',
+          link: '/finance',
+        },
       },
     );
 }

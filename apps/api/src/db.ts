@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { configuration, encrypt, requestContext } from './config';
 import type { Actor } from './security';
+import { emailType, placeholdersIn, renderEmail } from './email-catalog';
 @Injectable()
 export class Db implements OnModuleDestroy {
   readonly pool: Pool;
@@ -79,14 +80,46 @@ export class Db implements OnModuleDestroy {
     eventKey: string,
     template: string,
     recipients: string[],
-    data: { subject: string; text: string },
+    data: { subject: string; text: string; vars?: Record<string, string> },
   ): Promise<void> {
+    // Email centre: a switched-off email is not queued at all (sign-in emails are always on), and
+    // an edited subject / text replaces the built-in one, filled in with this email's details.
+    const type = emailType(template);
+    const [setting] = await this.query(
+      'SELECT enabled, subject, body FROM email_settings WHERE lower(template) = lower($1)',
+      [template],
+      client,
+    );
+    const enabled = type?.required ? true : (setting?.enabled ?? type?.defaultEnabled ?? true);
+    if (!enabled) return;
+    const origin = configuration().origin;
+    const values: Record<string, string> = {
+      portal_link: origin,
+      // A link given as a path ("/my-assets") becomes a full address on this portal.
+      ...Object.fromEntries(
+        Object.entries(data.vars ?? {}).map(([k, v]) => [k.toLowerCase(), k.toLowerCase() === 'link' && v.startsWith('/') ? `${origin}${v}` : v]),
+      ),
+      default_subject: data.subject,
+      default_text: data.text,
+    };
+    // The built-in template is used only when every detail it names was passed; otherwise the
+    // short text from the code goes out, never a message with gaps.
+    const complete = (text: string) => placeholdersIn(text).every((p) => p in values);
+    const builtIn = type?.template;
+    const subjectSource = setting?.subject || (builtIn && complete(builtIn.subject) ? builtIn.subject : null);
+    const bodySource = setting?.body || (builtIn && complete(builtIn.body) ? builtIn.body : null);
+    const message = type?.required
+      ? { subject: data.subject, text: data.text }
+      : {
+          subject: subjectSource ? renderEmail(subjectSource, values).trim() || data.subject : data.subject,
+          text: bodySource ? renderEmail(bodySource, values).trim() || data.text : data.text,
+        };
     const rows = await this.query(
       'INSERT INTO notification_outbox(event_key,template,payload) VALUES($1,$2,$3) ON CONFLICT(event_key) DO NOTHING RETURNING id',
       [
         eventKey,
         template,
-        { ciphertext: encrypt(JSON.stringify(data), 'AUTH_MAIL_ENCRYPTION_KEY') },
+        { ciphertext: encrypt(JSON.stringify(message), 'AUTH_MAIL_ENCRYPTION_KEY') },
       ],
       client,
     );

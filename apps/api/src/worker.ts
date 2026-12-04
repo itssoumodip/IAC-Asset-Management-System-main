@@ -6,6 +6,7 @@ import { ZohoSyncService, zohoClientFromEnv } from './zoho';
 import { processPendingInvoices } from './invoice-ocr';
 import { refreshDashboardSummary } from './dashboard-summary';
 import { processNextExport, purgeExpiredExports } from './export-jobs';
+import { queueRenewalReminders } from './subscription-reminders';
 const retryMinutes = [1, 5, 15, 60, 360];
 export async function dispatchOnce(db: Db): Promise<boolean> {
   if (!outboundNotificationsEnabled()) {
@@ -163,8 +164,10 @@ async function run() {
     : null;
   const SUMMARY_INTERVAL_MS = 5 * 60_000;
   const PURGE_INTERVAL_MS = 10 * 60_000;
+  const REMINDER_INTERVAL_MS = 60 * 60_000;
   let lastSummaryAt = 0; // refresh once at start-up, then every 5 minutes
   let lastPurgeAt = 0;
+  let lastReminderAt = 0; // subscription renewal reminders: hourly (each is queued only once)
   try {
     while (!stopping) {
       try {
@@ -192,6 +195,12 @@ async function run() {
         if (Date.now() - lastPurgeAt >= PURGE_INTERVAL_MS) {
           lastPurgeAt = Date.now();
           await purgeExpiredExports(db).catch(() => 0);
+        }
+        if (Date.now() - lastReminderAt >= REMINDER_INTERVAL_MS) {
+          lastReminderAt = Date.now();
+          await queueRenewalReminders(db).catch(() =>
+            process.stderr.write('Subscription renewal reminders failed; retrying next hour.\n'),
+          );
         }
         if (!mailed && !read && !exported) await new Promise((r) => setTimeout(r, 1000));
       } catch {

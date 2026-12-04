@@ -25,6 +25,7 @@ import {
   formStackClass,
   Select,
 } from './ui';
+import { SubscriptionInvoiceQueue } from './SubscriptionInvoices';
 import { AssetPicture } from './AssetPicture';
 
 export const INVOICE_MAX_BYTES = 10 * 1024 * 1024;
@@ -717,6 +718,12 @@ export function FinanceReview() {
             setSelected(undefined);
           }}
         />
+      )}
+      {/* Subscription invoices the IT team attached, waiting for approval. */}
+      {selected ? null : (
+        <div className="mb-6">
+          <SubscriptionInvoiceQueue />
+        </div>
       )}
       <div className="mb-5 grid gap-3 sm:grid-cols-[12rem_14rem_1fr]">
         <Select

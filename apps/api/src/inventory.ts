@@ -91,15 +91,15 @@ export class InventoryService {
 
     const rows = await this.db.query(
       `SELECT a.category, a.asset_type, a.owning_team_id, t.code AS team_code, t.name AS team_name,
-        count(*)::int AS total_count,
-        count(*) FILTER (WHERE a.status = 'In Store')::int AS in_store_count,
-        count(*) FILTER (WHERE a.status IN ('Assigned','In Use'))::int AS assigned_count,
-        count(*) FILTER (WHERE a.status = 'Ready to Assign')::int AS ready_count,
+        sum(a.pieces)::int AS total_count,
+        coalesce(sum(a.pieces) FILTER (WHERE a.status = 'In Store'),0)::int AS in_store_count,
+        coalesce(sum(a.pieces) FILTER (WHERE a.status IN ('Assigned','In Use')),0)::int AS assigned_count,
+        coalesce(sum(a.pieces) FILTER (WHERE a.status = 'Ready to Assign'),0)::int AS ready_count,
         -- Everything not counted above, so in store + ready + assigned + other = total.
-        count(*) FILTER (WHERE a.status NOT IN ('In Store', 'Assigned', 'In Use', 'Ready to Assign'))::int AS other_count,
+        coalesce(sum(a.pieces) FILTER (WHERE a.status NOT IN ('In Store', 'Assigned', 'In Use', 'Ready to Assign')),0)::int AS other_count,
         -- Where this product type is kept: place name and how many there, most first.
         (SELECT coalesce(json_agg(p ORDER BY p.count DESC, p.name), '[]')
-           FROM (SELECT coalesce(pl.name, 'No location') AS name, count(*)::int AS count
+           FROM (SELECT coalesce(pl.name, 'No location') AS name, sum(a.pieces)::int AS count
                    FROM assets x LEFT JOIN locations pl ON pl.id = x.location_id
                   WHERE x.id = ANY(array_agg(a.id))
                   GROUP BY 1) p) AS places,

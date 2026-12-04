@@ -27,6 +27,8 @@ import {
 import { AssetPicture } from './AssetPicture';
 import { BarList, Card, StatTile } from './charts';
 import { canSeeWarranty, useCareSummary } from './AssetCare';
+import { useReferences } from './References';
+import { useDashboardYear } from './dashboard-year';
 import './locations.css';
 
 const LEVELS = ['SITE', 'ZONE', 'BUILDING', 'FLOOR', 'UNIT', 'STORE', 'RACK'];
@@ -249,7 +251,7 @@ const inrCompact = (n: number) =>
  * then where the assets sit (by site, by level and the busiest single places). Bars open that
  * location's asset list below.
  */
-function LocationInsights({ nodes }: { nodes: LocationTreeNode[] }) {
+function LocationInsights({ nodes, team }: { nodes: LocationTreeNode[]; team: string }) {
   const { user } = useSession();
   // Count from the server summary (no register download); needs Warranty & AMC access.
   const unplaced = useCareSummary('warranty', canSeeWarranty(user));
@@ -265,18 +267,25 @@ function LocationInsights({ nodes }: { nodes: LocationTreeNode[] }) {
   const noLocation = unplaced.data?.gaps.location ?? undefined;
   const levels = new Map<string, number>();
   for (const n of active) if (n.assetCount) levels.set(n.level, (levels.get(n.level) ?? 0) + n.assetCount);
-  const link = (id: string) => `/locations?locationId=${id}`;
+  const link = (id: string) => `/locations?locationId=${id}${team ? `&team=${team}` : ''}`;
   if (!active.length) return null;
   return (
     <div className="mb-6 flex flex-col gap-6">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         <StatTile label="Locations" value={active.length.toLocaleString('en-IN')} detail={`${roots.length} sites`} />
-        <StatTile label="Assets placed" value={placed.toLocaleString('en-IN')} detail="Across all sites" to="/assets" />
         <StatTile
-          label="No location"
-          value={noLocation == null ? '—' : noLocation.toLocaleString('en-IN')}
-          detail="Assets to place"
+          label="Assets placed"
+          value={placed.toLocaleString('en-IN')}
+          detail={team ? 'This team, all sites' : 'Across all sites'}
+          to={team ? `/assets?owningTeamId=${team}` : '/assets'}
         />
+        {team ? null : (
+          <StatTile
+            label="No location"
+            value={noLocation == null ? '—' : noLocation.toLocaleString('en-IN')}
+            detail="Assets to place"
+          />
+        )}
         <StatTile label="Stores & racks" value={stores.toLocaleString('en-IN')} detail="Places stock is kept" />
         {showMoney ? <StatTile label="Purchase value" value={inrCompact(value)} detail={`Now ${inrCompact(current)}`} /> : null}
         <StatTile label="Empty locations" value={empty.toLocaleString('en-IN')} detail="Nothing placed yet" />
@@ -326,13 +335,20 @@ export function Locations() {
   const [expandedOverride, setExpandedOverride] = useState<Record<string, boolean>>({});
   const [editor, setEditor] = useState<Editor | null>(null);
   const [notice, setNotice] = useState('');
+  // Page-wide team picker ('' = every team), kept in the address (?team=) like Store's.
+  const { team, setTeam } = useDashboardYear();
+  const refs = useReferences();
+  const teams = (refs.data?.teams ?? []).filter((t) => t.active || t.id === team);
   const tree = useQuery({
-    queryKey: ['location-tree', showInactive],
-    queryFn: ({ signal }) =>
-      api<{ locations: LocationTreeNode[] }>(
-        `/locations/tree${showInactive ? '?includeInactive=true' : ''}`,
-        { signal },
-      ),
+    queryKey: ['location-tree', showInactive, team],
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams();
+      if (showInactive) params.set('includeInactive', 'true');
+      if (team) params.set('teamId', team);
+      const qs = params.toString();
+      return api<{ locations: LocationTreeNode[] }>(`/locations/tree${qs ? `?${qs}` : ''}`, { signal });
+    },
+    placeholderData: (previous) => previous,
   });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [assetsPage, setAssetsPage] = useState<{
@@ -380,6 +396,7 @@ export function Locations() {
     params.set('limit', '100');
     if (assetSearch) params.set('q', assetSearch);
     if (assetStatus) params.set('status', assetStatus);
+    if (team) params.set('teamId', team);
     if (cursor) params.set('cursor', cursor);
     try {
       const data = await api<{
@@ -402,7 +419,7 @@ export function Locations() {
 
   useEffect(() => {
     if (selectedId) void fetchLocationAssets();
-  }, [selectedId, assetSearch, assetStatus]);
+  }, [selectedId, assetSearch, assetStatus, team]);
 
   function formatPath(node: LocationTreeNode): string {
     const path: string[] = [];
@@ -437,9 +454,22 @@ export function Locations() {
         eyebrow="ADMINISTRATION / LOCATIONS"
         title="Locations"
         description="Site › Zone › Building › Floor › Unit/Room › Store › Rack. Select a node to see its assets."
+        action={
+          teams.length > 1 ? (
+            <div className="w-56">
+              <Select
+                label="Team"
+                htmlFor="locations-team"
+                value={team}
+                onChange={setTeam}
+                options={[{ value: '', label: 'All teams' }, ...teams.map((t) => ({ value: t.id, label: t.name }))]}
+              />
+            </div>
+          ) : undefined
+        }
       />
       <ErrorNotice error={tree.error} />
-      <LocationInsights nodes={nodes} />
+      <LocationInsights nodes={nodes} team={team} />
       {notice ? (
         <p className={noticeClass('success')} role="status">
           {notice}

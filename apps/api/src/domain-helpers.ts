@@ -301,6 +301,8 @@ export function requestPage(query: any, fields: string[]) {
         entityType: z.string().max(100).optional(),
         entityId: uuid.optional(),
         labelPrinted: z.enum(['no']).optional(),
+        // Physically checked: yes (last 12 months), old (over 12 months ago), no (never); comma list.
+        verified: z.string().regex(/^(yes|old|no)(,(yes|old|no))*$/).optional(),
       })
       .strict(),
     query,
@@ -447,6 +449,8 @@ export const employeeAssetColumns = [
   'data_wipe_required',
   'quantity',
   'quantity_unit',
+  'last_verified_at',
+  'last_verified_how',
 ];
 export const privateAssetColumns = [
   'asset_owner',

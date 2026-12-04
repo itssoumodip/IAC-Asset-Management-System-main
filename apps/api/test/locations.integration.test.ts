@@ -210,6 +210,28 @@ describe('location tree PostgreSQL integration', { skip: !connection, concurrenc
     assert.equal(adminNode.subtreePurchaseValue, 1000);
   });
 
+  it('counts and lists only the chosen team’s assets when a team is picked', async () => {
+    const site = await add('Team site', 'SITE');
+    const room = await add('Team room', 'UNIT', site.id);
+    await db.tx(async (c) =>
+      db.query(
+        `INSERT INTO assets(asset_code,category,asset_type,description,ownership_type,status,condition,risk_level,location_id,owning_team_id)
+         VALUES($1,'C','T','${tag} team asset','Owned','In Store','Good','Low',$2,$3)`,
+        [await allocateAssetCode(db, IT_TEAM_ID, c), room.id, IT_TEAM_ID],
+        c,
+      ),
+    );
+    const otherTeam = randomUUID();
+    const count = async (teamId?: string) =>
+      (await locations.tree(request(admin), teamId ? { teamId } : {})).locations.find((l: any) => l.id === site.id)
+        .subtreeAssetCount;
+    assert.equal(await count(), 1);
+    assert.equal(await count(IT_TEAM_ID), 1);
+    assert.equal(await count(otherTeam), 0);
+    assert.equal((await locations.assets(request(admin), site.id, { teamId: IT_TEAM_ID })).items.length, 1);
+    assert.equal((await locations.assets(request(admin), site.id, { teamId: otherTeam })).items.length, 0);
+  });
+
   it('legacy flat locations still insert and get a level and name', async () => {
     const [row] = await db.query(
       "INSERT INTO locations(code,site,floor,room) VALUES($1,'Old site','2','Room 9') RETURNING level,name",

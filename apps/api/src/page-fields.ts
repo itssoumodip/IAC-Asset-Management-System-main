@@ -28,6 +28,9 @@ export const PAGE_FIELDS = {
     paymentMethod: { show: ['paymentMethod'], input: ['paymentMethod'] },
     website: { show: ['website', 'logoVersion'], input: ['website'] },
     notes: { show: ['notes'], input: ['notes'] },
+    responsible: { show: ['responsible'], input: ['responsibleUserId'] },
+    // Login ID and whether a password is stored; the password itself is only read through login().
+    login: { show: ['loginUsername', 'hasLoginPassword'], input: ['loginUsername', 'loginPassword'] },
   },
   vendor: {
     services: { show: ['services'], input: ['services'] },

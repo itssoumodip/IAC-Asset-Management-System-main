@@ -1,0 +1,77 @@
+import 'reflect-metadata';
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { Db } from '../src/db';
+import { SubscriptionInvoiceService } from '../src/subscription-invoices';
+import { IT_TEAM_ID } from './team-fixtures';
+
+const connection = process.env.TEST_DATABASE_URL;
+if (connection && !new URL(connection).pathname.endsWith('_test'))
+  throw new Error('Subscription invoice integration requires a database ending _test');
+const tag = `subinv-${randomUUID().slice(0, 8)}`;
+const person = (roles: string[], teams: any[] = []): any => ({ id: randomUUID(), email: `${tag}@example.org`, roles, teams, requestId: randomUUID() });
+// A tiny real PDF (the upload checks the content, not just the name).
+const pdf = (extra: string) => `data:application/pdf;base64,${Buffer.from(`%PDF-1.4\n% ${extra}\n%%EOF\n`).toString('base64')}`;
+
+describe('subscription invoices', { skip: !connection, concurrency: false }, () => {
+  let db: Db, service: SubscriptionInvoiceService;
+  const itMember = person(['EMPLOYEE'], [{ teamId: IT_TEAM_ID, teamCode: 'IT', level: 'MEMBER' }]);
+  const finance = person(['FINANCE']);
+  const employee = person(['EMPLOYEE']);
+  let subId = '';
+  let linkId = '';
+
+  before(async () => {
+    db = new Db();
+    service = new SubscriptionInvoiceService(db);
+    for (const u of [itMember, finance, employee])
+      await db.query(
+        "INSERT INTO users(id,email,display_name,state,email_verified_at,portal_accepted_at,portal_notice_version) VALUES($1,$2,$3,'ACTIVE',now(),now(),'1')",
+        [u.id, `${tag}-${u.id}@example.org`, `${tag} ${u.id.slice(0, 4)}`],
+      );
+    await db.query("INSERT INTO user_roles(user_id,role_code) VALUES($1,'FINANCE')", [finance.id]);
+    const [s] = await db.query(
+      `INSERT INTO subscriptions(name, category, billing_cycle, cost, currency, status, owning_team_id, created_by)
+       VALUES($1,'AI tool','YEARLY',4999,'INR','ACTIVE',$2,$3) RETURNING id`,
+      [`${tag} plan`, IT_TEAM_ID, itMember.id],
+    );
+    subId = s.id;
+  });
+  after(async () => db?.onModuleDestroy());
+
+  it('lets only the IT team attach an invoice, and refuses a fake file', async () => {
+    await assert.rejects(service.upload({ user: employee } as any, subId, { dataUrl: pdf('a'), fileName: 'a.pdf' }), /IT team/);
+    await assert.rejects(
+      service.upload({ user: itMember } as any, subId, { dataUrl: `data:application/pdf;base64,${Buffer.from('not a pdf').toString('base64')}` }),
+      /PDF, JPEG or PNG/,
+    );
+    const created = await service.upload({ user: itMember } as any, subId, {
+      dataUrl: pdf(tag),
+      fileName: 'vidiq-2026.pdf',
+      amount: 4999,
+      periodStart: '2026-08-13',
+      periodEnd: '2027-08-12',
+    });
+    linkId = created.id;
+    await assert.rejects(service.upload({ user: itMember } as any, subId, { dataUrl: pdf(tag), fileName: 'again.pdf' }), /already attached/);
+    const list = await service.list({ user: finance } as any, subId);
+    assert.equal(list.items.length, 1);
+    assert.equal(list.items[0].status, 'PENDING');
+    assert.equal(list.items[0].amount, 4999);
+  });
+
+  it('lets Finance send it back with a reason, then approve a corrected one', async () => {
+    const waiting = await service.queue({ user: finance } as any, { status: 'PENDING' });
+    const item = waiting.items.find((i) => i.id === linkId)!;
+    await assert.rejects(service.reject({ user: itMember } as any, linkId, { note: 'x', version: item.version }), /Only Finance/);
+    await assert.rejects(service.reject({ user: finance } as any, linkId, { version: item.version }), (e: any) => e.status === 422 || e.status === 400);
+    await service.reject({ user: finance } as any, linkId, { note: 'GST number missing', version: item.version });
+    await assert.rejects(service.approve({ user: finance } as any, linkId, { version: item.version + 1 }), /already decided/);
+    const fixed = await service.upload({ user: itMember } as any, subId, { dataUrl: pdf(`${tag}-fixed`), fileName: 'fixed.pdf', amount: 4999 });
+    await service.approve({ user: finance } as any, fixed.id, { version: 1 });
+    const list = await service.list({ user: itMember } as any, subId);
+    assert.deepEqual(list.items.map((i) => i.status).sort(), ['APPROVED', 'REJECTED']);
+    assert.equal(list.items.find((i) => i.status === 'REJECTED')!.decisionNote, 'GST number missing');
+  });
+});

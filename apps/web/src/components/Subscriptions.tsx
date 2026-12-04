@@ -8,6 +8,7 @@ import { can, useSession } from '../session';
 import type { AssignablePerson, User } from '../types';
 import { Card, ColumnChart, DonutChart, EmptyChart, StatTile } from './charts';
 import { PersonPicker } from './PersonPicker';
+import { SubscriptionInvoicesPanel } from './SubscriptionInvoices';
 import { ColumnFilter, ColumnsMenu, FilterChips, FiltersButton, SortMenu, fromList, toList, type FilterGroup } from './ColumnFilter';
 import { useReferences } from './References';
 import {
@@ -83,6 +84,11 @@ interface Subscription {
   audience: Audience;
   logoVersion: number | null;
   notes: string | null;
+  /** Who answers for the plan and gets its renewal reminders. */
+  responsible?: { userId: string; name: string; hasPhoto: boolean } | null;
+  loginUsername?: string | null;
+  /** True when a password is stored; read it with GET /subscriptions/:id/login. */
+  hasLoginPassword?: boolean;
   holders: Holder[];
   version: number;
 }
@@ -633,6 +639,9 @@ interface FormState {
   departmentId: string;
   audience: Audience;
   notes: string;
+  loginUsername: string;
+  /** Typed only to set or change it; empty keeps the saved one. */
+  loginPassword: string;
 }
 const emptyForm: FormState = {
   name: '',
@@ -653,6 +662,8 @@ const emptyForm: FormState = {
   departmentId: '',
   audience: 'PEOPLE',
   notes: '',
+  loginUsername: '',
+  loginPassword: '',
 };
 /** Currencies offered on the form (Indian rupee first). */
 const CURRENCIES = [
@@ -684,6 +695,21 @@ export function SubscriptionForm() {
   const [form, setForm] = useState<FormState>(emptyForm);
   // People to give it to straight away (adding only; later changes happen on the subscription page).
   const [picked, setPicked] = useState<AssignablePerson[]>([]);
+  // Responsible person (gets the renewal reminders) and "remove the saved password".
+  const [responsible, setResponsible] = useState<AssignablePerson>();
+  const [responsibleSearch, setResponsibleSearch] = useState('');
+  const [responsibleQ, setResponsibleQ] = useState('');
+  const [clearPassword, setClearPassword] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setResponsibleQ(responsibleSearch.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [responsibleSearch]);
+  const responsibleQuery = useQuery({
+    queryKey: ['assignable-people', 'subscription-responsible', responsibleQ],
+    queryFn: ({ signal }) =>
+      api<{ items: AssignablePerson[] }>(`/assignable-people?limit=25${responsibleQ ? `&q=${encodeURIComponent(responsibleQ)}` : ''}`, { signal }),
+    placeholderData: (previous) => previous,
+  });
   const [personSearch, setPersonSearch] = useState('');
   const [personQ, setPersonQ] = useState('');
   useEffect(() => {
@@ -719,7 +745,14 @@ export function SubscriptionForm() {
       departmentId: s.departmentId ?? '',
       audience: s.audience ?? 'PEOPLE',
       notes: s.notes ?? '',
+      loginUsername: s.loginUsername ?? '',
+      loginPassword: '',
     });
+    setResponsible(
+      s.responsible
+        ? ({ id: s.responsible.userId, displayName: s.responsible.name, hasPhoto: s.responsible.hasPhoto } as AssignablePerson)
+        : undefined,
+    );
   }, [existing.data]);
   const types = (refs.data?.values ?? []).filter((v) => v.kind === 'SUBSCRIPTION_CATEGORY' && v.active);
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
@@ -764,6 +797,10 @@ export function SubscriptionForm() {
       departmentId: form.audience === 'ORGANISATION' ? null : form.departmentId || null,
       audience: form.audience,
       notes: form.notes.trim() || null,
+      responsibleUserId: responsible?.id ?? null,
+      loginUsername: form.loginUsername.trim() || null,
+      // Empty keeps the saved password; "remove" sends null.
+      ...(form.loginPassword ? { loginPassword: form.loginPassword } : clearPassword ? { loginPassword: null } : {}),
       ...(editing ? { version: existing.data!.version } : { userIds: form.audience === 'PEOPLE' ? picked.map((p) => p.id) : [] }),
     };
     try {
@@ -979,6 +1016,67 @@ export function SubscriptionForm() {
             </div>
           </>,
         )}
+        {section(
+          'Responsibility, login and payment',
+          <>
+            <div className="sm:col-span-2 lg:col-span-3 max-w-2xl">
+              <PersonPicker
+                label="Responsible person"
+                people={responsibleQuery.data?.items ?? []}
+                loading={responsibleQuery.isFetching}
+                search={responsibleSearch}
+                onSearch={setResponsibleSearch}
+                selected={responsible}
+                onSelect={(p) => {
+                  setResponsible(p ?? undefined);
+                  if (!p) setResponsibleSearch('');
+                }}
+              />
+              <p className="mt-1 text-xs text-gray-500">Answers for this plan and gets the renewal reminders.</p>
+            </div>
+            {input('accountEmail', 'Account email', { type: 'email', maxLength: 254, placeholder: 'The email the account is registered with' })}
+            {input('loginUsername', 'Login ID', { maxLength: 254, autoComplete: 'off', placeholder: 'User name or email used to sign in' })}
+            <Field
+              label="Password"
+              htmlFor="sub-loginPassword"
+              hint={
+                existing.data?.hasLoginPassword
+                  ? 'A password is saved. Leave empty to keep it; type a new one to change it.'
+                  : 'Stored encrypted. Only the IT team and the people who use it can see it.'
+              }
+            >
+              <input
+                id="sub-loginPassword"
+                type="password"
+                autoComplete="new-password"
+                className={inputClass}
+                maxLength={500}
+                value={form.loginPassword}
+                onChange={(e) => {
+                  update('loginPassword', e.target.value);
+                  if (e.target.value) setClearPassword(false);
+                }}
+                placeholder={existing.data?.hasLoginPassword ? '•••••••• (saved)' : ''}
+              />
+            </Field>
+            {input(
+              'paymentMethod',
+              'Payment mode / paid by',
+              { maxLength: 150, placeholder: 'For example: HDFC card ending 1234, paid by Finance' },
+              'How it is paid and who pays it.',
+            )}
+            {existing.data?.hasLoginPassword ? (
+              <div className="flex items-end pb-2">
+                <Checkbox
+                  label="Remove the saved password"
+                  checked={clearPassword && !form.loginPassword}
+                  onChange={(v) => setClearPassword(v)}
+                />
+              </div>
+            ) : null}
+          </>,
+          'Do not put passwords in Notes: Notes are visible to everyone who can open the subscription.',
+        )}
         <div className="flex flex-wrap justify-end gap-2">
           <Link to={editing ? `/subscriptions/${id}` : '/subscriptions'} className={buttonClass('secondary')}>
             Cancel
@@ -989,6 +1087,70 @@ export function SubscriptionForm() {
         </div>
       </form>
     </>
+  );
+}
+
+/**
+ * Login ID and password for a subscription. The password is fetched only when someone presses
+ * "Show password" (the read is logged) and is forgotten when the page is left.
+ */
+function LoginPanel({ s }: { s: SubscriptionDetailData }) {
+  const [shown, setShown] = useState<{ username: string | null; password: string | null } | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [copied, setCopied] = useState('');
+  if (s.loginUsername === undefined && s.hasLoginPassword === undefined && !s.accountEmail) return null;
+  const reveal = async () => {
+    setError(null);
+    try {
+      setShown(await api<{ username: string | null; password: string | null }>(`/subscriptions/${s.id}/login`));
+    } catch (e) {
+      setError(e);
+    }
+  };
+  const copy = async (label: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(label);
+      window.setTimeout(() => setCopied(''), 1500);
+    } catch {
+      /* clipboard not allowed: the value is on screen */
+    }
+  };
+  const row = (label: string, value: ReactNode, copyValue?: string | null) => (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 py-2.5 last:border-0">
+      <span className="text-xs text-gray-500">{label}</span>
+      <span className="flex min-w-0 items-center gap-2 text-sm text-gray-900">
+        <span className="break-all">{value}</span>
+        {copyValue ? (
+          <button type="button" className={buttonClass('ghost', 'sm')} onClick={() => void copy(label, copyValue)}>
+            {copied === label ? 'Copied' : 'Copy'}
+          </button>
+        ) : null}
+      </span>
+    </div>
+  );
+  return (
+    <Panel title="Login & account">
+      <ErrorNotice error={error} />
+      {s.accountEmail ? row('Account email', s.accountEmail, s.accountEmail) : null}
+      {row('Login ID', s.loginUsername || 'Not recorded', s.loginUsername)}
+      {row(
+        'Password',
+        !s.hasLoginPassword ? (
+          'Not recorded'
+        ) : shown ? (
+          <span className="font-mono">{shown.password ?? '—'}</span>
+        ) : (
+          <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => void reveal()}>
+            Show password
+          </button>
+        ),
+        shown?.password,
+      )}
+      <p className="mt-3 text-xs text-gray-500">
+        Visible to the IT team and the people who use this subscription. Each time the password is shown it is recorded.
+      </p>
+    </Panel>
   );
 }
 
@@ -1110,8 +1272,55 @@ export function SubscriptionDetail() {
         />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-5">
-        <Panel title={`People with access · ${s.people.length}`} className="lg:col-span-3">
+      <div className="grid items-start gap-6 lg:grid-cols-5">
+        <div className="flex flex-col gap-6 lg:col-span-3">
+          <Panel title="Details">
+            <div className="mb-5 flex items-center gap-3">
+              <SubscriptionLogo s={s} size={48} />
+              <div className="min-w-0">
+                <span className="block truncate font-semibold text-navy-900">{s.name}</span>
+                <span className="block truncate text-xs text-gray-500">{[s.vendor, s.plan].filter(Boolean).join(' · ') || '—'}</span>
+              </div>
+            </div>
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+              {fact('Type', s.category)}
+              {fact('Plan', s.plan)}
+              {fact('Vendor', s.vendor)}
+              {fact('For', s.audience === 'DEPARTMENT' ? `${s.department ?? ''} department` : AUDIENCE_LABEL[s.audience])}
+              {fact('Started', s.startDate ? displayDate(s.startDate) : null)}
+              {fact('Billing', CYCLE_LABEL[s.billingCycle])}
+              {s.responsible !== undefined
+                ? fact(
+                    'Responsible person',
+                    s.responsible ? (
+                      <PersonChip userId={s.responsible.userId} name={s.responsible.name} hasPhoto={s.responsible.hasPhoto} size={24} />
+                    ) : (
+                      'Not set'
+                    ),
+                  )
+                : null}
+              {s.paymentMethod ? fact('Payment mode / paid by', s.paymentMethod) : null}
+              {s.website
+                ? fact(
+                    'Website',
+                    <a href={/^https?:\/\//i.test(s.website) ? s.website : `https://${s.website}`} target="_blank" rel="noreferrer noopener" className="break-all text-navy-700">
+                      {s.website}
+                    </a>,
+                  )
+                : null}
+            </dl>
+            {s.notes ? (
+              <div className="mt-5 border-t border-gray-100 pt-4">
+                <dl>{fact('Notes', <span className="whitespace-pre-wrap">{s.notes}</span>)}</dl>
+              </div>
+            ) : null}
+          </Panel>
+          <LoginPanel s={s} />
+          <SubscriptionInvoicesPanel subscriptionId={s.id} />
+        </div>
+
+        <div className="flex flex-col gap-6 lg:col-span-2">
+          <Panel title={`People with access · ${s.people.length}`}>
           {s.audience !== 'PEOPLE' ? (
             <p className="mb-4 rounded-lg bg-navy-50 px-3 py-2 text-sm text-navy-900">
               {s.audience === 'ORGANISATION'
@@ -1181,37 +1390,6 @@ export function SubscriptionDetail() {
           ) : (
             <EmptyChart>Nobody has this subscription yet</EmptyChart>
           )}
-        </Panel>
-
-        <div className="flex flex-col gap-6 lg:col-span-2">
-          <Panel title="Details">
-            <div className="mb-4 flex items-center gap-3">
-              <SubscriptionLogo s={s} size={48} />
-              <div className="min-w-0">
-                <span className="block truncate font-semibold text-navy-900">{s.name}</span>
-                <span className="block truncate text-xs text-gray-500">{s.vendor ?? '—'}</span>
-              </div>
-            </div>
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-4">
-              {fact('Type', s.category)}
-              {fact('Plan', s.plan)}
-              {fact('Vendor', s.vendor)}
-              {fact('For', s.audience === 'DEPARTMENT' ? `${s.department ?? ''} department` : AUDIENCE_LABEL[s.audience])}
-              {fact('Started', s.startDate ? displayDate(s.startDate) : null)}
-              {fact('Billing', CYCLE_LABEL[s.billingCycle])}
-              {s.accountEmail ? fact('Account email', s.accountEmail) : null}
-              {s.website ? (
-                <div className="col-span-2">
-                  {fact(
-                    'Website',
-                    <a href={/^https?:\/\//i.test(s.website) ? s.website : `https://${s.website}`} target="_blank" rel="noreferrer noopener" className="break-all text-navy-700">
-                      {s.website}
-                    </a>,
-                  )}
-                </div>
-              ) : null}
-              {s.notes ? <div className="col-span-2">{fact('Notes', <span className="whitespace-pre-wrap">{s.notes}</span>)}</div> : null}
-            </dl>
           </Panel>
           <Panel title="Past access">
             {s.history.length ? (
@@ -1239,27 +1417,125 @@ export function SubscriptionDetail() {
 
 /* ------------------------------------------------------ my subscriptions */
 
-/** The signed-in person's subscriptions, for My assets. Hidden when they have none. */
-export function MySubscriptions() {
+/** Login for one of my subscriptions: the ID, and the password on request (the read is logged). */
+function MyLogin({ id, username, hasPassword }: { id: string; username: string | null; hasPassword: boolean }) {
+  const [password, setPassword] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="mt-2 border-t border-gray-100 pt-2 text-xs text-gray-600">
+      {username ? (
+        <span className="block break-all">
+          Login: <span className="font-medium text-gray-900">{username}</span>
+        </span>
+      ) : null}
+      {hasPassword ? (
+        password ? (
+          <span className="block break-all">
+            Password: <span className="font-mono text-gray-900">{password}</span>
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="mt-1 font-medium text-navy-700 hover:underline"
+            onClick={async () => {
+              try {
+                const login = await api<{ password: string | null }>(`/subscriptions/${id}/login`);
+                setPassword(login.password ?? '—');
+              } catch {
+                setFailed(true);
+              }
+            }}
+          >
+            Show password
+          </button>
+        )
+      ) : null}
+      {failed ? <span className="block text-red-700">Could not load the password. Ask IT.</span> : null}
+    </div>
+  );
+}
+
+type MySubscription = {
+  id: string;
+  name: string;
+  vendor: string | null;
+  plan: string | null;
+  category: string;
+  status: Status;
+  renewalDate: string | null;
+  website: string | null;
+  logoVersion?: number | null;
+  accountEmail?: string | null;
+  responsible?: { id: string; name: string } | null;
+  assignedAt: string | null;
+  via: 'PERSON' | 'DEPARTMENT' | 'ORGANISATION';
+  loginUsername?: string | null;
+  hasLoginPassword?: boolean;
+};
+
+/** My subscriptions page: what the signed-in person uses, read-only. Anyone can open it. */
+export function MySubscriptionsPage() {
+  return (
+    <>
+      <PageTitle
+        eyebrow="ASSETS"
+        title="My subscriptions"
+        description="The software and online services you use at work: given to you, to your department, or to everyone."
+      />
+      <MySubscriptions page />
+    </>
+  );
+}
+
+/** The signed-in person's subscriptions: on My assets (hidden when none) or as its own page. */
+export function MySubscriptions({ page = false }: { page?: boolean }) {
   const query = useQuery({
     queryKey: ['subscriptions', 'mine'],
-    queryFn: ({ signal }) =>
-      api<{ items: { id: string; name: string; vendor: string | null; plan: string | null; category: string; status: Status; renewalDate: string | null; website: string | null; assignedAt: string | null; via: 'PERSON' | 'DEPARTMENT' | 'ORGANISATION' }[] }>(
-        '/subscriptions/mine',
-        { signal },
-      ),
+    queryFn: ({ signal }) => api<{ items: MySubscription[] }>('/subscriptions/mine', { signal }),
   });
   const items = query.data?.items ?? [];
-  if (!items.length) return null;
+  if (page && query.isPending) return <Loading label="Loading your subscriptions…" />;
+  if (page && query.error) return <ErrorNotice error={query.error} retry={() => void query.refetch()} />;
+  if (!items.length)
+    return page ? (
+      <Empty title="No subscriptions yet">
+        Nothing has been given to you, your department or everyone. Raise a support request if you need access to a tool.
+      </Empty>
+    ) : null;
   return (
-    <Panel title={`Your subscriptions · ${items.length}`} className="mt-6">
+    <Panel title={page ? `${items.length} subscription${items.length === 1 ? '' : 's'}` : `Your subscriptions · ${items.length}`} className={page ? undefined : 'mt-6'}>
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {items.map((s) => (
           <li key={s.id} className="rounded-lg border border-gray-200 bg-white px-4 py-3">
             <div className="flex items-start justify-between gap-2">
-              <span className="font-medium text-gray-900">{s.name}</span>
+              <span className="flex min-w-0 items-center gap-2">
+                {page ? <SubscriptionLogo s={{ id: s.id, name: s.name, logoVersion: s.logoVersion ?? null }} size={28} /> : null}
+                <span className="font-medium text-gray-900">{s.name}</span>
+              </span>
               <StatusPill status={s.status} />
             </div>
+            {page && (s.renewalDate || s.accountEmail || s.responsible) ? (
+              <dl className="mt-2 grid gap-0.5 text-xs text-gray-600">
+                {s.renewalDate ? (
+                  <div>
+                    <dt className="inline">Renews: </dt>
+                    <dd className="inline text-gray-900">{displayDate(s.renewalDate)}</dd>
+                  </div>
+                ) : null}
+                {s.accountEmail ? (
+                  <div className="break-all">
+                    <dt className="inline">Account: </dt>
+                    <dd className="inline text-gray-900">{s.accountEmail}</dd>
+                  </div>
+                ) : null}
+                {s.responsible ? (
+                  <div>
+                    <dt className="inline">Ask: </dt>
+                    <dd className="inline text-gray-900">{s.responsible.name}</dd>
+                  </div>
+                ) : null}
+              </dl>
+            ) : null}
             <span className="block text-xs text-gray-500">{[s.vendor, s.plan, s.category].filter(Boolean).join(' · ')}</span>
             <span className="mt-1 block text-xs text-gray-500">
               {s.via === 'PERSON' && s.assignedAt
@@ -1272,6 +1548,9 @@ export function MySubscriptions() {
               <a href={/^https?:\/\//i.test(s.website) ? s.website : `https://${s.website}`} target="_blank" rel="noreferrer noopener" className="mt-1 inline-block text-xs font-medium text-navy-700">
                 Open
               </a>
+            ) : null}
+            {s.loginUsername || s.hasLoginPassword ? (
+              <MyLogin id={s.id} username={s.loginUsername ?? null} hasPassword={!!s.hasLoginPassword} />
             ) : null}
           </li>
         ))}

@@ -64,3 +64,7 @@ GRANT INSERT,DELETE ON vendor_reference_people TO iac_runtime;
 -- More pictures of an asset (front, back, screen…, migration 064): added and removed from the
 -- asset page; each change is in the audit log.
 GRANT INSERT,DELETE ON asset_extra_photos TO iac_runtime;
+-- Email centre (migration 069): each email's on/off switch and edited text, saved by Super Admin.
+GRANT INSERT,UPDATE ON email_settings TO iac_runtime;
+-- Subscription invoices (migration 070): IT attaches, Finance decides; never deleted.
+GRANT INSERT,UPDATE ON subscription_invoices TO iac_runtime;

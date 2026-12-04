@@ -575,6 +575,7 @@ export class ImportDomain extends TicketDomain {
             {
               subject: `Verify imported asset ${asset.asset_code}`,
               text: 'Current custody was imported with pending acknowledgement. Sign in and verify the asset details.',
+              vars: { asset_code: asset.asset_code, asset_description: asset.description ?? '', link: '/my-assets' },
             },
           );
         }

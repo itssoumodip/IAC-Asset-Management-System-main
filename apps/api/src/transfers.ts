@@ -303,6 +303,7 @@ export class TransferService {
       {
         subject: `Asset ${assetCode}: team transfer ${event}`,
         text: `Asset ${assetCode} team transfer was ${event}.${note ? ` Note: ${note}` : ''}`,
+        vars: { asset_code: assetCode, event, note: note || 'none', link: `/assets?q=${encodeURIComponent(assetCode)}` },
       },
     );
   }

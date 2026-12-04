@@ -42,6 +42,8 @@ import { ViewAsController } from './view-as';
 import { InsightsController, InsightsService } from './insights';
 import { TicketInsightsController, TicketInsightsService } from './ticket-insights';
 import { SubscriptionController, SubscriptionService } from './subscriptions';
+import { EmailCentreController, EmailCentreService } from './email-centre';
+import { SubscriptionInvoiceController, SubscriptionInvoiceService } from './subscription-invoices';
 import { PersonProfileController, PersonProfileService } from './person-profile';
 import { VendorController, VendorService } from './vendors';
 import {
@@ -92,6 +94,8 @@ import {
     InsightsController,
     TicketInsightsController,
     SubscriptionController,
+    EmailCentreController,
+    SubscriptionInvoiceController,
     PersonProfileController,
     VendorController,
   ],
@@ -124,6 +128,8 @@ import {
     InsuranceService,
     TicketInsightsService,
     SubscriptionService,
+    EmailCentreService,
+    SubscriptionInvoiceService,
     PersonProfileService,
     VendorService,
     ProcurementService,
