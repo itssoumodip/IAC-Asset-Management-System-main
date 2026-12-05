@@ -68,3 +68,5 @@ GRANT INSERT,DELETE ON asset_extra_photos TO iac_runtime;
 GRANT INSERT,UPDATE ON email_settings TO iac_runtime;
 -- Subscription invoices (migration 070): IT attaches, Finance decides; never deleted.
 GRANT INSERT,UPDATE ON subscription_invoices TO iac_runtime;
+-- Subscription logins (migration 072): IT adds, changes and removes them on the subscription form.
+GRANT INSERT,UPDATE,DELETE ON subscription_logins TO iac_runtime;

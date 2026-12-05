@@ -1022,9 +1022,10 @@ export function App() {
             </Route>
             {/* Anyone: the subscriptions they use, read-only. */}
             <Route path="/my-subscriptions" element={<MySubscriptionsPage />} />
+            {/* The server decides who may open one: viewers, the people who use it and the responsible person. */}
+            <Route path="/subscriptions/:id" element={<SubscriptionDetail />} />
             <Route element={<Guard allow={canViewSubscriptions} />}>
               <Route path="/subscriptions" element={<SubscriptionList />} />
-              <Route path="/subscriptions/:id" element={<SubscriptionDetail />} />
             </Route>
             <Route element={<Guard anyOf={['asset.edit', 'asset.finance_edit']} />}>
               <Route path="/assets/:id/edit" element={<AssetEditor />} />

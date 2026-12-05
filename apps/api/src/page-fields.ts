@@ -29,8 +29,8 @@ export const PAGE_FIELDS = {
     website: { show: ['website', 'logoVersion'], input: ['website'] },
     notes: { show: ['notes'], input: ['notes'] },
     responsible: { show: ['responsible'], input: ['responsibleUserId'] },
-    // Login ID and whether a password is stored; the password itself is only read through login().
-    login: { show: ['loginUsername', 'hasLoginPassword'], input: ['loginUsername', 'loginPassword'] },
+    // The logins (IDs and whether a password is stored); a password itself is only read through loginPassword().
+    login: { show: ['logins'], input: ['logins'], list: true },
   },
   vendor: {
     services: { show: ['services'], input: ['services'] },

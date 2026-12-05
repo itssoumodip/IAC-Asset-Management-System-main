@@ -86,9 +86,8 @@ interface Subscription {
   notes: string | null;
   /** Who answers for the plan and gets its renewal reminders. */
   responsible?: { userId: string; name: string; hasPhoto: boolean } | null;
-  loginUsername?: string | null;
-  /** True when a password is stored; read it with GET /subscriptions/:id/login. */
-  hasLoginPassword?: boolean;
+  /** The logins (no passwords: read one with GET /subscriptions/:id/logins/:loginId). */
+  logins?: SubscriptionLogin[];
   holders: Holder[];
   version: number;
 }
@@ -108,10 +107,22 @@ interface SubscriptionPerson {
   endNote: string | null;
   endedBy: string | null;
 }
+interface SubscriptionLogin {
+  id: string;
+  label: string | null;
+  username: string | null;
+  hasPassword: boolean;
+  /** Kept for one person; null = for everyone who uses it. */
+  userId: string | null;
+  userName: string | null;
+}
 interface SubscriptionDetailData extends Subscription {
   people: SubscriptionPerson[];
   history: SubscriptionPerson[];
   canManage: boolean;
+  /** MANAGE: IT team; VIEW: leadership, Finance, auditors; RESPONSIBLE / USER: read-only for them. */
+  access?: 'MANAGE' | 'VIEW' | 'RESPONSIBLE' | 'USER';
+  lockedFields?: string[];
 }
 interface SubscriptionSummary {
   live: number;
@@ -639,10 +650,19 @@ interface FormState {
   departmentId: string;
   audience: Audience;
   notes: string;
-  loginUsername: string;
-  /** Typed only to set or change it; empty keeps the saved one. */
-  loginPassword: string;
 }
+/** One login row on the form. The password is typed only to set or change it; empty keeps the saved one. */
+interface LoginForm {
+  key: string;
+  id?: string;
+  label: string;
+  username: string;
+  password: string;
+  hasPassword: boolean;
+  clear: boolean;
+  userId: string;
+}
+const newLogin = (): LoginForm => ({ key: Math.random().toString(36).slice(2), label: '', username: '', password: '', hasPassword: false, clear: false, userId: '' });
 const emptyForm: FormState = {
   name: '',
   vendor: '',
@@ -662,8 +682,6 @@ const emptyForm: FormState = {
   departmentId: '',
   audience: 'PEOPLE',
   notes: '',
-  loginUsername: '',
-  loginPassword: '',
 };
 /** Currencies offered on the form (Indian rupee first). */
 const CURRENCIES = [
@@ -699,7 +717,8 @@ export function SubscriptionForm() {
   const [responsible, setResponsible] = useState<AssignablePerson>();
   const [responsibleSearch, setResponsibleSearch] = useState('');
   const [responsibleQ, setResponsibleQ] = useState('');
-  const [clearPassword, setClearPassword] = useState(false);
+  const [logins, setLogins] = useState<LoginForm[]>([]);
+  const setLogin = (key: string, patch: Partial<LoginForm>) => setLogins((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   useEffect(() => {
     const timer = setTimeout(() => setResponsibleQ(responsibleSearch.trim()), 250);
     return () => clearTimeout(timer);
@@ -745,9 +764,19 @@ export function SubscriptionForm() {
       departmentId: s.departmentId ?? '',
       audience: s.audience ?? 'PEOPLE',
       notes: s.notes ?? '',
-      loginUsername: s.loginUsername ?? '',
-      loginPassword: '',
     });
+    setLogins(
+      (s.logins ?? []).map((l) => ({
+        key: l.id,
+        id: l.id,
+        label: l.label ?? '',
+        username: l.username ?? '',
+        password: '',
+        hasPassword: l.hasPassword,
+        clear: false,
+        userId: l.userId ?? '',
+      })),
+    );
     setResponsible(
       s.responsible
         ? ({ id: s.responsible.userId, displayName: s.responsible.name, hasPhoto: s.responsible.hasPhoto } as AssignablePerson)
@@ -764,6 +793,13 @@ export function SubscriptionForm() {
 
   if (!canManageSubscriptions(user))
     return <Empty title="Access required">Only the IT team can add or change subscriptions.</Empty>;
+  const loginsLocked = !!existing.data?.lockedFields?.includes('login');
+  // Who a login can be kept for: the people who have it, the ones being given it, and the responsible person.
+  const loginPeople = new Map<string, string>();
+  for (const p of existing.data?.people ?? []) loginPeople.set(p.userId, p.name);
+  for (const p of picked) loginPeople.set(p.id, p.displayName);
+  if (responsible) loginPeople.set(responsible.id, responsible.displayName);
+  for (const l of existing.data?.logins ?? []) if (l.userId && l.userName) loginPeople.set(l.userId, l.userName);
   if (editing && existing.isPending) return <Loading label="Loading subscription…" />;
 
   /** Fills the renewal date one cycle after the start date when it is empty. */
@@ -798,9 +834,21 @@ export function SubscriptionForm() {
       audience: form.audience,
       notes: form.notes.trim() || null,
       responsibleUserId: responsible?.id ?? null,
-      loginUsername: form.loginUsername.trim() || null,
-      // Empty keeps the saved password; "remove" sends null.
-      ...(form.loginPassword ? { loginPassword: form.loginPassword } : clearPassword ? { loginPassword: null } : {}),
+      // Left out when this role may not change logins (the server keeps them as they are).
+      ...(loginsLocked
+        ? {}
+        : {
+            logins: logins
+              .filter((l) => l.id || l.username.trim() || l.password)
+              .map((l) => ({
+                ...(l.id ? { id: l.id } : {}),
+                label: l.label.trim() || null,
+                username: l.username.trim() || null,
+                userId: l.userId || null,
+                // Empty keeps the saved password; "remove" sends null.
+                ...(l.password ? { password: l.password } : l.clear ? { password: null } : {}),
+              })),
+          }),
       ...(editing ? { version: existing.data!.version } : { userIds: form.audience === 'PEOPLE' ? picked.map((p) => p.id) : [] }),
     };
     try {
@@ -1035,45 +1083,74 @@ export function SubscriptionForm() {
               <p className="mt-1 text-xs text-gray-500">Answers for this plan and gets the renewal reminders.</p>
             </div>
             {input('accountEmail', 'Account email', { type: 'email', maxLength: 254, placeholder: 'The email the account is registered with' })}
-            {input('loginUsername', 'Login ID', { maxLength: 254, autoComplete: 'off', placeholder: 'User name or email used to sign in' })}
-            <Field
-              label="Password"
-              htmlFor="sub-loginPassword"
-              hint={
-                existing.data?.hasLoginPassword
-                  ? 'A password is saved. Leave empty to keep it; type a new one to change it.'
-                  : 'Stored encrypted. Only the IT team and the people who use it can see it.'
-              }
-            >
-              <input
-                id="sub-loginPassword"
-                type="password"
-                autoComplete="new-password"
-                className={inputClass}
-                maxLength={500}
-                value={form.loginPassword}
-                onChange={(e) => {
-                  update('loginPassword', e.target.value);
-                  if (e.target.value) setClearPassword(false);
-                }}
-                placeholder={existing.data?.hasLoginPassword ? '•••••••• (saved)' : ''}
-              />
-            </Field>
             {input(
               'paymentMethod',
               'Payment mode / paid by',
               { maxLength: 150, placeholder: 'For example: HDFC card ending 1234, paid by Finance' },
               'How it is paid and who pays it.',
             )}
-            {existing.data?.hasLoginPassword ? (
-              <div className="flex items-end pb-2">
-                <Checkbox
-                  label="Remove the saved password"
-                  checked={clearPassword && !form.loginPassword}
-                  onChange={(v) => setClearPassword(v)}
-                />
+            <div className="sm:col-span-2 lg:col-span-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-gray-900">Logins</h3>
+                  <p className="text-xs text-gray-500">
+                    Add as many as needed: a team account, an admin account, one per person. Passwords are stored encrypted; the IT
+                    team, the responsible person and the people a login is for can see them.
+                  </p>
+                </div>
+                {!loginsLocked ? (
+                  <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => setLogins((all) => [...all, newLogin()])} disabled={logins.length >= 50}>
+                    Add a login
+                  </button>
+                ) : null}
               </div>
-            ) : null}
+              {loginsLocked ? <p className="text-xs text-gray-500">Your role cannot change the logins.</p> : null}
+              {!logins.length && !loginsLocked ? <p className="rounded-lg border border-dashed border-gray-300 px-3 py-3 text-sm text-gray-500">No login yet.</p> : null}
+              <ul className="flex flex-col gap-3">
+                {logins.map((l, i) => (
+                  <li key={l.key} className="rounded-lg border border-gray-200 bg-gray-50 p-3">
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <Field label="Name" htmlFor={`login-${l.key}-label`}>
+                        <input id={`login-${l.key}-label`} className={inputClass} maxLength={100} value={l.label} disabled={loginsLocked}
+                          onChange={(e) => setLogin(l.key, { label: e.target.value })} placeholder={`For example: ${i ? 'Admin account' : 'Team account'}`} />
+                      </Field>
+                      <Field label="Login ID" htmlFor={`login-${l.key}-username`}>
+                        <input id={`login-${l.key}-username`} className={inputClass} maxLength={254} autoComplete="off" value={l.username} disabled={loginsLocked}
+                          onChange={(e) => setLogin(l.key, { username: e.target.value })} placeholder="User name or email" />
+                      </Field>
+                      <Field label="Password" htmlFor={`login-${l.key}-password`} hint={l.hasPassword ? 'Saved. Leave empty to keep it.' : undefined}>
+                        <input id={`login-${l.key}-password`} type="password" autoComplete="new-password" className={inputClass} maxLength={500} value={l.password} disabled={loginsLocked}
+                          onChange={(e) => setLogin(l.key, { password: e.target.value, clear: e.target.value ? false : l.clear })}
+                          placeholder={l.hasPassword ? '•••••••• (saved)' : ''} />
+                      </Field>
+                      <Select
+                        label="For"
+                        htmlFor={`login-${l.key}-user`}
+                        value={l.userId}
+                        onChange={(v) => setLogin(l.key, { userId: v })}
+                        disabled={loginsLocked}
+                        options={[
+                          { value: '', label: 'Everyone who uses it' },
+                          ...[...loginPeople.entries()].map(([value, label]) => ({ value, label: `Only ${label}` })),
+                        ]}
+                      />
+                    </div>
+                    {!loginsLocked ? (
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                        {l.hasPassword ? (
+                          <Checkbox label="Remove the saved password" checked={l.clear && !l.password} onChange={(v) => setLogin(l.key, { clear: v })} />
+                        ) : (
+                          <span />
+                        )}
+                        <button type="button" className={buttonClass('ghost', 'sm')} onClick={() => setLogins((all) => all.filter((x) => x.key !== l.key))}>
+                          Remove this login
+                        </button>
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
           </>,
           'Do not put passwords in Notes: Notes are visible to everyone who can open the subscription.',
         )}
@@ -1095,14 +1172,17 @@ export function SubscriptionForm() {
  * "Show password" (the read is logged) and is forgotten when the page is left.
  */
 function LoginPanel({ s }: { s: SubscriptionDetailData }) {
-  const [shown, setShown] = useState<{ username: string | null; password: string | null } | null>(null);
+  const [shown, setShown] = useState<Record<string, string | null>>({});
   const [error, setError] = useState<unknown>(null);
   const [copied, setCopied] = useState('');
-  if (s.loginUsername === undefined && s.hasLoginPassword === undefined && !s.accountEmail) return null;
-  const reveal = async () => {
+  const logins = s.logins;
+  if (logins === undefined && !s.accountEmail) return null;
+  const canReveal = s.access !== 'VIEW';
+  const reveal = async (loginId: string) => {
     setError(null);
     try {
-      setShown(await api<{ username: string | null; password: string | null }>(`/subscriptions/${s.id}/login`));
+      const r = await api<{ username: string | null; password: string | null }>(`/subscriptions/${s.id}/logins/${loginId}`);
+      setShown((all) => ({ ...all, [loginId]: r.password }));
     } catch (e) {
       setError(e);
     }
@@ -1116,39 +1196,58 @@ function LoginPanel({ s }: { s: SubscriptionDetailData }) {
       /* clipboard not allowed: the value is on screen */
     }
   };
-  const row = (label: string, value: ReactNode, copyValue?: string | null) => (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 py-2.5 last:border-0">
+  const row = (label: string, value: ReactNode, copyValue?: string | null, copyKey = label) => (
+    <div className="flex flex-wrap items-center justify-between gap-2 py-2">
       <span className="text-xs text-gray-500">{label}</span>
       <span className="flex min-w-0 items-center gap-2 text-sm text-gray-900">
         <span className="break-all">{value}</span>
         {copyValue ? (
-          <button type="button" className={buttonClass('ghost', 'sm')} onClick={() => void copy(label, copyValue)}>
-            {copied === label ? 'Copied' : 'Copy'}
+          <button type="button" className={buttonClass('ghost', 'sm')} onClick={() => void copy(copyKey, copyValue)}>
+            {copied === copyKey ? 'Copied' : 'Copy'}
           </button>
         ) : null}
       </span>
     </div>
   );
   return (
-    <Panel title="Login & account">
+    <Panel title={logins?.length ? `Login & account · ${logins.length} login${logins.length === 1 ? '' : 's'}` : 'Login & account'}>
       <ErrorNotice error={error} />
-      {s.accountEmail ? row('Account email', s.accountEmail, s.accountEmail) : null}
-      {row('Login ID', s.loginUsername || 'Not recorded', s.loginUsername)}
-      {row(
-        'Password',
-        !s.hasLoginPassword ? (
-          'Not recorded'
-        ) : shown ? (
-          <span className="font-mono">{shown.password ?? '—'}</span>
-        ) : (
-          <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => void reveal()}>
-            Show password
-          </button>
-        ),
-        shown?.password,
-      )}
+      {s.accountEmail ? <div className="border-b border-gray-100">{row('Account email', s.accountEmail, s.accountEmail)}</div> : null}
+      {logins?.length ? (
+        <ul className="divide-y divide-gray-100">
+          {logins.map((l, i) => (
+            <li key={l.id} className="py-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-medium text-gray-900">{l.label || `Login ${i + 1}`}</span>
+                <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', l.userId ? 'bg-navy-50 text-navy-700' : 'bg-gray-100 text-gray-600')}>
+                  {l.userId ? `Only ${l.userName ?? 'one person'}` : 'Everyone who uses it'}
+                </span>
+              </div>
+              {row('Login ID', l.username || 'Not recorded', l.username, `user-${l.id}`)}
+              {row(
+                'Password',
+                !l.hasPassword ? (
+                  'Not recorded'
+                ) : l.id in shown ? (
+                  <span className="font-mono">{shown[l.id] ?? '—'}</span>
+                ) : canReveal ? (
+                  <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => void reveal(l.id)}>
+                    Show password
+                  </button>
+                ) : (
+                  'Saved'
+                ),
+                shown[l.id],
+                `pass-${l.id}`,
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : logins !== undefined ? (
+        <p className="py-2 text-sm text-gray-500">No login recorded.</p>
+      ) : null}
       <p className="mt-3 text-xs text-gray-500">
-        Visible to the IT team and the people who use this subscription. Each time the password is shown it is recorded.
+        Passwords are visible to the IT team, the responsible person and the people each login is for. Each time a password is shown it is recorded.
       </p>
     </Panel>
   );
@@ -1158,6 +1257,7 @@ function LoginPanel({ s }: { s: SubscriptionDetailData }) {
 
 export function SubscriptionDetail() {
   const { id } = useParams();
+  const { user } = useSession();
   const query = useQuery({
     queryKey: ['subscription', id],
     queryFn: ({ signal }) => api<SubscriptionDetailData>(`/subscriptions/${id}`, { signal }),
@@ -1236,9 +1336,15 @@ export function SubscriptionDetail() {
   return (
     <>
       {reasonDialog}
-      <Link to="/subscriptions" className={backLinkClass}>
-        ← Subscriptions
-      </Link>
+      {canViewSubscriptions(user) ? (
+        <Link to="/subscriptions" className={backLinkClass}>
+          ← Subscriptions
+        </Link>
+      ) : (
+        <Link to="/my-subscriptions" className={backLinkClass}>
+          ← My subscriptions
+        </Link>
+      )}
       <PageTitle
         eyebrow={`SUBSCRIPTION · ${s.code}`}
         title={s.name}
@@ -1252,6 +1358,13 @@ export function SubscriptionDetail() {
         }
       />
       <ErrorNotice error={action.error} />
+      {s.access === 'USER' || s.access === 'RESPONSIBLE' ? (
+        <p className="mb-6 rounded-lg bg-navy-50 px-4 py-3 text-sm text-navy-900">
+          {s.access === 'RESPONSIBLE'
+            ? 'You are responsible for this subscription: you get its renewal reminders. Only the IT team can change it.'
+            : 'You use this subscription. Only the IT team can change it; raise a support request if something is wrong.'}
+        </p>
+      ) : null}
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatTile label="Status" value={STATUS_LABEL[s.status]} detail={s.autoRenew ? 'Renews automatically' : 'Renew by hand'} />
         <StatTile
@@ -1316,9 +1429,10 @@ export function SubscriptionDetail() {
             ) : null}
           </Panel>
           <LoginPanel s={s} />
-          <SubscriptionInvoicesPanel subscriptionId={s.id} />
+          {s.access === 'MANAGE' || s.access === 'VIEW' ? <SubscriptionInvoicesPanel subscriptionId={s.id} /> : null}
         </div>
 
+        {s.access === 'USER' ? null : (
         <div className="flex flex-col gap-6 lg:col-span-2">
           <Panel title={`People with access · ${s.people.length}`}>
           {s.audience !== 'PEOPLE' ? (
@@ -1410,6 +1524,7 @@ export function SubscriptionDetail() {
             )}
           </Panel>
         </div>
+        )}
       </div>
     </>
   );
@@ -1417,18 +1532,22 @@ export function SubscriptionDetail() {
 
 /* ------------------------------------------------------ my subscriptions */
 
-/** Login for one of my subscriptions: the ID, and the password on request (the read is logged). */
-function MyLogin({ id, username, hasPassword }: { id: string; username: string | null; hasPassword: boolean }) {
+/** One login of my subscription: its ID, and the password on request (the read is logged). */
+function MyLogin({ subscriptionId, login, index }: { subscriptionId: string; login: SubscriptionLogin; index: number }) {
   const [password, setPassword] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   return (
     <div className="mt-2 border-t border-gray-100 pt-2 text-xs text-gray-600">
-      {username ? (
+      <span className="block font-medium text-gray-900">
+        {login.label || `Login ${index + 1}`}
+        {login.userId ? <span className="ml-1 font-normal text-gray-500">(yours only)</span> : null}
+      </span>
+      {login.username ? (
         <span className="block break-all">
-          Login: <span className="font-medium text-gray-900">{username}</span>
+          Login: <span className="font-medium text-gray-900">{login.username}</span>
         </span>
       ) : null}
-      {hasPassword ? (
+      {login.hasPassword ? (
         password ? (
           <span className="block break-all">
             Password: <span className="font-mono text-gray-900">{password}</span>
@@ -1439,8 +1558,8 @@ function MyLogin({ id, username, hasPassword }: { id: string; username: string |
             className="mt-1 font-medium text-navy-700 hover:underline"
             onClick={async () => {
               try {
-                const login = await api<{ password: string | null }>(`/subscriptions/${id}/login`);
-                setPassword(login.password ?? '—');
+                const r = await api<{ password: string | null }>(`/subscriptions/${subscriptionId}/logins/${login.id}`);
+                setPassword(r.password ?? '—');
               } catch {
                 setFailed(true);
               }
@@ -1468,9 +1587,9 @@ type MySubscription = {
   accountEmail?: string | null;
   responsible?: { id: string; name: string } | null;
   assignedAt: string | null;
-  via: 'PERSON' | 'DEPARTMENT' | 'ORGANISATION';
-  loginUsername?: string | null;
-  hasLoginPassword?: boolean;
+  via: 'PERSON' | 'DEPARTMENT' | 'ORGANISATION' | 'RESPONSIBLE';
+  isResponsible?: boolean;
+  logins?: SubscriptionLogin[];
 };
 
 /** My subscriptions page: what the signed-in person uses, read-only. Anyone can open it. */
@@ -1480,7 +1599,7 @@ export function MySubscriptionsPage() {
       <PageTitle
         eyebrow="ASSETS"
         title="My subscriptions"
-        description="The software and online services you use at work: given to you, to your department, or to everyone."
+        description="The software and online services you use at work, or answer for: given to you, to your department, or to everyone. Open one to see its details and logins."
       />
       <MySubscriptions page />
     </>
@@ -1510,7 +1629,9 @@ export function MySubscriptions({ page = false }: { page?: boolean }) {
             <div className="flex items-start justify-between gap-2">
               <span className="flex min-w-0 items-center gap-2">
                 {page ? <SubscriptionLogo s={{ id: s.id, name: s.name, logoVersion: s.logoVersion ?? null }} size={28} /> : null}
-                <span className="font-medium text-gray-900">{s.name}</span>
+                <Link to={`/subscriptions/${s.id}`} className="font-medium text-gray-900 no-underline hover:text-navy-700 hover:underline">
+                  {s.name}
+                </Link>
               </span>
               <StatusPill status={s.status} />
             </div>
@@ -1542,16 +1663,22 @@ export function MySubscriptions({ page = false }: { page?: boolean }) {
                 ? `Yours since ${displayDate(s.assignedAt)}`
                 : s.via === 'DEPARTMENT'
                   ? 'Through your department'
-                  : 'For everyone'}
+                  : s.via === 'RESPONSIBLE'
+                    ? 'You are responsible for it'
+                    : 'For everyone'}
+              {s.isResponsible && s.via !== 'RESPONSIBLE' ? ' · you are responsible for it' : ''}
             </span>
             {s.website ? (
               <a href={/^https?:\/\//i.test(s.website) ? s.website : `https://${s.website}`} target="_blank" rel="noreferrer noopener" className="mt-1 inline-block text-xs font-medium text-navy-700">
                 Open
               </a>
             ) : null}
-            {s.loginUsername || s.hasLoginPassword ? (
-              <MyLogin id={s.id} username={s.loginUsername ?? null} hasPassword={!!s.hasLoginPassword} />
-            ) : null}
+            {(s.logins ?? []).map((l, i) => (
+              <MyLogin key={l.id} subscriptionId={s.id} login={l} index={i} />
+            ))}
+            <Link to={`/subscriptions/${s.id}`} className="mt-2 inline-block text-xs font-medium text-navy-700">
+              View details
+            </Link>
           </li>
         ))}
       </ul>

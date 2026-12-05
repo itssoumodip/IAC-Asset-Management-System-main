@@ -29,11 +29,25 @@ import { hideFields, keepLockedValues, pageRestrictions } from './page-fields';
 import { decrypt, encrypt } from './config';
 import type { PoolClient } from 'pg';
 
-/** The subscription input as it may be written to the audit log: never the password. */
-function auditSafe<T extends { loginPassword?: string | null }>(input: T) {
-  const { loginPassword, ...rest } = input;
-  return { ...rest, loginPassword: loginPassword === undefined || loginPassword === '' ? undefined : loginPassword === null ? 'removed' : 'changed' };
+type LoginInput = { id?: string; label: string | null; username: string | null; password?: string | null; userId: string | null };
+/** The subscription input as it may be written to the audit log: never a password. */
+function auditSafe<T extends { logins?: LoginInput[] }>(input: T) {
+  const { logins, ...rest } = input;
+  return {
+    ...rest,
+    logins: logins?.map((l) => ({
+      id: l.id,
+      label: l.label,
+      username: l.username,
+      userId: l.userId,
+      password: l.password === undefined || l.password === '' ? undefined : l.password === null ? 'removed' : 'set',
+    })),
+  };
 }
+type LoginRow = { id: string; label: string | null; username: string | null; hasPassword: boolean; userId: string | null; userName: string | null };
+/** The logins one person may see: all of them, or only the shared ones and their own. */
+const loginsFor = (logins: LoginRow[], userId: string, all: boolean) =>
+  all ? logins : logins.filter((l) => !l.userId || l.userId === userId);
 
 /**
  * Subscriptions: software, AI tools, cloud services and anything paid for on a cycle, and the
@@ -80,9 +94,23 @@ const subscriptionInput = z
     notes: optionalText(5000),
     // Who answers for the plan and gets its renewal reminders.
     responsibleUserId: z.union([uuid, z.null()]).optional().default(null),
-    loginUsername: optionalText(254),
-    // Write-only. Left out (or empty) keeps the stored password; null removes it.
-    loginPassword: z.union([z.string().max(500), z.null()]).optional(),
+    // The logins for it (team account, admin account, one per person...). Left out = keep them as
+    // they are. Each password is write-only: left out (or empty) keeps it, null removes it.
+    logins: z
+      .array(
+        z
+          .object({
+            id: uuid.optional(),
+            label: optionalText(100),
+            username: optionalText(254),
+            password: z.union([z.string().max(500), z.null()]).optional(),
+            // Kept for one person; null = for everyone who uses the plan.
+            userId: z.union([uuid, z.null()]).optional().default(null),
+          })
+          .strict(),
+      )
+      .max(50)
+      .optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -147,9 +175,8 @@ const camelRow = (r: any) => ({
   responsible: r.responsible_user_id
     ? { userId: r.responsible_user_id, name: r.responsible_name, hasPhoto: !!r.responsible_has_photo }
     : null,
-  loginUsername: r.login_username ?? null,
-  // The password itself is never in this response: see login().
-  hasLoginPassword: !!r.has_login_password,
+  // Login IDs and whether a password is stored; a password itself is only read through loginPassword().
+  logins: (r.logins ?? []) as LoginRow[],
   holders: r.holders ?? [],
   createdAt: r.created_at,
   updatedAt: r.updated_at,
@@ -194,7 +221,11 @@ export class SubscriptionService {
              s.logo_fetched_at, d.name AS department_name, (${MONTHLY}) AS monthly_cost,
              s.responsible_user_id, ru.display_name AS responsible_name,
              EXISTS(SELECT 1 FROM user_photos p WHERE p.user_id = s.responsible_user_id) AS responsible_has_photo,
-             s.login_username, (s.login_secret_ciphertext IS NOT NULL) AS has_login_password,
+             coalesce((SELECT jsonb_agg(jsonb_build_object('id', l.id, 'label', l.label, 'username', l.username,
+                        'hasPassword', l.secret_ciphertext IS NOT NULL, 'userId', l.user_id, 'userName', lu.display_name)
+                        ORDER BY l.position, l.created_at)
+                 FROM subscription_logins l LEFT JOIN users lu ON lu.id = l.user_id
+                WHERE l.subscription_id = s.id), '[]'::jsonb) AS logins,
              (s.renewal_date - ${TODAY}) AS days_to_renewal,
              (SELECT count(*)::int FROM subscription_assignments sa WHERE sa.subscription_id = s.id AND sa.ended_at IS NULL) AS seats_used,
              coalesce((SELECT jsonb_agg(h ORDER BY h.name) FROM (
@@ -341,17 +372,30 @@ export class SubscriptionService {
     const { hidden } = await pageRestrictions(this.db, req.user, 'subscription');
     hidden.delete('login');
     const rows = await this.db.query(
-      // Given to this person by name, plus live plans for their department or for everyone.
-      `SELECT s.id, s.name, s.vendor, s.plan, s.category, s.status, s.renewal_date, s.website, s.logo_fetched_at,
-              s.account_email, s.login_username, (s.login_secret_ciphertext IS NOT NULL) AS has_login_password,
+      // Given to this person by name, live plans for their department or for everyone, and the ones
+      // they are responsible for. Logins: the shared ones and their own (all, if responsible).
+      `WITH me AS (SELECT department_id FROM users WHERE id = $1)
+       SELECT s.id, s.name, s.vendor, s.plan, s.category, s.status, s.renewal_date, s.website, s.logo_fetched_at,
+              s.account_email, (s.responsible_user_id = $1) AS responsible_me,
               CASE WHEN ru.id IS NULL THEN NULL ELSE json_build_object('id', ru.id, 'name', ru.display_name) END AS responsible,
-              sa.assigned_at, CASE WHEN sa.id IS NOT NULL THEN 'PERSON' ELSE s.audience END AS via
+              sa.assigned_at,
+              CASE WHEN sa.id IS NOT NULL THEN 'PERSON'
+                   WHEN s.status IN ('ACTIVE','TRIAL') AND (s.audience = 'ORGANISATION'
+                        OR (s.audience = 'DEPARTMENT' AND s.department_id = (SELECT department_id FROM me))) THEN s.audience
+                   ELSE 'RESPONSIBLE' END AS via,
+              coalesce((SELECT jsonb_agg(jsonb_build_object('id', l.id, 'label', l.label, 'username', l.username,
+                         'hasPassword', l.secret_ciphertext IS NOT NULL, 'userId', l.user_id, 'userName', lu.display_name)
+                         ORDER BY l.position, l.created_at)
+                  FROM subscription_logins l LEFT JOIN users lu ON lu.id = l.user_id
+                 WHERE l.subscription_id = s.id
+                   AND (s.responsible_user_id = $1 OR l.user_id IS NULL OR l.user_id = $1)), '[]'::jsonb) AS logins
          FROM subscriptions s
          LEFT JOIN users ru ON ru.id = s.responsible_user_id
          LEFT JOIN subscription_assignments sa ON sa.subscription_id = s.id AND sa.user_id = $1 AND sa.ended_at IS NULL
         WHERE sa.id IS NOT NULL
+           OR s.responsible_user_id = $1
            OR (s.status IN ('ACTIVE','TRIAL') AND (s.audience = 'ORGANISATION'
-               OR (s.audience = 'DEPARTMENT' AND s.department_id = (SELECT department_id FROM users WHERE id = $1))))
+               OR (s.audience = 'DEPARTMENT' AND s.department_id = (SELECT department_id FROM me))))
         ORDER BY s.name`,
       [req.user.id],
     );
@@ -371,9 +415,9 @@ export class SubscriptionService {
             accountEmail: r.account_email ?? null,
             responsible: r.responsible ?? null,
             assignedAt: r.assigned_at,
-            via: r.via as 'PERSON' | 'DEPARTMENT' | 'ORGANISATION',
-            loginUsername: r.login_username ?? null,
-            hasLoginPassword: !!r.has_login_password,
+            via: r.via as 'PERSON' | 'DEPARTMENT' | 'ORGANISATION' | 'RESPONSIBLE',
+            isResponsible: !!r.responsible_me,
+            logins: (r.logins ?? []) as LoginRow[],
           },
           'subscription',
           hidden,
@@ -382,9 +426,38 @@ export class SubscriptionService {
     };
   }
 
+  /** How this person relates to a subscription: uses it (by name, department or everyone) and/or answers for it. */
+  private async relation(userId: string, sid: string) {
+    const [r] = await this.db.query(
+      `SELECT s.status, s.audience, s.department_id, (s.responsible_user_id = $2) AS responsible,
+              (SELECT department_id FROM users WHERE id = $2) AS my_department,
+              EXISTS(SELECT 1 FROM subscription_assignments sa
+                      WHERE sa.subscription_id = s.id AND sa.user_id = $2 AND sa.ended_at IS NULL) AS named
+         FROM subscriptions s WHERE s.id = $1`,
+      [sid, userId],
+    );
+    if (!r) throw new NotFoundException('Subscription not found');
+    const live = ['ACTIVE', 'TRIAL'].includes(r.status);
+    const user =
+      !!r.named ||
+      (live && (r.audience === 'ORGANISATION' || (r.audience === 'DEPARTMENT' && !!r.department_id && r.department_id === r.my_department)));
+    return { user, responsible: !!r.responsible };
+  }
+
+  /**
+   * One subscription. The IT team, leadership, Finance and auditors see it all (field permissions
+   * apply); the responsible person and the people who use it may open it too, read-only. People who
+   * only use it see neither the other users, nor notes, nor payment details, and only the shared
+   * logins and their own.
+   */
   async detail(req: AuthRequest, id: string) {
-    this.assertView(req.user);
     const sid = parse(uuid, id);
+    const rel = await this.relation(req.user.id, sid);
+    const viewer = canViewSubscriptions(req.user);
+    if (!viewer && !rel.user && !rel.responsible)
+      throw new ForbiddenException('Only the people who use this subscription can open it');
+    const manage = canManageSubscriptions(req.user);
+    const access = manage ? 'MANAGE' : rel.responsible ? 'RESPONSIBLE' : viewer ? 'VIEW' : 'USER';
     const [row] = await this.db.query(`${this.selectSql('s.id = $1')}`, [sid]);
     if (!row) throw new NotFoundException('Subscription not found');
     const people = await this.db.query(
@@ -420,13 +493,19 @@ export class SubscriptionService {
     });
     const fx = await inrRates(this.db);
     const { hidden, locked } = await pageRestrictions(this.db, req.user, 'subscription');
+    // Their own logins are always shown to the people who use it and to the responsible person.
+    if (rel.user || rel.responsible) hidden.delete('login');
+    if (access === 'USER') for (const f of ['people', 'notes', 'paymentMethod']) hidden.add(f);
+    const base = withInr(camelRow(row), fx.rates);
     return hideFields(
       {
-        ...withInr(camelRow(row), fx.rates),
+        ...base,
+        logins: loginsFor(base.logins, req.user.id, access !== 'USER'),
         rateAsOf: fx.asOf,
         people: people.filter((r: any) => !r.ended_at).map(mapPerson),
         history: people.filter((r: any) => r.ended_at).map(mapPerson),
-        canManage: canManageSubscriptions(req.user),
+        access,
+        canManage: manage,
         // Which fields the form should show read-only for this person.
         lockedFields: [...locked],
       },
@@ -493,7 +572,8 @@ export class SubscriptionService {
         [...this.values(input), IT_TEAM_ID, req.user.id],
         c,
       );
-      await this.saveOwnerAndLogin(row.id, input, c);
+      await this.saveOwner(row.id, input.responsibleUserId, c);
+      await this.saveLogins(row.id, input.logins, req.user.id, c);
       for (const userId of people)
         await this.db.query(
           'INSERT INTO subscription_assignments(subscription_id, user_id, assigned_by) VALUES($1, $2, $3)',
@@ -524,9 +604,9 @@ export class SubscriptionService {
           billingCycle: before.billing_cycle, startDate: before.start_date, renewalDate: before.renewal_date,
           autoRenew: before.auto_renew, seatsTotal: before.seats_total, departmentId: before.department_id,
           accountEmail: before.account_email, paymentMethod: before.payment_method, website: before.website,
-          notes: before.notes, responsibleUserId: before.responsible_user_id, loginUsername: before.login_username,
-          // undefined = keep the stored password.
-          loginPassword: undefined,
+          notes: before.notes, responsibleUserId: before.responsible_user_id,
+          // undefined = keep the logins as they are.
+          logins: undefined,
         },
         input,
       );
@@ -550,55 +630,102 @@ export class SubscriptionService {
         [...this.values(input), sid],
         c,
       );
-      await this.saveOwnerAndLogin(sid, input, c);
+      await this.saveOwner(sid, input.responsibleUserId, c);
+      await this.saveLogins(sid, input.logins, req.user.id, c);
       const { login_secret_ciphertext: _secret, ...beforeSafe } = before;
       await this.db.audit(c, req.user, 'subscription', sid, 'SUBSCRIPTION_UPDATED', { before: beforeSafe, after: auditSafe(input) });
       return { id: sid, version: version + 1 };
     });
   }
 
-  /** Responsible person, login ID and (encrypted) password; an empty password box keeps the old one. */
-  private async saveOwnerAndLogin(
-    id: string,
-    input: { responsibleUserId?: string | null; loginUsername?: string | null; loginPassword?: string | null },
-    c: PoolClient,
-  ) {
-    const password = input.loginPassword;
-    const secret = password === null ? null : password ? encrypt(password, 'AUTH_MAIL_ENCRYPTION_KEY') : undefined;
+  private async saveOwner(id: string, responsibleUserId: string | null | undefined, c: PoolClient) {
+    await this.db.query('UPDATE subscriptions SET responsible_user_id = $2 WHERE id = $1', [id, responsibleUserId ?? null], c);
+  }
+
+  /**
+   * Saves the logins as listed: changed ones updated, new ones added, missing ones removed.
+   * Passwords are stored only encrypted; an empty password box keeps the old one, null removes it.
+   * Left out entirely (undefined) = the logins stay as they are.
+   */
+  private async saveLogins(sid: string, logins: LoginInput[] | undefined, actorId: string, c: PoolClient) {
+    if (logins === undefined) return;
+    const existing = await this.db.query(
+      'SELECT id, (secret_ciphertext IS NOT NULL) AS has_secret FROM subscription_logins WHERE subscription_id = $1',
+      [sid],
+      c,
+    );
+    const stored = new Map(existing.map((r: any) => [r.id, !!r.has_secret]));
+    const people = [...new Set(logins.map((l) => l.userId).filter(Boolean))] as string[];
+    if (people.length) {
+      const ok = await this.db.query(
+        "SELECT id FROM users WHERE id = ANY($1::uuid[]) AND state IN ('ACTIVE','INVITED','DIRECTORY')",
+        [people],
+        c,
+      );
+      if (ok.length !== people.length) throw new UnprocessableEntityException('A login is kept for someone who is not active staff');
+    }
+    const keep: string[] = [];
+    for (const [position, l] of logins.entries()) {
+      const secret = l.password === null ? null : l.password ? encrypt(l.password, 'AUTH_MAIL_ENCRYPTION_KEY') : undefined;
+      if (l.id) {
+        if (!stored.has(l.id)) throw new ConflictException('A login was changed by someone else. Reload and try again.');
+        const willHaveSecret = secret === undefined ? stored.get(l.id) : secret !== null;
+        if (!l.username && !willHaveSecret) throw new UnprocessableEntityException('Each login needs a login ID or a password');
+        keep.push(l.id);
+        await this.db.query(
+          `UPDATE subscription_logins SET label = $2, username = $3, user_id = $4, position = $5,
+                  secret_ciphertext = CASE WHEN $6::boolean THEN $7 ELSE secret_ciphertext END,
+                  updated_by = $8, updated_at = now()
+            WHERE id = $1`,
+          [l.id, l.label, l.username, l.userId, position, secret !== undefined, secret ?? null, actorId],
+          c,
+        );
+      } else {
+        // A new row left completely empty is ignored.
+        if (!l.username && !secret) {
+          if (l.label || l.userId) throw new UnprocessableEntityException('Each login needs a login ID or a password');
+          continue;
+        }
+        const [row] = await this.db.query(
+          `INSERT INTO subscription_logins(subscription_id, label, username, secret_ciphertext, user_id, position, created_by, updated_by)
+           VALUES($1,$2,$3,$4,$5,$6,$7,$7) RETURNING id`,
+          [sid, l.label, l.username, secret ?? null, l.userId, position, actorId],
+          c,
+        );
+        keep.push(row.id);
+      }
+    }
     await this.db.query(
-      `UPDATE subscriptions SET responsible_user_id = $2, login_username = $3,
-              login_secret_ciphertext = CASE WHEN $4::boolean THEN $5 ELSE login_secret_ciphertext END
-        WHERE id = $1`,
-      [id, input.responsibleUserId ?? null, input.loginUsername ?? null, secret !== undefined, secret ?? null],
+      'DELETE FROM subscription_logins WHERE subscription_id = $1 AND NOT (id = ANY($2::uuid[]))',
+      [sid, keep],
       c,
     );
   }
 
   /**
-   * The login for a subscription, password included: for the IT team and for the people who use
-   * it (given by name, or their department's / everyone's plan). Each read is logged, without the
-   * password, and the Field permissions "Login details" row can hide it from a role.
+   * One login of a subscription, password included: for the IT team, the responsible person, and
+   * the people who use it (the shared logins and the ones kept for them). Each read is logged,
+   * without the password, and the Field permissions "Login details" row can hide it from a role.
    */
-  async login(req: AuthRequest, id: string) {
+  async loginPassword(req: AuthRequest, id: string, loginId: string) {
     const sid = parse(uuid, id);
-    const [s] = await this.db.query(
-      `SELECT s.id, s.login_username, s.login_secret_ciphertext, s.audience, s.department_id, s.status,
-              EXISTS(SELECT 1 FROM subscription_assignments sa
-                      WHERE sa.subscription_id = s.id AND sa.user_id = $2 AND sa.ended_at IS NULL) AS named
-         FROM subscriptions s WHERE s.id = $1`,
-      [sid, req.user.id],
+    const lid = parse(uuid, loginId);
+    const rel = await this.relation(req.user.id, sid);
+    const [l] = await this.db.query(
+      'SELECT id, label, username, secret_ciphertext, user_id FROM subscription_logins WHERE id = $1 AND subscription_id = $2',
+      [lid, sid],
     );
-    if (!s) throw new NotFoundException('Subscription not found');
-    const [me] = await this.db.query('SELECT department_id FROM users WHERE id = $1', [req.user.id]);
-    const live = ['ACTIVE', 'TRIAL'].includes(s.status);
-    const user = s.named || (live && (s.audience === 'ORGANISATION' || (s.audience === 'DEPARTMENT' && s.department_id && s.department_id === me?.department_id)));
-    if (!canManageSubscriptions(req.user) && !user) throw new ForbiddenException('Only the people who use it can see its login');
-    if (!user && (await pageRestrictions(this.db, req.user, 'subscription')).hidden.has('login'))
+    if (!l) throw new NotFoundException('Login not found');
+    const theirs = rel.responsible || (rel.user && (!l.user_id || l.user_id === req.user.id));
+    if (!canManageSubscriptions(req.user) && !theirs) throw new ForbiddenException('Only the people who use it can see its login');
+    if (!theirs && (await pageRestrictions(this.db, req.user, 'subscription')).hidden.has('login'))
       throw new ForbiddenException('Your role cannot see login details');
-    await this.db.tx((c) => this.db.audit(c, req.user, 'subscription', sid, 'SUBSCRIPTION_LOGIN_VIEWED', {}));
+    await this.db.tx((c) =>
+      this.db.audit(c, req.user, 'subscription', sid, 'SUBSCRIPTION_LOGIN_VIEWED', { loginId: lid, label: l.label, username: l.username }),
+    );
     return {
-      username: s.login_username,
-      password: s.login_secret_ciphertext ? decrypt(s.login_secret_ciphertext, 'AUTH_MAIL_ENCRYPTION_KEY') : null,
+      username: l.username,
+      password: l.secret_ciphertext ? decrypt(l.secret_ciphertext, 'AUTH_MAIL_ENCRYPTION_KEY') : null,
     };
   }
 
@@ -733,10 +860,10 @@ export class SubscriptionController {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     return new StreamableFile(logo.content, { type: logo.mime });
   }
-  @Get(':id/login')
+  @Get(':id/logins/:loginId')
   @Header('Cache-Control', 'no-store')
-  login(@Req() req: AuthRequest, @Param('id') id: string) {
-    return this.service.login(req, id);
+  loginPassword(@Req() req: AuthRequest, @Param('id') id: string, @Param('loginId') loginId: string) {
+    return this.service.loginPassword(req, id, loginId);
   }
 
   @Get(':id')
