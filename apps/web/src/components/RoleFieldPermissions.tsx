@@ -1,8 +1,27 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { useAction } from '../hooks';
-import type { RoleFieldResponse } from '../types';
+import type { RoleAccessPreview, RoleFieldResponse } from '../types';
+import { opensPage, previewUser, rolesOpening } from './field-permission-pages';
+import {
+  ACCESS_LABELS,
+  EDITABLE_ROLES,
+  ITEMS,
+  PAGE_SECTIONS,
+  PORTAL_PAGES,
+  ROLE_GROUPS,
+  ROLE_LABELS,
+  SETTING_BY_KEY,
+  accessOf,
+  cellKey,
+  changeBatches,
+  pagesFor,
+  sectionFor,
+  type Access,
+  type Flags,
+  type Setting,
+} from './field-permission-catalog';
 import {
   Checkbox,
   ErrorNotice,
@@ -10,220 +29,47 @@ import {
   Loading,
   PageTitle,
   Panel,
+  Select,
   buttonClass,
   cx,
   inputClass,
-  noticeClass,
 } from './ui';
 
-const ALL_ROLES: string[] = [
-  'SUPER_ADMIN',
-  'EXECUTIVE',
-  'FINANCE',
-  'TEAM_LEAD',
-  'TEAM_MEMBER',
-  'STORE',
-  'TECHNICIAN',
-  'AUDITOR',
-  'INSURER',
-  'PROCUREMENT',
-  'EMPLOYEE',
-];
+type View = 'role' | 'item';
 
-const FIELD_GROUPS: Record<string, string[]> = {
-  // Asset ID is not listed: screens cannot work without it, so it is never hidden.
-  Identity: [
-    'category',
-    'assetType',
-    'description',
-    'manufacturer',
-    'model',
-    'serialNumber',
-    'barcode',
-  ],
-  Location: ['departmentId', 'locationId', 'owningTeamId', 'status'],
-  Condition: ['condition', 'riskLevel', 'dataWipeRequired', 'remarks', 'commentType'],
-  'Warranty & AMC': ['warrantyExpiry', 'amcApplies', 'amcExpiry', 'lastLabelPrintedAt'],
-  Purchase: [
-    'purchaseDate',
-    'purchaseCost',
-    'currency',
-    'residualValue',
-    'depreciationMethod',
-    'usefulLifeYears',
-    'invoiceNumber',
-    'supplier',
-  ],
-  Insurance: ['insurancePolicyNumber', 'insuranceExpiry'],
-  Audit: ['lastAuditDate', 'nextAuditDate', 'assetOwner', 'financePending'],
-  Finance: ['financeStatus', 'financeRejectionReason'],
+/** One row of the access table: a setting plus the line under its name. */
+interface Row {
+  setting: Setting;
+  section: string;
+  /** Where the setting applies, or where else it applies. */
+  detail: string;
+}
+
+// `!` so the tint wins over the picker's own white background and grey border.
+const accessTone: Record<Access, string> = {
+  hidden: 'border-red-100! bg-red-50! text-red-700!',
+  view: 'border-sky-100! bg-sky-50! text-sky-800!',
+  edit: 'border-navy-100! bg-navy-50! text-navy-700!',
 };
 
-function fieldLabel(name: string): string {
-  const labels: Record<string, string> = {
-    assetCode: 'Asset ID',
-    category: 'Category',
-    assetType: 'Asset type',
-    description: 'Description',
-    manufacturer: 'Manufacturer',
-    model: 'Model',
-    serialNumber: 'Serial number',
-    barcode: 'Barcode / QR',
-    departmentId: 'Department',
-    locationId: 'Location',
-    owningTeamId: 'Owning team',
-    status: 'Status',
-    condition: 'Condition',
-    riskLevel: 'Risk level',
-    dataWipeRequired: 'Data wipe required',
-    remarks: 'Remarks',
-    commentType: 'Comment type',
-    warrantyExpiry: 'Warranty expiry',
-    amcApplies: 'AMC applies',
-    amcExpiry: 'AMC expiry',
-    lastLabelPrintedAt: 'Last label printed',
-    purchaseDate: 'Purchase date',
-    purchaseCost: 'Purchase cost',
-    currency: 'Currency',
-    residualValue: 'Residual value',
-    depreciationMethod: 'Depreciation method',
-    usefulLifeYears: 'Useful life (years)',
-    invoiceNumber: 'Invoice number',
-    supplier: 'Supplier',
-    insurancePolicyNumber: 'Insurance policy',
-    insuranceExpiry: 'Insurance expiry',
-    lastAuditDate: 'Last audit date',
-    nextAuditDate: 'Next audit date',
-    assetOwner: 'Asset owner',
-    financePending: 'Finance pending',
-    financeStatus: 'Finance status',
-    financeRejectionReason: 'Finance rejection reason',
-  };
-  return labels[name] ?? name.replaceAll('_', ' ');
+function pageList(titles: string[], limit = 3) {
+  if (!titles.length) return '';
+  if (titles.length <= limit) return titles.join(', ');
+  return `${titles.slice(0, limit).join(', ')} and ${titles.length - limit} more`;
 }
 
-/**
- * Pages with field settings. Other pages' fields are saved as `<prefix><field>` (for example
- * `subscription_cost`); the API applies them on that page (see page-fields.ts).
- */
-interface PageFields {
-  key: string;
-  title: string;
-  prefix: string;
-  /** No editing on this page, so only "Can see" applies. */
-  viewOnly?: boolean;
-  /** Where in the app these settings take effect. */
-  appliesTo: string;
-  groups: Record<string, string[]>;
-  labels?: Record<string, string>;
-}
-const PAGES: PageFields[] = [
-  {
-    key: 'asset',
-    title: 'Assets',
-    prefix: '',
-    appliesTo:
-      'Asset catalog, asset page and add/edit form, catalog export, Warranty & AMC, Insurance, Depreciation, Locations and the assets on a person’s page. Asset ID is always shown.',
-    groups: FIELD_GROUPS,
-  },
-  {
-    key: 'subscription',
-    title: 'Subscriptions',
-    prefix: 'subscription_',
-    appliesTo: 'Subscriptions list, a subscription’s page and its add/edit form, and subscriptions on a person’s page.',
-    groups: {
-      Plan: ['vendor', 'plan', 'cost', 'billingCycle', 'renewal', 'seats'],
-      'Who uses it': ['people', 'department', 'responsible'],
-      Account: ['accountEmail', 'login', 'paymentMethod', 'website', 'notes'],
-    },
-    labels: {
-      vendor: 'Vendor',
-      plan: 'Plan',
-      cost: 'Cost and spend totals',
-      billingCycle: 'Billing cycle',
-      renewal: 'Start, renewal date and auto-renew',
-      seats: 'Seats',
-      people: 'People using it',
-      department: 'Department',
-      accountEmail: 'Account email',
-      responsible: 'Responsible person',
-      login: 'Login ID and password (people who use it always see theirs)',
-      paymentMethod: 'Payment mode / paid by',
-      website: 'Website',
-      notes: 'Notes',
-    },
-  },
-  {
-    key: 'vendor',
-    title: 'Vendors',
-    prefix: 'vendor_',
-    appliesTo: 'Vendors list, a vendor’s page and its add/edit form.',
-    groups: {
-      Contact: ['contactPerson', 'phone', 'email', 'address', 'website'],
-      Details: ['services', 'gstin', 'score', 'notes', 'referencePeople'],
-      'Linked records': ['assets', 'subscriptions'],
-    },
-    labels: {
-      contactPerson: 'Contact person',
-      phone: 'Phone',
-      email: 'Email',
-      address: 'Address',
-      website: 'Website',
-      services: 'Services',
-      gstin: 'GSTIN',
-      score: 'Score',
-      notes: 'Notes',
-      referencePeople: 'Reference people',
-      assets: 'Assets bought (and their value)',
-      subscriptions: 'Subscriptions from this vendor',
-    },
-  },
-  {
-    key: 'person',
-    title: 'People',
-    prefix: 'person_',
-    viewOnly: true,
-    appliesTo: 'People list and a person’s page (everyone always sees their own page in full).',
-    groups: {
-      Details: ['email', 'employeeCode', 'designation', 'department', 'manager'],
-      'What they hold': ['assets', 'subscriptions', 'tickets'],
-    },
-    labels: {
-      email: 'Email',
-      employeeCode: 'Employee code',
-      designation: 'Designation',
-      department: 'Department',
-      manager: 'Manager',
-      assets: 'Assets held (now and before)',
-      subscriptions: 'Subscriptions',
-      tickets: 'Support tickets',
-    },
-  },
-];
-
-const ROLE_NAMES: Record<string, string> = {
-  SUPER_ADMIN: 'Super Admin',
-  EXECUTIVE: 'Executive',
-  FINANCE: 'Finance',
-  TEAM_LEAD: 'Team Lead',
-  TEAM_MEMBER: 'Team Member',
-  STORE: 'Store',
-  TECHNICIAN: 'Technician',
-  AUDITOR: 'Auditor',
-  INSURER: 'Insurer',
-  PROCUREMENT: 'Procurement',
-  EMPLOYEE: 'Employee',
+/** Whose assets a role works with, in one line. */
+const ROLE_SCOPE: Record<string, string> = {
+  SUPER_ADMIN: 'Sees and can change everything, everywhere. Field settings never limit Super Admin.',
+  EMPLOYEE: 'Works with what they hold themselves: their assets, subscriptions, requests and tickets.',
+  TEAM_LEAD: 'Leads a team: sees and manages that team’s assets and approves its requests and transfers.',
+  TEAM_MEMBER: 'Belongs to a team: works with that team’s assets.',
 };
-function roleLabel(role: string): string {
-  return ROLE_NAMES[role] ?? role.replaceAll('_', ' ');
-}
-/** Every saved field name across all pages. */
-const ALL_FIELDS = PAGES.flatMap((page) => Object.values(page.groups).flat().map((f) => page.prefix + f));
 
 /**
- * Field permissions: per role, which asset fields can be seen and changed.
- * Ticked means allowed (no saved setting = allowed). The API hides or refuses a field only
- * when every role a person holds has it unticked; Super Admin is never restricted.
+ * Field permissions, explained for people. "By role": pick a role and see every page it opens and,
+ * on each page, what it can see or change. "By item": pick a thing (Purchase cost, Serial number…)
+ * and see every page it appears on with each role's access. Saved through the same API as before.
  */
 export function RoleFieldPermissions() {
   const query = useQuery({
@@ -231,287 +77,655 @@ export function RoleFieldPermissions() {
     queryFn: ({ signal }) => api<RoleFieldResponse>('/admin/roles/fields', { signal }),
   });
   const action = useAction<{ updated: number }>();
-  const [selectedRole, setSelectedRole] = useState<string>('EMPLOYEE');
-  const [pageKey, setPageKey] = useState('asset');
-  const page = PAGES.find((p) => p.key === pageKey) ?? PAGES[0]!;
-  const pageFields = Object.values(page.groups).flat().map((f) => page.prefix + f);
-  const label = (stored: string) => {
-    const short = stored.slice(page.prefix.length);
-    return page.labels?.[short] ?? fieldLabel(short);
-  };
+  const [view, setView] = useState<View>('role');
+  const [roleCode, setRoleCode] = useState('EMPLOYEE');
+  const [itemId, setItemId] = useState(() => ITEMS.find((i) => i.id === 'cost')?.id ?? ITEMS[0]!.id);
+  const [itemSearch, setItemSearch] = useState('');
+  const [edits, setEdits] = useState<Record<string, Access>>({});
   const [reason, setReason] = useState('');
-  const [edits, setEdits] = useState<Record<string, { canView: boolean; canEdit: boolean }>>({});
+  const [saving, setSaving] = useState(false);
 
-  const group = query.data?.permissions.find((g) => g.roleCode === selectedRole);
-  const saved = new Map(group?.fields.map((f) => [f.fieldName, f]) ?? []);
-  const isSuper = selectedRole === 'SUPER_ADMIN';
-  const current = (field: string) =>
-    edits[field] ?? {
-      canView: saved.get(field)?.canView ?? true,
-      canEdit: saved.get(field)?.canEdit ?? true,
-    };
-  const restrictedCount = (role: string) =>
-    (query.data?.permissions.find((g) => g.roleCode === role)?.fields ?? []).filter(
-      (f) => !f.canView || !f.canEdit,
-    ).length;
+  const saved = useMemo(() => {
+    const map = new Map<string, Flags>();
+    for (const group of query.data?.permissions ?? [])
+      for (const field of group.fields)
+        map.set(cellKey(group.roleCode, field.fieldName), { canView: field.canView, canEdit: field.canEdit });
+    return map;
+  }, [query.data]);
 
-  function toggle(field: string, key: 'canView' | 'canEdit') {
-    const now = current(field);
-    // Changing implies seeing; hiding a field also stops changes to it.
-    const next =
-      key === 'canEdit'
-        ? { canView: !now.canEdit ? true : now.canView, canEdit: !now.canEdit }
-        : { canView: !now.canView, canEdit: !now.canView ? now.canEdit : false };
-    setEdits((prev) => ({ ...prev, [field]: next }));
-  }
-  // "Allow all" / "View only" apply to the page being shown.
-  function setAll(canView: boolean, canEdit: boolean) {
-    setEdits((prev) => ({ ...prev, ...Object.fromEntries(pageFields.map((f) => [f, { canView, canEdit }])) }));
+  const savedAccess = (role: string, setting: Setting) =>
+    accessOf(saved.get(cellKey(role, setting.key)), setting.viewOnly);
+  const current = (role: string, setting: Setting) =>
+    edits[cellKey(role, setting.key)] ?? savedAccess(role, setting);
+
+  function setAccess(role: string, setting: Setting, access: Access) {
+    const cell = cellKey(role, setting.key);
+    setEdits((prev) => {
+      const next = { ...prev };
+      if (access === savedAccess(role, setting)) delete next[cell];
+      else next[cell] = access;
+      return next;
+    });
   }
 
-  const dirty = Object.keys(edits).length > 0;
+  const item = ITEMS.find((i) => i.id === itemId) ?? ITEMS[0]!;
+  const itemRows: Row[] = item.settings.map((setting) => ({
+    setting,
+    section: '',
+    detail: `Shown on ${pageList(pagesFor(setting.key).map((p) => p.title), 20)}`,
+  }));
+
+  const changeCount = Object.keys(edits).length;
   async function save() {
-    if (!dirty || !reason.trim() || action.isPending) return;
-    // Send every field so the role's settings are complete after the first save.
-    const fields = new Set([...ALL_FIELDS, ...saved.keys()]);
-    const permissions = [...fields].map((fieldName) => ({
-      roleCode: selectedRole,
-      fieldName,
-      ...current(fieldName),
-    }));
+    if (!changeCount || !reason.trim() || saving) return;
+    setSaving(true);
     try {
-      await action.mutateAsync({
-        path: '/admin/roles/fields',
-        method: 'PUT',
-        body: { permissions, reason: reason.trim() },
-      });
+      for (const permissions of changeBatches(edits))
+        await action.mutateAsync({
+          path: '/admin/roles/fields',
+          method: 'PUT',
+          body: { permissions, reason: reason.trim() },
+        });
       setEdits({});
       setReason('');
-      void query.refetch();
     } catch {
       /* shown by ErrorNotice */
+    } finally {
+      setSaving(false);
+      void query.refetch();
     }
   }
 
   if (query.isPending) return <Loading label="Loading field permissions…" />;
   if (query.error) return <ErrorNotice error={query.error} />;
 
+  const filteredItems = ITEMS.filter((i) =>
+    i.label.toLowerCase().includes(itemSearch.trim().toLowerCase()),
+  );
+  const roleAccess = query.data?.roleAccess;
+  const roleChoices = [{ title: 'Full access', roles: ['SUPER_ADMIN'] }, ...ROLE_GROUPS];
+
   return (
     <>
       <PageTitle
         eyebrow="Administration"
         title="Field permissions"
-        description="Choose, page by page, which fields each role can see and change. Unticked fields are removed from what that role receives."
+        description="See what each role can open in the portal, and decide what it can see and change there."
       />
       <ErrorNotice error={action.error} />
-      <div className="grid items-start gap-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-        <Panel title="Roles">
-          <ul className="-mx-2 flex flex-col">
-            {ALL_ROLES.map((role) => {
-              const restricted = role === 'SUPER_ADMIN' ? 0 : restrictedCount(role);
-              return (
-                <li key={role}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedRole(role);
-                      setEdits({});
-                      setReason('');
-                    }}
-                    className={cx(
-                      'flex w-full items-center justify-between rounded-lg px-2 py-2 text-left text-sm transition-colors',
-                      selectedRole === role
-                        ? 'bg-navy-50 font-medium text-navy-700'
-                        : 'text-gray-700 hover:bg-gray-50',
-                    )}
-                  >
-                    {roleLabel(role)}
-                    <span className="text-xs text-gray-400">
-                      {role === 'SUPER_ADMIN'
-                        ? 'Full access'
-                        : restricted
-                          ? `${restricted} limited`
-                          : 'All allowed'}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </Panel>
-        <Panel
-          title={roleLabel(selectedRole)}
-          action={
-            isSuper ? null : (
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  className={buttonClass('ghost', 'sm')}
-                  onClick={() => setAll(true, true)}
-                >
-                  Allow all
-                </button>
-                <button
-                  type="button"
-                  className={buttonClass('ghost', 'sm')}
-                  onClick={() => setAll(true, false)}
-                >
-                  View only
-                </button>
-              </div>
-            )
-          }
-        >
-          {isSuper ? (
-            <p className={noticeClass('info')}>
-              Super Admin always sees and can change every field. Choose another role to limit it.
-            </p>
+
+      <Panel title="How this works" className="mb-6">
+        <ul className="grid gap-3 text-sm text-gray-600 md:grid-cols-3">
+          {(['hidden', 'view', 'edit'] as Access[]).map((access) => (
+            <li key={access} className="flex items-start gap-2.5">
+              <span
+                className={cx(
+                  'mt-0.5 shrink-0 rounded-md border px-2 py-0.5 text-xs font-medium',
+                  accessTone[access],
+                )}
+              >
+                {ACCESS_LABELS[access]}
+              </span>
+              <span>
+                {access === 'hidden'
+                  ? 'The role does not see it at all.'
+                  : access === 'view'
+                    ? 'The role sees it but cannot change it.'
+                    : 'The role sees it and can change it (if it can edit that page at all).'}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <ul className="mt-4 list-disc space-y-1 pl-5 text-xs leading-relaxed text-gray-500">
+          <li>
+            Which pages a role can open is fixed by the role itself. On those pages, the settings
+            here decide which pieces of information it sees or can change.
+          </li>
+          <li>
+            Each piece of information is set once. Changing <em>Purchase cost</em> on one page
+            changes it on every page that shows it; the line under each name says where else.
+          </li>
+          <li>
+            Someone with several roles gets the most open choice among their roles. Nothing changes
+            until you press Save and give a reason.
+          </li>
+        </ul>
+      </Panel>
+
+      <div
+        role="tablist"
+        aria-label="How to look at the settings"
+        className="mb-5 inline-flex rounded-lg border border-gray-200 bg-white p-1"
+      >
+        {(
+          [
+            ['role', 'By role'],
+            ['item', 'By item'],
+          ] as [View, string][]
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={view === value}
+            onClick={() => setView(value)}
+            className={cx(
+              'rounded-md px-4 py-1.5 text-sm transition-colors',
+              view === value ? 'bg-navy-700 font-medium text-white' : 'text-gray-600 hover:text-navy-700',
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid items-start gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <Panel title={view === 'role' ? 'Choose a role' : 'Choose an item'}>
+          {view === 'role' ? (
+            <div className="-mx-2 flex flex-col gap-3">
+              {roleChoices.map((group) => (
+                <div key={group.title}>
+                  <p className="px-2 pb-1 text-[11px] font-semibold tracking-wide text-gray-400 uppercase">
+                    {group.title}
+                  </p>
+                  <ul className="flex flex-col">
+                    {group.roles.map((role) => {
+                      const access = roleAccess?.[role];
+                      const opens = access
+                        ? PORTAL_PAGES.filter((p) => opensPage(p.key, previewUser(access))).length
+                        : undefined;
+                      return (
+                        <li key={role}>
+                          <ChoiceButton
+                            selected={role === roleCode}
+                            onClick={() => setRoleCode(role)}
+                            label={ROLE_LABELS[role] ?? role}
+                            count={opens === undefined ? undefined : `${opens} pages`}
+                            changed={Object.keys(edits).filter((cell) => cell.startsWith(`${role}|`)).length}
+                          />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </div>
           ) : (
             <>
-              {/* One tab per page that has its own fields. */}
-              <div role="tablist" aria-label="Page" className="mb-5 flex flex-wrap gap-1 border-b border-gray-200">
-                {PAGES.map((p) => {
-                  const changed = Object.keys(edits).filter((f) =>
-                    Object.values(p.groups).flat().some((short) => p.prefix + short === f),
-                  ).length;
-                  return (
-                    <button
-                      key={p.key}
-                      type="button"
-                      role="tab"
-                      aria-selected={p.key === page.key}
-                      onClick={() => setPageKey(p.key)}
-                      className={cx(
-                        '-mb-px border-b-2 px-3 py-2 text-sm transition-colors',
-                        p.key === page.key
-                          ? 'border-navy-600 font-medium text-navy-700'
-                          : 'border-transparent text-gray-600 hover:text-gray-900',
-                      )}
-                    >
-                      {p.title}
-                      {changed ? <span className="ml-1.5 text-xs text-yellow-700">({changed})</span> : null}
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="mb-4 text-xs text-gray-500">
-                <span className="font-medium text-gray-700">Applies to:</span> {page.appliesTo}
-              </p>
-              {/* One table for the whole page: fixed columns, so every tick box lines up. Not a
-                  phone card list (a grid of tick boxes reads better as a table). */}
-              <div className="max-w-3xl overflow-hidden rounded-lg border border-gray-200">
-                <table className="w-full table-fixed border-collapse text-left text-sm">
-                  <colgroup>
-                    <col />
-                    <col className="w-24 sm:w-28" />
-                    {page.viewOnly ? null : <col className="w-24 sm:w-28" />}
-                  </colgroup>
-                  <thead className="bg-gray-50 text-xs font-medium text-gray-500">
-                    <tr>
-                      <th className="px-4 py-2.5">Field</th>
-                      <th className="px-2 py-2.5 text-center">Can see</th>
-                      {page.viewOnly ? null : <th className="px-2 py-2.5 text-center">Can change</th>}
-                    </tr>
-                  </thead>
-                  {Object.entries(page.groups).map(([groupName, shortFields]) => (
-                    <tbody key={groupName}>
-                      <tr className="border-t border-gray-200 bg-gray-50/60">
-                        <th
-                          colSpan={page.viewOnly ? 2 : 3}
-                          scope="colgroup"
-                          className="px-4 pt-3 pb-1.5 text-[11px] font-semibold tracking-wide text-gray-500 uppercase"
-                        >
-                          {groupName}
-                        </th>
-                      </tr>
-                      {shortFields.map((short) => {
-                        const field = page.prefix + short;
-                        const value = current(field);
-                        return (
-                          <tr
-                            key={field}
-                            className={cx('border-t border-gray-100', edits[field] ? 'bg-yellow-50' : undefined)}
-                          >
-                            <th scope="row" className="truncate px-4 py-2.5 font-normal text-gray-800" title={label(field)}>
-                              {label(field)}
-                            </th>
-                            <td className="px-2 py-2.5">
-                              <div className="flex justify-center">
-                                <Checkbox
-                                  ariaLabel={`${roleLabel(selectedRole)} can see ${label(field)}`}
-                                  checked={value.canView}
-                                  onChange={() => toggle(field, 'canView')}
-                                />
-                              </div>
-                            </td>
-                            {page.viewOnly ? null : (
-                              <td className="px-2 py-2.5">
-                                <div className="flex justify-center">
-                                  <Checkbox
-                                    ariaLabel={`${roleLabel(selectedRole)} can change ${label(field)}`}
-                                    checked={value.canEdit}
-                                    onChange={() => toggle(field, 'canEdit')}
-                                  />
-                                </div>
-                              </td>
-                            )}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  ))}
-                </table>
-              </div>
-              {page.viewOnly ? (
-                <p className="mt-3 text-xs text-gray-500">
-                  Nothing is edited on this page, so only "Can see" applies. A person always sees
-                  everything on their own page.
-                </p>
-              ) : null}
-              <p className="mt-4 text-xs text-gray-500">
-                A person with several roles keeps a field if any of their roles allows it. Changing
-                a field also needs the role's normal edit permission.
-              </p>
-              {dirty ? (
-                <div className="sticky bottom-0 mt-4 flex flex-wrap items-end gap-3 border-t border-gray-200 bg-white pt-4">
-                  <div className="min-w-64 flex-1">
-                    <Field label="Reason for change" htmlFor="role-field-reason">
-                      <input
-                        id="role-field-reason"
-                        className={inputClass}
-                        value={reason}
-                        onChange={(event) => setReason(event.target.value)}
-                        maxLength={1000}
-                        placeholder="For example: insurers should not see supplier details"
-                      />
-                    </Field>
-                  </div>
-                  <button
-                    type="button"
-                    className={buttonClass('secondary')}
-                    disabled={action.isPending}
-                    onClick={() => {
-                      setEdits({});
-                      setReason('');
-                    }}
-                  >
-                    Discard
-                  </button>
-                  <button
-                    type="button"
-                    className={buttonClass()}
-                    disabled={action.isPending || !reason.trim()}
-                    onClick={() => void save()}
-                  >
-                    {action.isPending
-                      ? 'Saving…'
-                      : `Save ${Object.keys(edits).length} change${Object.keys(edits).length === 1 ? '' : 's'}`}
-                  </button>
-                </div>
-              ) : null}
+              <label htmlFor="field-permission-item-search" className="sr-only">
+                Search items
+              </label>
+              <input
+                id="field-permission-item-search"
+                className={cx(inputClass, 'mb-3')}
+                value={itemSearch}
+                onChange={(event) => setItemSearch(event.target.value)}
+                placeholder="Search, e.g. serial"
+              />
+              <ul className="-mx-2 flex max-h-96 flex-col overflow-y-auto lg:max-h-[32rem]">
+                {filteredItems.map((i) => (
+                  <li key={i.id}>
+                    <ChoiceButton
+                      selected={i.id === item.id}
+                      onClick={() => setItemId(i.id)}
+                      label={i.label}
+                      changed={countChanges(edits, i.settings.map((s) => s.key))}
+                    />
+                  </li>
+                ))}
+                {filteredItems.length ? null : (
+                  <li className="px-2 py-2 text-sm text-gray-500">No item matches.</li>
+                )}
+              </ul>
             </>
           )}
         </Panel>
+
+        {view === 'role' ? (
+          <RoleView
+            role={roleCode}
+            access={roleAccess?.[roleCode]}
+            allAccess={roleAccess}
+            current={current}
+            changed={edits}
+            onChange={setAccess}
+          />
+        ) : (
+          <Panel title={item.label} className="min-w-0">
+            <p className="mb-1 text-sm text-gray-600">
+              Everything about <span className="font-medium text-gray-800">{item.label}</span> and
+              the pages that show it.
+            </p>
+            <p className="mb-4 text-xs text-gray-500">
+              Super Admin: always can edit everything, so it is not listed.
+            </p>
+            <AccessTable rows={itemRows} current={current} changed={edits} onChange={setAccess} />
+          </Panel>
+        )}
+      </div>
+
+      {changeCount ? (
+        <div className="sticky bottom-0 z-10 mt-6 flex flex-wrap items-end gap-3 rounded-xl border border-yellow-200 bg-yellow-50 p-4">
+          <div className="min-w-0 flex-1 basis-64">
+            <Field label="Reason for change" htmlFor="role-field-reason">
+              <input
+                id="role-field-reason"
+                className={inputClass}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                maxLength={1000}
+                placeholder="For example: insurers should not see supplier details"
+              />
+            </Field>
+          </div>
+          <button
+            type="button"
+            className={buttonClass('secondary')}
+            disabled={saving}
+            onClick={() => {
+              setEdits({});
+              setReason('');
+            }}
+          >
+            Discard
+          </button>
+          <button
+            type="button"
+            className={buttonClass()}
+            disabled={saving || !reason.trim()}
+            onClick={() => void save()}
+          >
+            {saving ? 'Saving…' : `Save ${changeCount} change${changeCount === 1 ? '' : 's'}`}
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function countChanges(edits: Record<string, Access>, keys: string[]) {
+  const wanted = new Set(keys);
+  return Object.keys(edits).filter((cell) => wanted.has(cell.slice(cell.indexOf('|') + 1))).length;
+}
+
+/**
+ * One role: every sidebar page it opens, grouped like the sidebar, and on each page what it can
+ * see or change. Pages it cannot open can be shown too, greyed out.
+ */
+function RoleView({
+  role,
+  access,
+  allAccess,
+  current,
+  changed,
+  onChange,
+}: {
+  role: string;
+  access: RoleAccessPreview | undefined;
+  /** Every role's preview, to say which role opens a page this one cannot. */
+  allAccess: Record<string, RoleAccessPreview> | undefined;
+  current: (role: string, setting: Setting) => Access;
+  changed: Record<string, Access>;
+  onChange: (role: string, setting: Setting, access: Access) => void;
+}) {
+  const [showClosed, setShowClosed] = useState(false);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const isSuper = role === 'SUPER_ADMIN';
+  const user = access ? previewUser(access) : undefined;
+  const opens = (pageKey: string) => (user ? opensPage(pageKey, user) : true);
+  const openCount = PORTAL_PAGES.filter((p) => opens(p.key)).length;
+  const roleName = ROLE_LABELS[role] ?? role;
+  const counts = (settings: Setting[]) => {
+    const c = { hidden: 0, view: 0, edit: 0 };
+    for (const s of settings) c[isSuper ? 'edit' : current(role, s)] += 1;
+    return c;
+  };
+
+  return (
+    <Panel title={roleName} className="min-w-0">
+      <p className="text-sm text-gray-600">
+        {ROLE_SCOPE[role] ??
+          `Has the ${roleName} role. The pages below are the ones in their menu.`}
+      </p>
+      {user ? (
+        <p className="mt-1 text-sm text-gray-600">
+          Opens <span className="font-medium text-gray-800">{openCount}</span> of {PORTAL_PAGES.length}{' '}
+          pages.
+        </p>
+      ) : (
+        <p className="mt-2 rounded-lg border border-yellow-200 bg-yellow-50 px-3 py-2 text-xs text-yellow-900">
+          Which pages this role opens could not be loaded (the server may need a restart). All pages
+          are shown.
+        </p>
+      )}
+      <div className="mt-3 mb-4">
+        <Checkbox label="Also show pages this role cannot open" checked={showClosed} onChange={setShowClosed} />
+      </div>
+
+      <div className="flex flex-col gap-5">
+        {PAGE_SECTIONS.map((section) => {
+          const pages = PORTAL_PAGES.filter((p) => p.section === section && (showClosed || opens(p.key)));
+          if (!pages.length) return null;
+          return (
+            <section key={section}>
+              <h3 className="mb-2 text-[11px] font-semibold tracking-wide text-gray-500 uppercase">{section}</h3>
+              <ul className="flex flex-col gap-2">
+                {pages.map((page) => {
+                  const canOpen = opens(page.key);
+                  const settings = page.settings.flatMap((key) => SETTING_BY_KEY.get(key) ?? []);
+                  const c = counts(settings);
+                  const expanded = !!open[page.key];
+                  const pending = settings.filter((s) => cellKey(role, s.key) in changed).length;
+                  if (!canOpen) {
+                    const by = allAccess ? rolesOpening(page.key, allAccess) : [];
+                    return (
+                      <li key={page.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-dashed border-gray-200 px-4 py-2.5">
+                        <span className="text-sm text-gray-400">{page.title}</span>
+                        <span className="text-xs text-gray-500">
+                          Not in their menu ·{' '}
+                          {by.length ? (
+                            <>
+                              opened by{' '}
+                              <span className="font-medium text-gray-700">
+                                {by.map((r) => ROLE_LABELS[r] ?? r).join(', ')}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="font-medium text-gray-700">Super Admin only</span>
+                          )}
+                        </span>
+                      </li>
+                    );
+                  }
+                  return (
+                    <li key={page.key} className="rounded-lg border border-gray-200">
+                      {settings.length ? (
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          onClick={() => setOpen((prev) => ({ ...prev, [page.key]: !expanded }))}
+                          className="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-left"
+                        >
+                          <span className="mr-auto text-sm font-medium text-gray-800">
+                            <span aria-hidden="true" className="mr-2 inline-block w-3 text-gray-400">
+                              {expanded ? '▾' : '▸'}
+                            </span>
+                            {page.title}
+                          </span>
+                          {pending ? <span className="text-xs font-medium text-yellow-800">{pending} unsaved</span> : null}
+                          <span className="flex flex-wrap gap-1.5">
+                            {(['edit', 'view', 'hidden'] as Access[]).map((a) =>
+                              c[a] ? (
+                                <span key={a} className={cx('rounded-md border px-1.5 py-0.5 text-[11px] font-medium', accessTone[a])}>
+                                  {c[a]} {a === 'edit' ? 'can edit' : a === 'view' ? 'view only' : 'hidden'}
+                                </span>
+                              ) : null,
+                            )}
+                          </span>
+                        </button>
+                      ) : (
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                          <span className="pl-5 text-sm font-medium text-gray-800">{page.title}</span>
+                          <span className="text-xs text-gray-500">Opens it; nothing on it is set here</span>
+                        </div>
+                      )}
+                      {expanded ? (
+                        <div className="border-t border-gray-100 px-4 py-3">
+                          {page.note ? <p className="mb-3 text-xs text-gray-500">{page.note}</p> : null}
+                          <ul className="flex flex-col divide-y divide-gray-100">
+                            {settings.map((setting) => {
+                              const others = pagesFor(setting.key).filter((p) => p.key !== page.key && opens(p.key));
+                              return (
+                                <li key={setting.key} className="grid gap-2 py-2 sm:grid-cols-[minmax(0,1fr)_10rem] sm:items-center">
+                                  <div className="min-w-0">
+                                    <p className="text-sm text-gray-800">{setting.label}</p>
+                                    <p className="text-xs text-gray-500">
+                                      {sectionFor(setting, page)}
+                                      {others.length ? ` · also on ${pageList(others.map((p) => p.title))}` : ''}
+                                    </p>
+                                  </div>
+                                  {isSuper ? (
+                                    <span className={cx('rounded-md border px-2 py-1 text-center text-xs font-medium', accessTone.edit)}>
+                                      Can edit
+                                    </span>
+                                  ) : (
+                                    <AccessSelect
+                                      idPrefix={`fp-role-${page.key}`}
+                                      role={role}
+                                      setting={setting}
+                                      value={current(role, setting)}
+                                      changed={cellKey(role, setting.key) in changed}
+                                      onChange={(next) => onChange(role, setting, next)}
+                                    />
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
+      <p className="mt-5 text-xs leading-relaxed text-gray-500">
+        To give someone a page that is not in their menu, add the role that opens it to that person
+        in Administration › People & access. “Opens it; nothing on it is set here” means the page shows no information these settings
+        control (for example Requests, Approvals or Depreciation settings), so what the role does there
+        comes from the role alone.
+      </p>
+    </Panel>
+  );
+}
+
+function ChoiceButton({
+  selected,
+  onClick,
+  label,
+  count,
+  changed,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  label: string;
+  count?: number | string;
+  changed: number;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onClick}
+      className={cx(
+        'flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-sm transition-colors',
+        selected ? 'bg-navy-50 font-medium text-navy-700' : 'text-gray-700 hover:bg-gray-50',
+      )}
+    >
+      <span className="min-w-0 truncate">{label}</span>
+      <span className="shrink-0 text-xs text-gray-400">
+        {changed ? <span className="font-medium text-yellow-800">{changed} unsaved</span> : count}
+      </span>
+    </button>
+  );
+}
+
+/** The app's own picker, tinted by the choice so a column of settings reads at a glance. */
+function AccessSelect({
+  idPrefix,
+  role,
+  setting,
+  value,
+  changed,
+  onChange,
+}: {
+  idPrefix: string;
+  role: string;
+  setting: Setting;
+  value: Access;
+  changed: boolean;
+  onChange: (access: Access) => void;
+}) {
+  const options: Access[] = setting.viewOnly ? ['hidden', 'view'] : ['hidden', 'view', 'edit'];
+  return (
+    <div className="min-w-[7.5rem]">
+      <Select
+        label=""
+        htmlFor={`${idPrefix}-${role}-${setting.key}`}
+        ariaLabel={`${ROLE_LABELS[role] ?? role}: ${setting.label}`}
+        value={value}
+        onChange={(next) => onChange(next as Access)}
+        options={options.map((access) => ({
+          value: access,
+          label: access === 'view' && setting.viewOnly ? 'Can see' : ACCESS_LABELS[access],
+        }))}
+        className={cx('font-medium', accessTone[value], changed && 'ring-2 ring-yellow-500')}
+      />
+    </div>
+  );
+}
+
+/**
+ * Settings down the side, roles across the top. On a phone each setting becomes a card listing
+ * the roles, because eleven columns cannot fit 375 px.
+ */
+function AccessTable({
+  rows,
+  current,
+  changed,
+  onChange,
+}: {
+  rows: Row[];
+  current: (role: string, setting: Setting) => Access;
+  changed: Record<string, Access>;
+  onChange: (role: string, setting: Setting, access: Access) => void;
+}) {
+  const sections: { title: string; rows: Row[] }[] = [];
+  for (const row of rows) {
+    const last = sections.at(-1);
+    if (last && last.title === row.section) last.rows.push(row);
+    else sections.push({ title: row.section, rows: [row] });
+  }
+  const columns = EDITABLE_ROLES.length + 1;
+  const isChanged = (role: string, setting: Setting) => cellKey(role, setting.key) in changed;
+
+  return (
+    <>
+      <div className="hidden max-w-full overflow-x-auto rounded-lg border border-gray-200 md:block">
+        <table className="w-full border-collapse text-left text-sm">
+          <thead className="bg-gray-50 text-xs text-gray-500">
+            <tr>
+              <th rowSpan={2} className="sticky left-0 z-10 min-w-[14rem] bg-gray-50 px-4 py-2 align-bottom font-medium">
+                Information
+              </th>
+              {ROLE_GROUPS.map((group) => (
+                <th
+                  key={group.title}
+                  colSpan={group.roles.length}
+                  scope="colgroup"
+                  className="border-l border-gray-200 px-2 pt-2 text-center text-[11px] font-semibold tracking-wide text-gray-400 uppercase"
+                >
+                  {group.title}
+                </th>
+              ))}
+            </tr>
+            <tr>
+              {ROLE_GROUPS.flatMap((group) =>
+                group.roles.map((role, index) => (
+                  <th
+                    key={role}
+                    scope="col"
+                    className={cx('px-1.5 pt-1 pb-2 text-center font-medium text-gray-700', index === 0 && 'border-l border-gray-200')}
+                  >
+                    {ROLE_LABELS[role]}
+                  </th>
+                )),
+              )}
+            </tr>
+          </thead>
+          {sections.map((section, sectionIndex) => (
+            <tbody key={`${section.title}-${sectionIndex}`}>
+              {section.title ? (
+                <tr className="border-t border-gray-200 bg-gray-50/60">
+                  <th
+                    colSpan={columns}
+                    scope="colgroup"
+                    className="px-4 pt-3 pb-1.5 text-[11px] font-semibold tracking-wide text-gray-500 uppercase"
+                  >
+                    {section.title}
+                  </th>
+                </tr>
+              ) : null}
+              {section.rows.map(({ setting, detail }) => (
+                <tr key={setting.key} className="border-t border-gray-100">
+                  <th scope="row" className="sticky left-0 z-10 bg-white px-4 py-2.5 align-top font-normal">
+                    <span className="block text-gray-800">{setting.label}</span>
+                    {detail ? <span className="mt-0.5 block text-xs text-gray-500">{detail}</span> : null}
+                  </th>
+                  {ROLE_GROUPS.flatMap((group) =>
+                    group.roles.map((role, index) => (
+                      <td key={role} className={cx('px-1.5 py-2 align-top', index === 0 && 'border-l border-gray-100')}>
+                        <AccessSelect
+                          idPrefix="fp-table"
+                          role={role}
+                          setting={setting}
+                          value={current(role, setting)}
+                          changed={isChanged(role, setting)}
+                          onChange={(access) => onChange(role, setting, access)}
+                        />
+                      </td>
+                    )),
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          ))}
+        </table>
+      </div>
+
+      <div className="flex flex-col gap-4 md:hidden">
+        {sections.map((section, sectionIndex) => (
+          <section key={`${section.title}-${sectionIndex}`}>
+            {section.title ? (
+              <h3 className="mb-2 text-[11px] font-semibold tracking-wide text-gray-500 uppercase">
+                {section.title}
+              </h3>
+            ) : null}
+            <ul className="flex flex-col gap-3">
+              {section.rows.map(({ setting, detail }) => (
+                <li key={setting.key} className="rounded-lg border border-gray-200 p-3">
+                  <p className="text-sm font-medium text-gray-800">{setting.label}</p>
+                  {detail ? <p className="mt-0.5 text-xs text-gray-500">{detail}</p> : null}
+                  {ROLE_GROUPS.map((group) => (
+                    <div key={group.title} className="mt-3">
+                      <p className="mb-1 text-[11px] font-semibold tracking-wide text-gray-400 uppercase">
+                        {group.title}
+                      </p>
+                      <div className="flex flex-col gap-1.5">
+                        {group.roles.map((role) => (
+                          <div key={role} className="grid grid-cols-[1fr_8rem] items-center gap-2">
+                            <span className="text-sm text-gray-700">{ROLE_LABELS[role]}</span>
+                            <AccessSelect
+                              idPrefix="fp-card"
+                              role={role}
+                              setting={setting}
+                              value={current(role, setting)}
+                              changed={isChanged(role, setting)}
+                              onChange={(access) => onChange(role, setting, access)}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
     </>
   );

@@ -3,7 +3,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PoolClient } from 'pg';
 import { Db } from '../src/db';
-import { assetFieldRestrictions, stripHiddenFields } from '../src/role-field';
+import { PREVIEW_TEAM_ID, assetFieldRestrictions, roleCapabilities, stripHiddenFields } from '../src/role-field';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url || !new URL(url).pathname.endsWith('_test'))
@@ -68,6 +68,25 @@ test('Super Admin and essential fields are never restricted', async () => {
     const employee = await assetFieldRestrictions(db, { roles: ['EMPLOYEE'] }, c);
     assert.equal(employee.hidden.has('assetCode'), false);
   });
+});
+
+test('roleCapabilities previews each role with the rights policy.ts gives it', () => {
+  const finance = roleCapabilities('FINANCE');
+  assert.deepEqual(finance.roles, ['FINANCE']);
+  assert.ok(finance.capabilities.global.includes('asset.finance_edit'));
+  assert.equal(finance.capabilities.global.includes('system.admin'), false);
+  const employee = roleCapabilities('EMPLOYEE');
+  assert.equal(employee.capabilities.global.includes('asset.view_all'), false);
+  // Team levels are previewed as an Employee in one team, with team-scoped rights on that team.
+  const lead = roleCapabilities('TEAM_LEAD');
+  assert.deepEqual(lead.roles, ['EMPLOYEE']);
+  assert.equal(lead.teams[0]?.level, 'LEAD');
+  assert.ok(lead.capabilities.global.includes('approvals.act'));
+  assert.ok(lead.capabilities.teams[PREVIEW_TEAM_ID]?.includes('asset.retire'));
+  const member = roleCapabilities('TEAM_MEMBER');
+  assert.equal(member.capabilities.global.includes('approvals.act'), false);
+  assert.equal(member.capabilities.teams[PREVIEW_TEAM_ID]?.includes('asset.retire'), false);
+  assert.ok(roleCapabilities('SUPER_ADMIN').capabilities.global.includes('system.admin'));
 });
 
 test('stripHiddenFields removes only the hidden keys', () => {

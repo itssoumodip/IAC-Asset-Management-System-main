@@ -13,7 +13,7 @@ import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import { Db } from './db';
 import { camel, parse, text } from './domain-helpers';
-import { assertCan } from './policy';
+import { assertCan, capabilities, type TeamLevel } from './policy';
 import { AuthRequest, SessionGuard } from './security';
 
 const fieldName = text(100).regex(/^[a-z][a-zA-Z0-9_]{1,79}$/, 'Invalid field name');
@@ -91,6 +91,30 @@ export async function withFieldPermissions<T extends { items: Record<string, unk
   return result;
 }
 
+/** Stand-in team for previewing Team Lead / Team Member: their team-scoped rights apply here. */
+export const PREVIEW_TEAM_ID = 'own-team';
+
+/**
+ * What a person holding only this role may do, straight from policy.ts, so the Field permissions
+ * page can show which pages each role opens. Team Lead and Team Member are team levels, not login
+ * roles: they are previewed as an Employee who leads / belongs to one team.
+ */
+export function roleCapabilities(roleCode: string) {
+  const team = (level: TeamLevel) => [{ teamId: PREVIEW_TEAM_ID, teamCode: 'TEAM', level }];
+  const actor =
+    roleCode === 'TEAM_LEAD'
+      ? { roles: ['EMPLOYEE'], teams: team('LEAD') }
+      : roleCode === 'TEAM_MEMBER'
+        ? { roles: ['EMPLOYEE'], teams: team('MEMBER') }
+        : { roles: [roleCode], teams: [] };
+  return { roles: actor.roles, teams: actor.teams, capabilities: capabilities(actor) };
+}
+
+const PREVIEW_ROLES = [
+  'SUPER_ADMIN', 'EXECUTIVE', 'FINANCE', 'PROCUREMENT', 'STORE', 'TECHNICIAN',
+  'TEAM_LEAD', 'TEAM_MEMBER', 'EMPLOYEE', 'AUDITOR', 'INSURER',
+] as const;
+
 export class RoleFieldService {
   constructor(@Inject(Db) private readonly db: Db) {}
 
@@ -109,7 +133,10 @@ export class RoleFieldService {
       }
       group.fields.push(camel(row));
     }
-    return { permissions: Array.from(byRole.values()) };
+    return {
+      permissions: Array.from(byRole.values()),
+      roleAccess: Object.fromEntries(PREVIEW_ROLES.map((code) => [code, roleCapabilities(code)])),
+    };
   }
 
   async updateFields(req: AuthRequest, body: unknown) {

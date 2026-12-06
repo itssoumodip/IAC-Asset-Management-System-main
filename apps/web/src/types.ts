@@ -410,8 +410,16 @@ export interface RoleFieldGroup {
   roleCode: string;
   fields: RoleFieldPermission[];
 }
+/** What someone holding only this role may do (Team Lead / Member: an Employee in one team). */
+export interface RoleAccessPreview {
+  roles: Role[];
+  teams: TeamMembership[];
+  capabilities: Capabilities;
+}
 export interface RoleFieldResponse {
   permissions: RoleFieldGroup[];
+  /** Per role, from the API's policy rules; drives the "By role" view. */
+  roleAccess?: Record<string, RoleAccessPreview>;
 }
 export interface CategorySubcategory {
   assetTypeCode: string;

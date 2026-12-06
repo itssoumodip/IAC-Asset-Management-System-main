@@ -162,6 +162,15 @@
   66.6% { z-index: 1; }
 }
 
+/* Installed app on a phone (class set by installed-app.ts): no pinch or double-tap zoom, scrolling
+   still works. In a browser tab this class is absent and zoom works as on any website. */
+html.installed-app {
+  touch-action: pan-x pan-y;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+html.installed-app body { touch-action: pan-x pan-y; }
+
 /*
   Phones: every data table becomes a list of cards (rows of tables wrapped in tableWrapClass).
   Each row is a card; the first cell is its title; every other cell shows its column name above
