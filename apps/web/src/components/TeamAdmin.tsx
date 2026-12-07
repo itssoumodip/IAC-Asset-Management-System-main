@@ -101,38 +101,17 @@ export function TeamsAndProjects() {
         )}
       </Panel>
       <Panel title="Ticket routing">
-        <p className="mb-4 text-sm text-gray-500">
-          A ticket about an asset goes to the handling team of that asset’s category, for example
-          furniture to Admin. Tickets raised without an asset go by their type; a type with no team
-          goes to IT.
+        <h3 className="mb-1 text-sm font-semibold text-navy-900">Tickets about an asset</h3>
+        <p className="mb-6 text-sm text-gray-500">
+          These go to the team that owns the asset. An asset owned by IT sends its tickets to IT, an
+          asset owned by Admin sends them to Admin. To change where an asset’s tickets go, move the
+          asset to another team. If the owning team has been deactivated, the ticket follows the
+          rule below.
         </p>
-        <h3 className="mb-3 text-sm font-semibold text-navy-900">Tickets about an asset, by category</h3>
-        <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {(data.categoryPolicies ?? [])
-            .slice()
-            .sort((a, b) => a.categoryCode.localeCompare(b.categoryCode))
-            .map((policy) => (
-              <Select
-                key={policy.categoryCode}
-                label={policy.categoryCode}
-                htmlFor={`category-handling-${policy.categoryCode}`}
-                value={policy.handlingTeamId}
-                onChange={(teamId) =>
-                  teamId && teamId !== policy.handlingTeamId
-                    ? save(`/categories/${encodeURIComponent(policy.categoryCode)}/teams`, 'PUT', {
-                        handlingTeamId: teamId,
-                        teamIds: policy.teamIds.length ? policy.teamIds : [teamId],
-                        reason: 'Ticket routing changed in Teams',
-                      })
-                    : undefined
-                }
-                options={(data.teams ?? [])
-                  .filter((t) => t.active || t.id === policy.handlingTeamId)
-                  .map((t) => ({ value: t.id, label: t.name }))}
-              />
-            ))}
-        </div>
-        <h3 className="mb-3 text-sm font-semibold text-navy-900">Tickets raised without an asset, by type</h3>
+        <h3 className="mb-1 text-sm font-semibold text-navy-900">Tickets raised without an asset</h3>
+        <p className="mb-4 text-sm text-gray-500">
+          These go by their type. A type with no team chosen goes to IT.
+        </p>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {data.values
             .filter((v) => v.kind === 'TICKET_CATEGORY' && v.active)

@@ -54,6 +54,8 @@ describe('finance review and invoices', { skip: !connection, concurrency: false 
     };
   };
   const state = async () => (await db.query('SELECT * FROM assets WHERE id=$1', [asset.id]))[0];
+  // People with no private asset access: no team and no Finance role, and a Technician.
+  let outsiders: any[] = [];
 
   before(async () => {
     process.env.DATABASE_URL = connection;
@@ -92,6 +94,7 @@ describe('finance review and invoices', { skip: !connection, concurrency: false 
     finance = await user(['FINANCE']);
     owner = await joinTeam(db, await user(['EMPLOYEE']), 'MEMBER', ADM_TEAM_ID);
     stranger = await joinTeam(db, await user(['EMPLOYEE']), 'MEMBER', IT_TEAM_ID);
+    outsiders = [await user(['EMPLOYEE']), await user(['TECHNICIAN'])];
     const refs = {
       CATEGORY: `${tag} category`,
       ASSET_TYPE: `${tag} type`,
@@ -170,6 +173,19 @@ describe('finance review and invoices', { skip: !connection, concurrency: false 
     assert.equal(file.status, 200);
     assert.equal(file.headers.get('content-type'), 'image/png');
     assert.equal((file.body as Buffer).subarray(1, 4).toString(), 'PNG');
+  });
+
+  it('lets the owning team and Finance view the invoice from the asset page, not people without private access', async () => {
+    for (const viewer of [owner, finance]) {
+      const list = await call(viewer, 'GET', `/assets/${asset.id}/invoices`);
+      assert.equal(list.status, 200, JSON.stringify(list.body));
+      assert.ok(list.body.items.some((item: { id: string }) => item.id === invoiceId));
+      assert.equal((await call(viewer, 'GET', `/invoices/${invoiceId}/file`)).status, 200);
+    }
+    for (const outsider of outsiders) {
+      assert.equal((await call(outsider, 'GET', `/invoices/${invoiceId}/file`)).status, 403);
+      assert.notEqual((await call(outsider, 'GET', `/assets/${asset.id}/invoices`)).status, 200);
+    }
   });
 
   it('shows the asset in the finance queue only to Finance', async () => {

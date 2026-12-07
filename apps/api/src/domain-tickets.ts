@@ -160,17 +160,17 @@ export class TicketDomain extends AssetDomain {
       if (data.assetId) {
         // Serialize custody snapshot with return/reassign so the recorded assignment was current.
         const [asset] = await this.db.query(
-          `SELECT a.status,a.owning_team_id,
-                  coalesce(cp.handling_team_id,p.handling_team_id) AS handling_team_id
+          `SELECT a.status,a.owning_team_id,t.active AS owning_team_active
            FROM assets a
-           LEFT JOIN asset_type_policies p ON p.asset_type_code=a.asset_type
-           LEFT JOIN category_policies cp ON cp.category_code=a.category
+           LEFT JOIN teams t ON t.id=a.owning_team_id
            WHERE a.id=$1 FOR UPDATE OF a`,
           [data.assetId],
           c,
         );
         found(asset);
-        teamId = asset.handling_team_id ?? asset.owning_team_id;
+        // A ticket about an asset goes to the team that owns the asset. If that team has been
+        // deactivated, fall through to the by-type rule below (default IT).
+        teamId = asset.owning_team_active ? asset.owning_team_id : null;
         if ((NON_REPORTABLE_STATUSES as readonly string[]).includes(asset.status))
           throw new UnprocessableEntityException(
             'This asset is not in service and cannot be reported',

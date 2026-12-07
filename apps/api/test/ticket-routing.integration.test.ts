@@ -138,6 +138,55 @@ describe('ticket routing PostgreSQL integration', { skip: !connection, concurren
     assert.equal(ticket.teamId, ADM);
   });
 
+  it('owning team wins over the category handling team', async () => {
+    const owned: [string, string][] = [];
+    for (const team of [IT, ADM]) {
+      const asset = await service.createAsset(request(superAdmin), {
+        ...assetInput,
+        description: `${tag} owned device`,
+      });
+      await db.query('UPDATE assets SET owning_team_id=$2 WHERE id=$1', [asset.id, team]);
+      owned.push([asset.id, team]);
+    }
+    // The asset's category says Projects handles it; the owning team still gets the ticket.
+    const [prior] = await db.query(
+      'SELECT handling_team_id FROM category_policies WHERE category_code=$1',
+      [assetInput.category],
+    );
+    await db.query(
+      `INSERT INTO category_policies(category_code,handling_team_id) VALUES($1,$2)
+       ON CONFLICT (category_code) DO UPDATE SET handling_team_id=excluded.handling_team_id`,
+      [assetInput.category, PRJ],
+    );
+    try {
+      for (const [assetId, team] of owned)
+        assert.equal((await report(employee, { assetId })).teamId, team);
+    } finally {
+      if (prior)
+        await db.query('UPDATE category_policies SET handling_team_id=$2 WHERE category_code=$1', [
+          assetInput.category,
+          prior.handling_team_id,
+        ]);
+      else await db.query('DELETE FROM category_policies WHERE category_code=$1', [assetInput.category]);
+    }
+  });
+
+  it('an asset whose owning team is deactivated routes by ticket type', async () => {
+    const letters = Array.from(randomBytes(5), (b) => String.fromCharCode(65 + (b % 26))).join('');
+    const [team] = await db.query(
+      'INSERT INTO teams(code,name,asset_code_prefix) VALUES($1,$2,$1) RETURNING id',
+      [letters, `${tag} retired team`],
+    );
+    const asset = await service.createAsset(request(superAdmin), {
+      ...assetInput,
+      description: `${tag} retired-team device`,
+    });
+    await db.query('UPDATE assets SET owning_team_id=$2 WHERE id=$1', [asset.id, team.id]);
+    await db.query('UPDATE teams SET active=false WHERE id=$1', [team.id]);
+    assert.equal((await report(employee, { assetId: asset.id, category: mappedCategory })).teamId, PRJ);
+    assert.equal((await report(employee, { assetId: asset.id })).teamId, IT);
+  });
+
   it('routes by category mapping, and unmapped categories to IT', async () => {
     assert.equal((await report(employee, { category: mappedCategory })).teamId, PRJ);
     assert.equal((await report(employee)).teamId, IT);

@@ -30,9 +30,10 @@ import { BulkTransfer, ExportRecords, FormTransfer, IMPORT_TOOLS_ENABLED } from 
 import {
   FinanceStatusPanel,
   INVOICE_ACCEPT,
-  INVOICE_MAX_BYTES,
   readDataUrl,
+  useInvoices,
 } from './FinanceReview';
+import { invoiceFileProblem, invoiceFileUrl, mayUploadInvoice } from './invoice-access';
 import {
   useReferences,
   ReferenceSelect,
@@ -146,21 +147,27 @@ function canAssign(asset: Asset) {
 function canTransfer(asset: Asset) {
   return !!asset.currentAssignment && !terminalAssetStatuses.has(asset.status);
 }
+// The sticky Asset column gets a right edge, so text of the next column scrolling under it reads as clipped,
+// not as part of the Asset cell. Phone cards (≤650px) are not sticky, so no edge there.
+const stickyEdgeClass = 'first:shadow-[inset_-1px_0_0_var(--border)] max-[650px]:first:shadow-none';
 /** Verified column: when the asset was last physically checked and how, or "Not checked". */
 function VerifiedCell({ asset }: { asset: Asset }) {
+  // Same font size and line as the other cells (no text-xs), so it shares their baseline and left edge.
+  // Only brand colours exist in the theme: sky = checked recently, yellow = over a year ago, red = never.
+  const dot = 'mr-1.5 inline-block size-1.5 shrink-0 rounded-full align-middle';
   if (!asset.lastVerifiedAt)
-    return <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700"><span className="size-1.5 rounded-full bg-red-600" aria-hidden="true" />Not checked</span>;
+    return <span className="whitespace-nowrap font-medium text-red-700"><span className={cx(dot, 'bg-red-600')} aria-hidden="true" />Not checked</span>;
   const old = Date.now() - new Date(asset.lastVerifiedAt).getTime() > 365 * 864e5;
   const how = asset.lastVerifiedHow === 'PHOTO' ? 'photo' : asset.lastVerifiedHow === 'CYCLE' ? 'stocktake' : 'checked';
   // One line, like the other cells: ● 1 Dec 2026 · photo
   return (
     <span
-      className={cx('inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap', old ? 'text-yellow-800' : 'text-green-800')}
+      className={cx('whitespace-nowrap', old && 'text-yellow-800')}
       title={old ? `Last checked by ${how}, over a year ago` : `Last checked by ${how}`}
     >
-      <span className={cx('size-1.5 shrink-0 rounded-full', old ? 'bg-yellow-500' : 'bg-green-600')} aria-hidden="true" />
+      <span className={cx(dot, old ? 'bg-yellow-500' : 'bg-sky-600')} aria-hidden="true" />
       {displayDate(asset.lastVerifiedAt)}
-      <span className="font-normal text-gray-500">· {old ? `${how}, over a year ago` : how}</span>
+      <span className="text-gray-500"> · {old ? `${how}, over a year ago` : how}</span>
     </span>
   );
 }
@@ -798,7 +805,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
                   {allowedCatalogColumns
                     .filter((column) => visibleColumns.includes(column.key))
                     .map((column) => (
-                      <th key={column.key}>
+                      <th key={column.key} className={stickyEdgeClass}>
                         {column.label}
                         {renderColumnFilter(column)}
                       </th>
@@ -811,7 +818,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
                     {allowedCatalogColumns
                       .filter((column) => visibleColumns.includes(column.key))
                       .map((column) => (
-                        <td key={column.key} data-label={column.label}>
+                        <td key={column.key} data-label={column.label} className={stickyEdgeClass}>
                           {renderColumnValue(asset, column.key)}
                         </td>
                       ))}
@@ -1553,6 +1560,53 @@ const financeKeys = new Set([
   'insuranceExpiry',
   'financePending',
 ]);
+/** Asset fields the edit form may send. */
+const assetBodyFields = [
+  'category',
+  'assetType',
+  'description',
+  'manufacturer',
+  'model',
+  'serialNumber',
+  'barcode',
+  'configuration',
+  'graphics',
+  'ownershipType',
+  'departmentId',
+  'locationId',
+  'status',
+  'condition',
+  'riskLevel',
+  'warrantyExpiry',
+  'amcExpiry',
+  'purchaseDate',
+  'capitalisationDate',
+  'purchaseCost',
+  'residualValue',
+  'usefulLifeYears',
+  'invoiceNumber',
+  'supplier',
+  'insurancePolicyNumber',
+  'insuranceExpiry',
+  'lastAuditDate',
+  'nextAuditDate',
+  'disposalDate',
+  'disposalMethod',
+  'depreciationMethod',
+  'commentType',
+  'dataWipeRequired',
+  'disposalReference',
+  'remarks',
+  'quantity',
+  'quantityUnit',
+];
+/** A field value as the form compares it with the saved asset (dates by day). */
+const comparableValue = (name: string, raw: unknown) =>
+  raw == null
+    ? ''
+    : String(raw)
+        .slice(0, name.endsWith('Date') || name.endsWith('Expiry') ? 10 : undefined)
+        .trim();
 function AssetEditForm({ asset }: { asset?: Asset }) {
   const [baseline] = useState(asset);
   const navigate = useNavigate();
@@ -1579,8 +1633,11 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
   });
   const [amc, setAmc] = useState(asset?.amcApplies ?? false);
   const [validation, setValidation] = useState('');
-  // Invoice chosen on the Create form: read now to fill the finance values, attached after saving.
+  // Invoice chosen on the form. Create: read now to fill the finance values. Create and Edit:
+  // attached after the asset is saved (Edit with no other change attaches it on its own).
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
+  const [invoiceSending, setInvoiceSending] = useState(false);
+  const [invoiceError, setInvoiceError] = useState<unknown>();
   const [invoiceReading, setInvoiceReading] = useState(false);
   const [invoiceNote, setInvoiceNote] = useState<{ tone: 'info' | 'warning'; text: string } | null>(
     null,
@@ -1716,19 +1773,41 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
   const blocked = !financeOnly && ((!baseline && !teamId) || (roomHeld && !values.locationId));
   const editableFields = assetEditableFields.filter((key) => canFinance || !financeKeys.has(key));
   const lockFinance = (name: string) => !canFinance && financeKeys.has(name);
-  const mayAttachInvoice =
-    !baseline && (canFinance || (!!teamId && can(user, 'asset.edit', teamId)));
+  // Create: Finance or the chosen team's editors. Edit: the same rule as the upload API (the
+  // owning team's editors or Finance); people whose edits become change requests cannot attach.
+  const mayAttachInvoice = baseline
+    ? mayUploadInvoice(user, baseline.owningTeamId)
+    : canFinance || (!!teamId && can(user, 'asset.edit', teamId));
+  const currentInvoices = useInvoices(baseline?.id ?? '', false, !!baseline && mayAttachInvoice);
+  // "Attach corrected invoice" on the asset page links here with #asset-invoice.
+  useEffect(() => {
+    if (window.location.hash === '#asset-invoice')
+      document.getElementById('asset-invoice')?.scrollIntoView({ block: 'start' });
+  }, []);
   async function chooseInvoice(file: File | undefined) {
     setInvoiceNote(null);
     setInvoiceFile(null);
+    setInvoiceError(undefined);
     setForeignTotal(null);
     setExchangeRate('');
     if (!file) return;
-    if (file.size > INVOICE_MAX_BYTES) {
-      setInvoiceNote({ tone: 'warning', text: 'Choose a file up to 10 MB.' });
+    const problem = invoiceFileProblem(file);
+    if (problem) {
+      setInvoiceNote({ tone: 'warning', text: problem });
       return;
     }
     setInvoiceFile(file);
+    if (baseline) {
+      // Not read into the form: Finance checks the values against it in Finance review.
+      setInvoiceNote({
+        tone: 'info',
+        text:
+          baseline.financeStatus === 'REJECTED'
+            ? 'The invoice will be attached when you save, and the asset goes back to Finance for review.'
+            : 'The invoice will be attached when you save. Finance reads the values from it.',
+      });
+      return;
+    }
     if (!canFinance) {
       setInvoiceNote({
         tone: 'info',
@@ -1824,9 +1903,52 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
     setValidation('');
     action.reset();
   }
+  /** Edit: whether anything besides an invoice would be sent. */
+  function hasCatalogChanges() {
+    if (!baseline) return true;
+    const changed = assetBodyFields.some(
+      (name) =>
+        !lockFinance(name) &&
+        (!financeOnly || financeKeys.has(name)) &&
+        comparableValue(name, values[name]) !== comparableValue(name, baseline[name]),
+    );
+    if (changed || financeOnly) return changed;
+    return (
+      amc !== !!baseline.amcApplies ||
+      (canChangeTeam && teamId !== baseline.owningTeamId) ||
+      (showAssignee && !!selectedAssignee && selectedAssignee.id !== baseline.currentAssignment?.userId)
+    );
+  }
+  /** Sends the chosen invoice (POST /assets/:id/invoices). False when it failed. */
+  async function attachInvoice(assetId: string) {
+    if (!invoiceFile) return true;
+    setInvoiceSending(true);
+    try {
+      await api(`/assets/${assetId}/invoices`, {
+        method: 'POST',
+        body: { dataUrl: await readDataUrl(invoiceFile), fileName: invoiceFile.name },
+      });
+      void queryClient.invalidateQueries({ queryKey: ['asset-invoices', assetId] });
+      void queryClient.invalidateQueries({ queryKey: ['finance-comments', assetId] });
+      return true;
+    } catch (error) {
+      setInvoiceError(error);
+      return false;
+    } finally {
+      setInvoiceSending(false);
+    }
+  }
   async function submit(event: FormEvent) {
     event.preventDefault();
     setValidation('');
+    setInvoiceError(undefined);
+    // Edit with only a new invoice: attach it, no change reason or catalog save needed.
+    if (baseline && invoiceFile && !hasCatalogChanges()) {
+      if (!(await attachInvoice(baseline.id))) return;
+      await queryClient.invalidateQueries({ queryKey: ['asset', baseline.id] });
+      navigate(`/assets/${baseline.id}`);
+      return;
+    }
     if ((!financeOnly && !values.description.trim()) || (baseline && !values.reason?.trim())) {
       setValidation('Description and change reason must contain text.');
       return;
@@ -1850,45 +1972,7 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
       return;
     }
     const body: Record<string, unknown> = {};
-    const allowed = [
-      'category',
-      'assetType',
-      'description',
-      'manufacturer',
-      'model',
-      'serialNumber',
-      'barcode',
-      'configuration',
-      'graphics',
-      'ownershipType',
-      'departmentId',
-      'locationId',
-      'status',
-      'condition',
-      'riskLevel',
-      'warrantyExpiry',
-      'amcExpiry',
-      'purchaseDate',
-      'capitalisationDate',
-      'purchaseCost',
-      'residualValue',
-      'usefulLifeYears',
-      'invoiceNumber',
-      'supplier',
-      'insurancePolicyNumber',
-      'insuranceExpiry',
-      'lastAuditDate',
-      'nextAuditDate',
-      'disposalDate',
-      'disposalMethod',
-      'depreciationMethod',
-      'commentType',
-      'dataWipeRequired',
-      'disposalReference',
-      'remarks',
-      'quantity',
-      'quantityUnit',
-    ];
+    const allowed = assetBodyFields;
     if (blocked) {
       setValidation(
         roomHeld && !values.locationId
@@ -1921,7 +2005,9 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
           version: baseline.version,
         })
         .catch(() => undefined);
-      if (sent) navigate(`/assets/${sent.id}`);
+      if (!sent) return;
+      if (!(await attachInvoice(sent.id))) return setSavedWithoutInvoice(sent);
+      navigate(`/assets/${sent.id}`);
       return;
     }
     if (!baseline) body.owningTeamId = teamId;
@@ -2004,22 +2090,33 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
     }
     // The assignment above changed the asset after the save, so drop any copy loaded in between
     // (otherwise the asset page would show the old status and no holder until refreshed).
+    // Edit: attach after the assignment, since a resubmission changes the asset's version.
+    if (baseline && !(await attachInvoice(result.id))) return setSavedWithoutInvoice(result);
     await queryClient.invalidateQueries({ queryKey: ['asset', result.id] });
     void queryClient.invalidateQueries({ queryKey: ['/assets'] });
     navigate(`/assets/${result.id}`);
   }
   if (savedWithoutInvoice)
     return (
-      <Panel title="Asset created">
+      <Panel title={baseline ? 'Asset saved' : 'Asset created'}>
         <div className={noticeClass('warning')} role="alert">
-          {savedWithoutInvoice.assetCode} was created, but the invoice could not be attached. Open
-          the asset and upload the invoice again from its Finance &amp; invoices section.
+          {savedWithoutInvoice.assetCode} was {baseline ? 'saved' : 'created'}, but the invoice could
+          not be attached
+          {invoiceError instanceof Error ? `: ${invoiceError.message}` : '.'} Open Edit asset and
+          attach the invoice again.
         </div>
-        <p className="mt-4">
-          <Link className={buttonClass()} to={`/assets/${savedWithoutInvoice.id}`}>
+        <div className={actionsClass}>
+          <Link
+            className={buttonClass()}
+            to={`/assets/${savedWithoutInvoice.id}/edit#asset-invoice`}
+            reloadDocument={!!baseline}
+          >
+            Attach the invoice
+          </Link>
+          <Link className={buttonClass('secondary')} to={`/assets/${savedWithoutInvoice.id}`}>
             Open {savedWithoutInvoice.assetCode}
           </Link>
-        </p>
+        </div>
       </Panel>
     );
   if (savedWithoutAssignment)
@@ -2038,6 +2135,8 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
         </div>
       </Panel>
     );
+  // Edit where the only change is a new invoice: Save just attaches it.
+  const invoiceOnly = !!baseline && !!invoiceFile && !hasCatalogChanges();
   return (
     <>
       <Link className={backLinkClass} to={baseline ? `/assets/${baseline.id}` : '/assets'}>
@@ -2490,26 +2589,53 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
               ? 'Leave unknown values blank. Upload the invoice to fill what it can.'
               : 'Finance fills in these values. They are shown read-only.'}
           </p>
+          {baseline && !mayAttachInvoice ? (
+            <p className="mb-4 text-sm text-gray-500">
+              Only the owning team or Finance can attach an invoice to this asset.
+            </p>
+          ) : null}
           {mayAttachInvoice ? (
-            <div className="mb-4 grid gap-2">
+            <div id="asset-invoice" className="mb-4 grid scroll-mt-24 gap-2">
+              {baseline && currentInvoices.data?.items.length ? (
+                <div className="min-w-0 text-sm text-gray-700">
+                  <span className="font-medium">Current invoice: </span>
+                  <a
+                    href={invoiceFileUrl(currentInvoices.data.items[0].id)}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="break-all text-navy-700 underline underline-offset-2"
+                  >
+                    {currentInvoices.data.items[0].originalName}
+                  </a>{' '}
+                  <span className="text-gray-500">
+                    · {displayDate(currentInvoices.data.items[0].uploadedAt)}
+                    {currentInvoices.data.items.length > 1
+                      ? ` · ${currentInvoices.data.items.length - 1} earlier on the asset page`
+                      : ''}
+                  </span>
+                </div>
+              ) : null}
               <Field
-                label="Invoice (PDF, JPEG or PNG, up to 10 MB)"
-                htmlFor="create-invoice"
+                label={`${baseline && currentInvoices.data?.items.length ? 'Replace invoice' : 'Invoice'} (PDF, JPEG or PNG, up to 10 MB)`}
+                htmlFor="asset-invoice-file"
                 hint={
-                  canFinance
-                    ? 'Cost, invoice number, supplier and purchase date are read from the file. Only empty fields are filled.'
-                    : undefined
+                  baseline
+                    ? 'A new file is added to the asset when you save; earlier invoices stay in its history.'
+                    : canFinance
+                      ? 'Cost, invoice number, supplier and purchase date are read from the file. Only empty fields are filled.'
+                      : undefined
                 }
               >
                 <input
-                  id="create-invoice"
+                  id="asset-invoice-file"
                   type="file"
                   accept={INVOICE_ACCEPT}
                   className={fileInputClass}
-                  disabled={invoiceReading || action.isPending}
+                  disabled={invoiceReading || invoiceSending || action.isPending}
                   onChange={(event) => void chooseInvoice(event.target.files?.[0])}
                 />
               </Field>
+              <ErrorNotice error={savedWithoutInvoice ? undefined : invoiceError} />
               {invoiceReading ? (
                 <div className={noticeClass()} role="status">
                   Reading invoice…
@@ -2661,12 +2787,16 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
             </Field>
           </fieldset>
           {baseline ? (
-            <Field label="Reason for this change" htmlFor="reason">
+            <Field
+              label="Reason for this change"
+              htmlFor="reason"
+              hint={invoiceOnly ? 'Not needed when you only attach an invoice.' : undefined}
+            >
               <textarea
                 id="reason"
                 value={values.reason ?? ''}
                 onChange={(event) => set('reason', event.target.value)}
-                required
+                required={!invoiceOnly}
                 maxLength={5000}
               />
             </Field>
@@ -2681,9 +2811,19 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
           </Link>
           <button
             className={buttonClass()}
-            disabled={action.isPending || refs.isPending || !!refs.error || blocked}
+            disabled={
+              action.isPending || invoiceSending || invoiceReading || refs.isPending || !!refs.error || blocked
+            }
           >
-            {action.isPending ? 'Saving...' : baseline ? 'Save changes' : 'Create asset'}
+            {invoiceSending
+              ? 'Attaching invoice...'
+              : action.isPending
+                ? 'Saving...'
+                : invoiceOnly
+                  ? 'Attach invoice'
+                  : baseline
+                    ? 'Save changes'
+                    : 'Create asset'}
           </button>
         </div>
       </form>

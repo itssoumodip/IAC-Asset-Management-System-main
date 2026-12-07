@@ -1,5 +1,5 @@
 import { formatInr } from '../admin-insights';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
@@ -28,8 +28,10 @@ import {
 import { SubscriptionInvoiceQueue } from './SubscriptionInvoices';
 import { AssetPicture } from './AssetPicture';
 
-export const INVOICE_MAX_BYTES = 10 * 1024 * 1024;
-export const INVOICE_ACCEPT = 'application/pdf,image/jpeg,image/png';
+import { invoiceFileUrl, invoiceStateLabel, mayUploadInvoice, mayViewInvoices } from './invoice-access';
+import { Link } from 'react-router-dom';
+
+export { INVOICE_ACCEPT, INVOICE_MAX_BYTES } from './invoice-access';
 
 export function FinanceBadge({
   asset,
@@ -52,9 +54,10 @@ export function readDataUrl(file: File): Promise<string> {
   });
 }
 
-const useInvoices = (assetId: string, watchForUpdates = false) =>
+export const useInvoices = (assetId: string, watchForUpdates = false, enabled = true) =>
   useQuery({
     queryKey: ['asset-invoices', assetId],
+    enabled,
     queryFn: ({ signal }) =>
       api<{ items: InvoiceMeta[] }>(`/assets/${assetId}/invoices`, { signal }),
     // Keep checking while the worker is still reading the newest invoice.
@@ -71,7 +74,7 @@ export function InvoicePreview({ invoice, height }: { invoice: InvoiceMeta; heig
   return (
     <Suspense fallback={<Loading label="Opening invoice…" />}>
       <InvoiceViewer
-        src={`/api/v1/invoices/${invoice.id}/file`}
+        src={invoiceFileUrl(invoice.id)}
         name={invoice.originalName}
         mime={invoice.mime}
         height={height}
@@ -96,37 +99,22 @@ function ExtractionNote({ invoice }: { invoice: InvoiceMeta }) {
   return null;
 }
 
-/** Status badge, invoice upload and resubmit control shown on the asset detail page. */
+/**
+ * Finance status, the asset's invoices (each can be viewed in place or opened in a new tab) and the
+ * Finance discussion on the asset detail page. Invoices are attached or replaced from Edit asset.
+ */
 export function FinanceStatusPanel({ asset }: { asset: Asset }) {
   const { user } = useSession();
   const team = asset.owningTeamId ?? undefined;
-  const mayUpload = can(user, 'asset.edit', team) || can(user, 'asset.finance_edit');
-  const invoices = useInvoices(asset.id);
+  const mayUpload = mayUploadInvoice(user, team);
+  const mayView = mayViewInvoices(user, team);
+  const invoices = useInvoices(asset.id, false, !!asset.financeStatus && mayView);
   const queryClient = useQueryClient();
   const action = useAction();
-  const [error, setError] = useState<unknown>();
-  const [busy, setBusy] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  if (!asset.financeStatus || (!can(user, 'asset.view_private') && !mayUpload)) return null;
+  const [viewing, setViewing] = useState<string>();
+  if (!asset.financeStatus || !mayView) return null;
   const refresh = () => void queryClient.invalidateQueries();
-  async function upload(file: File | undefined) {
-    if (!file) return;
-    setError(undefined);
-    if (file.size > INVOICE_MAX_BYTES) return setError(new Error('Choose a file up to 10 MB'));
-    setBusy(true);
-    try {
-      await api(`/assets/${asset.id}/invoices`, {
-        method: 'POST',
-        body: { dataUrl: await readDataUrl(file), fileName: file.name },
-      });
-      refresh();
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-      if (input.current) input.current.value = '';
-    }
-  }
+  const editInvoiceHref = `/assets/${asset.id}/edit#asset-invoice`;
   return (
     <Panel title="Finance & invoices" className="finance-status-panel">
       <p>
@@ -137,66 +125,86 @@ export function FinanceStatusPanel({ asset }: { asset: Asset }) {
           <strong>Finance sent this back</strong>
           <p>{asset.financeRejectionReason}</p>
           <p className="mt-2 text-sm">
-            Uploading a corrected invoice automatically resubmits this asset to Finance.
+            Attaching a corrected invoice in Edit asset automatically resubmits this asset to Finance.
           </p>
           {mayUpload ? (
-            <button
-              type="button"
-              className={buttonClass('primary', 'sm')}
-              disabled={action.isPending}
-              onClick={() =>
-                void action
-                  .mutateAsync({ path: `/finance/assets/${asset.id}/resubmit` })
-                  .then(refresh, () => undefined)
-              }
-            >
-              Resubmit for review
-            </button>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Link className={buttonClass('secondary', 'sm')} to={editInvoiceHref}>
+                Attach corrected invoice
+              </Link>
+              <button
+                type="button"
+                className={buttonClass('primary', 'sm')}
+                disabled={action.isPending}
+                onClick={() =>
+                  void action
+                    .mutateAsync({ path: `/finance/assets/${asset.id}/resubmit` })
+                    .then(refresh, () => undefined)
+                }
+              >
+                Resubmit for review
+              </button>
+            </div>
           ) : null}
         </div>
       ) : null}
-      <ErrorNotice error={error ?? action.error} />
-      {invoices.data?.items.length ? (
-        <ul className="invoice-list">
-          {invoices.data.items.map((invoice) => (
-            <li key={invoice.id}>
-              <a href={`/api/v1/invoices/${invoice.id}/file`} target="_blank" rel="noreferrer">
-                {invoice.originalName}
-              </a>{' '}
-              <span className="muted">
-                {displayDate(invoice.uploadedAt)} ·{' '}
-                {invoice.extractionState === 'PENDING'
-                  ? 'Reading invoice…'
-                  : invoice.extractionState === 'DONE'
-                    ? 'Fields read'
-                    : 'Needs manual entry'}
-              </span>
-            </li>
-          ))}
+      <ErrorNotice error={action.error ?? invoices.error} />
+      {invoices.isPending ? (
+        <Loading label="Loading invoices…" />
+      ) : invoices.data?.items.length ? (
+        <ul className="mt-3 grid gap-2" aria-label="Invoices">
+          {invoices.data.items.map((invoice) => {
+            const open = viewing === invoice.id;
+            return (
+              <li key={invoice.id} className="min-w-0 rounded-lg border border-gray-200 p-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <div className="min-w-0 flex-1 basis-48">
+                    <a
+                      href={invoiceFileUrl(invoice.id)}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      title="Open the invoice in a new tab"
+                      className="break-all font-medium text-navy-700 underline underline-offset-2"
+                    >
+                      {invoice.originalName}
+                    </a>
+                    <p className="mt-0.5 text-xs text-gray-500">
+                      {displayDate(invoice.uploadedAt)} · {invoiceStateLabel(invoice.extractionState)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className={buttonClass('secondary', 'sm')}
+                    aria-expanded={open}
+                    aria-controls={`invoice-preview-${invoice.id}`}
+                    onClick={() => setViewing(open ? undefined : invoice.id)}
+                  >
+                    {open ? 'Hide invoice' : 'View invoice'}
+                  </button>
+                </div>
+                {open ? (
+                  <div id={`invoice-preview-${invoice.id}`} className="mt-3 min-w-0">
+                    <InvoicePreview invoice={invoice} height="70vh" />
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
-      ) : (
-        <p className="muted">No invoice uploaded yet.</p>
+      ) : invoices.error ? null : (
+        <p className="muted">
+          No invoice uploaded yet.
+          {mayUpload ? (
+            <>
+              {' '}
+              <Link className="text-navy-700 underline underline-offset-2" to={editInvoiceHref}>
+                Attach it in Edit asset
+              </Link>
+              .
+            </>
+          ) : null}
+        </p>
       )}
-      {mayUpload ? (
-        <div className={actionsClass}>
-          <input
-            ref={input}
-            id={`invoice-file-${asset.id}`}
-            type="file"
-            accept={INVOICE_ACCEPT}
-            hidden
-            onChange={(event) => void upload(event.target.files?.[0])}
-          />
-          <button
-            type="button"
-            className={buttonClass('secondary')}
-            disabled={busy}
-            onClick={() => input.current?.click()}
-          >
-            {busy ? 'Uploading…' : 'Upload invoice'}
-          </button>
-        </div>
-      ) : null}
       <FinanceConversation assetId={asset.id} teamId={team} />
     </Panel>
   );
