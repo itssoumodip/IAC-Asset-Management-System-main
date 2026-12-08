@@ -266,7 +266,7 @@ export function Inventory() {
         }}
       />
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        <StatTile label="Total assets" value={totals.total.toLocaleString('en-IN')} detail="In this view" to="/assets" />
+        <StatTile label="Total assets" value={totals.total.toLocaleString('en-IN')} detail="Every status, counted by piece" to="/assets" />
         <StatTile
           label="Available"
           value={(totals.inStore + totals.ready).toLocaleString('en-IN')}
@@ -328,7 +328,7 @@ export function Inventory() {
                 { label: 'In store', value: totals.inStore, to: '/assets?status=In%20Store' },
                 { label: 'Ready to assign', value: totals.ready, to: '/assets?status=Ready%20to%20Assign' },
                 { label: 'With staff', value: totals.assigned, to: '/assets?status=In%20Use,Assigned' },
-                { label: 'Other (repair, retired…)', value: totals.other },
+                { label: 'Other (broken, repair, sold, disposed, lost)', value: totals.other },
               ]}
             />
           </Card>

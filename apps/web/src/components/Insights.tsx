@@ -461,7 +461,13 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
       ) : null}
       {variant !== 'employee' ? (
         <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <StatTile label="Assets in use or in store" value={plain(d.live)} detail={`${plain(d.total)} ${fy ? `bought in ${fyText(fy)}` : 'on the register'}`} to={allLink} />
+          {/* Counts pieces (61 chairs = 61). "In service" = every status except sold, disposed, lost, retired, scrapped or stolen. */}
+          <StatTile
+            label="Assets in service"
+            value={plain(d.live)}
+            detail={`${plain(d.total)} ${fy ? `bought in ${fyText(fy)}` : 'on the register'}, ${plain(d.total - d.live)} sold, disposed or lost`}
+            to={allLink}
+          />
           <StatTile label="Held by people" value={plain(d.custody.held)} detail={d.multiHolders === 1 ? '1 person holds more than one' : `${plain(d.multiHolders)} people hold more than one`} />
           <StatTile label="Warranty ending in 90 days" value={plain(d.warranty.within30 + d.warranty.within90)} detail={`${plain(d.warranty.expired)} already expired`} />
           <StatTile

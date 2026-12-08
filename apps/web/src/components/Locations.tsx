@@ -276,14 +276,14 @@ function LocationInsights({ nodes, team }: { nodes: LocationTreeNode[]; team: st
         <StatTile
           label="Assets placed"
           value={placed.toLocaleString('en-IN')}
-          detail={team ? 'This team, all sites' : 'Across all sites'}
+          detail={team ? 'This team, any status' : 'Have a location, any status'}
           to={team ? `/assets?owningTeamId=${team}` : '/assets'}
         />
         {team ? null : (
           <StatTile
             label="No location"
             value={noLocation == null ? '—' : noLocation.toLocaleString('en-IN')}
-            detail="Assets to place"
+            detail="In service, need a location"
           />
         )}
         <StatTile label="Stores & racks" value={stores.toLocaleString('en-IN')} detail="Places stock is kept" />
