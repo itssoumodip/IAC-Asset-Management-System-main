@@ -86,7 +86,7 @@ WITH RECURSIVE up AS (
   UNION ALL SELECT up.id, l.id, l.code, l.parent_id FROM up JOIN locations l ON l.id = up.parent_id
 ), root AS (SELECT DISTINCT ON (id) id, code FROM up WHERE parent_id IS NULL)
 SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.asset_code), '[]'::jsonb) FROM (
-  SELECT a.id, a.asset_code, a.description, a.category, a.asset_type, a.model, a.serial_number,
+  SELECT a.id, a.asset_code, a.description, a.category, a.asset_type, a.manufacturer, a.model, a.serial_number, a.remarks,
          a.status, a.finance_status, a.purchase_cost, a.purchase_date, a.capitalisation_date,
          a.invoice_number, a.supplier, a.useful_life_years, a.depreciation_method, a.quantity,
          a.removed_at IS NOT NULL AS removed, a.removed_reason, a.legacy_metadata,
