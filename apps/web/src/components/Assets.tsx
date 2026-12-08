@@ -805,7 +805,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
                   {allowedCatalogColumns
                     .filter((column) => visibleColumns.includes(column.key))
                     .map((column) => (
-                      <th key={column.key} className={stickyEdgeClass}>
+                      <th key={column.key} data-column={column.key} className={stickyEdgeClass}>
                         {column.label}
                         {renderColumnFilter(column)}
                       </th>
@@ -818,7 +818,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
                     {allowedCatalogColumns
                       .filter((column) => visibleColumns.includes(column.key))
                       .map((column) => (
-                        <td key={column.key} data-label={column.label} className={stickyEdgeClass}>
+                        <td key={column.key} data-label={column.label} data-column={column.key} className={stickyEdgeClass}>
                           {renderColumnValue(asset, column.key)}
                         </td>
                       ))}

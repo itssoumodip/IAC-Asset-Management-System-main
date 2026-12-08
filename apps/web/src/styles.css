@@ -3818,6 +3818,9 @@ main details > summary:hover {
   max-width: none;
   width: 34%;
 }
+.asset-catalog-table [data-column='manufacturer'] {
+  padding-left: 28px !important;
+}
 .asset-table td {
   padding: 12px 14px;
 }
