@@ -141,6 +141,14 @@ const listQuery = z
 export function canManageSubscriptions(actor: Pick<Actor, 'roles' | 'teams'>) {
   return actor.roles.includes('SUPER_ADMIN') || (actor.teams ?? []).some((t) => t.teamId === IT_TEAM_ID);
 }
+/**
+ * Who may see a subscription's invoices (list, amounts, files, totals, billing periods): the IT
+ * team and Super Admin (who manage subscriptions), Finance, and Auditors (read-only, as audit
+ * evidence). Executives, the responsible person and the people who use a subscription may not.
+ */
+export function canViewInvoices(actor: Pick<Actor, 'roles' | 'teams'>) {
+  return canManageSubscriptions(actor) || actor.roles.includes('FINANCE') || actor.roles.includes('AUDITOR');
+}
 export function canViewSubscriptions(actor: Actor) {
   return canManageSubscriptions(actor) || can(actor, 'report.view') || can(actor, 'asset.finance_edit');
 }
@@ -506,6 +514,8 @@ export class SubscriptionService {
         history: people.filter((r: any) => r.ended_at).map(mapPerson),
         access,
         canManage: manage,
+        // Whether the Invoices panel is shown (the invoices API checks the same rule).
+        canViewInvoices: canViewInvoices(req.user),
         // Which fields the form should show read-only for this person.
         lockedFields: [...locked],
       },

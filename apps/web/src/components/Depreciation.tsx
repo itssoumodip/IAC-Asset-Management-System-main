@@ -21,6 +21,7 @@ import {
   cx,
 } from './ui';
 import { AssetPicture } from './AssetPicture';
+import { depreciationHref } from '../finance-dashboard';
 
 interface DepreciationRow {
   id: string;
@@ -109,6 +110,11 @@ export function Depreciation() {
         eyebrow="FINANCE & REPORTS"
         title="Depreciation"
         description="Per-asset purchase date, capitalisation date, method, rate, current value and depreciated value. Run by period."
+        action={
+          <Link to={depreciationHref()} className={buttonClass('secondary')}>
+            Depreciation report (both books)
+          </Link>
+        }
       />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <p className="muted">Manage reusable calculation rules and rates.</p>

@@ -24,6 +24,7 @@ import {
 } from './RoleDashboards';
 import { Badge, ErrorNotice, Loading, buttonClass, cx, displayDate } from './ui';
 import { AssetPicture } from './AssetPicture';
+import { DepreciationSection } from './FinanceDashboard';
 
 interface Summary {
   assets?: {
@@ -148,13 +149,15 @@ function AttentionRows({
  * Each role dashboard in the same order: title, asset insights (charts over the assets that
  * person may see), the role's own panels, warranty / subscriptions, and support tickets last.
  */
-function withInsights(dashboard: ReactNode, variant: InsightsVariant) {
+function withInsights(dashboard: ReactNode, variant: InsightsVariant, financeDashboard?: ReactNode) {
   return (
     <DashboardSlots.Provider
       value={{
         top: <AssetInsights variant={variant} />,
         extras: (
           <>
+            {/* The depreciation report, for those who may see it, ahead of the other cards. */}
+            {financeDashboard}
             {/* Warranty, AMC and insurance needing attention; hides itself for people without access. */}
             <AssetCareCard />
             {/* Subscriptions for those who may view them (IT, admins, Finance, leadership, auditors). */}
@@ -168,23 +171,38 @@ function withInsights(dashboard: ReactNode, variant: InsightsVariant) {
   );
 }
 
+/**
+ * The home page for the person's role (most specific role first). Finance, Executive, Auditor and
+ * super admin also get the full depreciation report (both books) on this same page.
+ */
 export function UserDashboard() {
   const { user } = useSession();
   // Development only: preview another role's dashboard with ?as=<role> (team, finance, store…).
   if (import.meta.env.DEV) {
     const as = new URLSearchParams(window.location.search).get('as');
-  if (as === 'overview') return (
-    <OverviewDashboard
-      assetCare={<AssetCareCard />}
-      subscriptions={<SubscriptionsCard />}
-      assetInsights={<AssetInsights variant="overview" pickers={false} />}
-    />
-  );
-  if (as === 'team') return withInsights(<TeamDashboard />, 'team');
+    if (as === 'overview')
+      return (
+        <OverviewDashboard
+          assetCare={<AssetCareCard />}
+          subscriptions={<SubscriptionsCard />}
+          assetInsights={<AssetInsights variant="overview" pickers={false} />}
+          financeDashboard={
+            can(user, 'finance.dashboard_view')
+              ? () => <DepreciationSection />
+              : undefined
+          }
+        />
+      );
+    if (as === 'team') return withInsights(<TeamDashboard />, 'team');
     if (as === 'employee') return withInsights(<EmployeeDashboard />, 'employee');
-    if (as === 'finance') return withInsights(<FinanceDashboard />, 'finance');
+    if (as === 'finance') return withInsights(<FinanceDashboard />, 'finance', <DepreciationSection />);
     if (as === 'store') return withInsights(<StoreDashboard />, 'store');
-    if (as === 'auditor') return withInsights(<AuditorDashboard />, 'auditor');
+    if (as === 'auditor')
+      return withInsights(
+        <AuditorDashboard />,
+        'auditor',
+        can(user, 'finance.dashboard_view') ? <DepreciationSection /> : undefined,
+      );
     if (as === 'insurer') return withInsights(<InsurerDashboard />, 'insurer');
     if (as === 'procurement') return withInsights(<ProcurementDashboard />, 'procurement');
   }
@@ -193,17 +211,26 @@ export function UserDashboard() {
   // Finance and Auditor can also open warranty reporting (report.view), but their dashboard
   // fits their daily work better than the organisation overview.
   const overview = roles.includes('SUPER_ADMIN') || roles.includes('EXECUTIVE');
-  if (!overview && roles.includes('FINANCE')) return withInsights(<FinanceDashboard />, 'finance');
+  if (!overview && roles.includes('FINANCE')) return withInsights(<FinanceDashboard />, 'finance', <DepreciationSection />);
   if (!overview && roles.includes('AUDITOR') && !can(user, 'ticket.work'))
-    return withInsights(<AuditorDashboard />, 'auditor');
+    return withInsights(
+      <AuditorDashboard />,
+      'auditor',
+      can(user, 'finance.dashboard_view') ? <DepreciationSection /> : undefined,
+    );
   if (can(user, 'report.view')) return (
     <OverviewDashboard
       assetCare={<AssetCareCard />}
       subscriptions={<SubscriptionsCard />}
       assetInsights={<AssetInsights variant="overview" pickers={false} />}
+      financeDashboard={
+        can(user, 'finance.dashboard_view')
+          ? () => <DepreciationSection />
+          : undefined
+      }
     />
   );
-  if (roles.includes('FINANCE')) return withInsights(<FinanceDashboard />, 'finance');
+  if (roles.includes('FINANCE')) return withInsights(<FinanceDashboard />, 'finance', <DepreciationSection />);
   if (can(user, 'ticket.work')) return withInsights(<TeamDashboard />, 'team');
   if (roles.includes('STORE')) return withInsights(<StoreDashboard />, 'store');
   if (roles.includes('PROCUREMENT')) return withInsights(<ProcurementDashboard />, 'procurement');

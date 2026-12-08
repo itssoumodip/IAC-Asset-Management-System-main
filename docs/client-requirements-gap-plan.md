@@ -16,7 +16,7 @@ Source: client spec (Zoho "Asset Management 2.0" demo comparison). Checked again
 | 6 | Transfer approval + receiving-user confirmation | **Partial** | Receiver confirms (pending verification). No approver step before transfer |
 | 7 | Depreciation starts at first assignment, never restarts | **Missing** | Method and useful life stored; no calculation, no auto start date |
 | 8 | Purchase date vs capitalisation (first-use) date | **Partial** | Purchase date exists; first-use date does not |
-| 9 | Companies Act / Income Tax depreciation + register export | **Missing** | Needs client answers on methods, rates, format |
+| 9 | Companies Act / Income Tax depreciation + register export | **Exists; Finance confirmation pending** | Schedule II and Income Tax block calculations, yearly schedules, data-gap reporting, Excel export and year close/reopen are implemented. Entity applicability, rates, useful lives and opening WDV still need Finance confirmation. |
 | 10 | User periodic verification (email, confirm, escalation) | **Partial** | Employee confirms on assignment only. No periodic cycle or escalation |
 | 11 | Auditor verification + user-vs-auditor gap report | **Partial** | `last_audit_date` field only. No auditor scan flow or report |
 | 12 | Unit-level furniture tracking with history | **Partial** | Movement and assignment history exist; needs Unit level from item 3 |
@@ -100,7 +100,7 @@ One opencode prompt at a time; check each result before starting the next.
 | 4 | Phase 4: periodic user verification with escalation, auditor scan mode, user-vs-auditor gap report | Escalation rule | Waiting |
 | 5 | Request cart: product catalog, cart, approvals, fulfil | No | Not started (earlier attempt deleted) |
 | 6 | Phase 5: transfer approval, preventive maintenance, warranty/AMC emails, location dashboard | No | Not started |
-| 7 | Phase 3: depreciation and fixed asset register | Method, rates, format | Waiting |
+| 7 | Phase 3: depreciation and fixed asset register | Entity applicability, rates, useful lives, opening WDV | Implemented in the Finance dashboard; confirmation and reconciliation remain |
 
 **Ask the client now:** (1) exact Insurer fields; (2) who is notified, and after how many days, when a user does not confirm; (3) depreciation method (SLM/WDV), rates and register format.
 

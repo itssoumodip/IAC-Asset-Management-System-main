@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { useAction } from '../hooks';
+import { FinanceBookSettings } from './FinanceBookSettings';
 import { useReferences } from './References';
 import {
   Checkbox,
@@ -133,22 +134,13 @@ export function DepreciationSettings() {
   const teams = refs.data?.teams?.filter((team) => team.active) ?? [];
   const categories =
     refs.data?.values.filter((value) => value.kind === 'CATEGORY' && value.active) ?? [];
-  const codePreview =
-    form.label
-      .normalize('NFD')
-      .replaceAll(/[\u0300-\u036f]/g, '')
-      .toUpperCase()
-      .replaceAll(/[^A-Z0-9]+/g, '_')
-      .replaceAll(/^_+|_+$/g, '')
-      .slice(0, 75) || 'METHOD';
 
   return (
     <>
       {confirmDialog}
       <PageTitle
         eyebrow="FINANCE & REPORTS / SETTINGS"
-        title="Depreciation methods"
-        description="Finance and Super Admin can create reusable methods, set calculation rules and rates, and scope them to asset categories and teams."
+        title="Depreciation settings"
       />
       <ErrorNotice error={action.error ?? query.error} retry={() => void query.refetch()} />
       {message ? (
@@ -267,15 +259,7 @@ export function DepreciationSettings() {
                   onChange={(event) => setForm({ ...form, ratePercent: event.target.value })}
                 />
               </Field>
-            ) : form.calculationType === 'NONE' ? (
-              <p className="muted small-text">
-                Assets with this method keep their full cost; the yearly run skips them.
-              </p>
-            ) : (
-              <p className="muted small-text">
-                SLM uses the asset’s useful life and residual value to calculate the annual charge.
-              </p>
-            )}
+            ) : null}
             <Field label="Asset category" htmlFor="method-category">
               <Select
                 label=""
@@ -303,11 +287,6 @@ export function DepreciationSettings() {
                 ]}
               />
             </Field>
-            {!editing ? (
-              <p className="muted small-text">
-                Generated method code: <code>{codePreview}</code> (a number is added if needed)
-              </p>
-            ) : null}
             {editing ? (
               <Checkbox
                 label="Available for new asset assignments"
@@ -337,6 +316,7 @@ export function DepreciationSettings() {
           </form>
         </Panel>
       </div>
+      <FinanceBookSettings />
     </>
   );
 }

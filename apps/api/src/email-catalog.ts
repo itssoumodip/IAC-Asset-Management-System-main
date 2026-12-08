@@ -277,6 +277,20 @@ Please attach a corrected invoice on the subscription page: {{link}}
 ${SIGN_OFF}`,
     },
   },
+  {
+    key: 'subscription_invoice_missing', name: 'Subscription invoice missing', to: 'The IT team',
+    when: 'A billing period of a subscription ends with no invoice attached', group: 'Subscriptions', defaultEnabled: false,
+    template: {
+      subject: 'Invoice missing: {{subscription}} ({{period}})',
+      body: `Hello,
+
+No invoice has been attached for {{subscription}} for the billing period {{period}}.
+
+Please get the invoice from the vendor and attach it on the subscription page, so Finance can approve it: {{link}}
+
+${SIGN_OFF}`,
+    },
+  },
 
   /* ---------------------------------------------------------------- administration */
   {

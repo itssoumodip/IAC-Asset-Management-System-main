@@ -463,6 +463,8 @@ export function PairedColumnChart({
   const magnitude = 10 ** Math.floor(Math.log10(max));
   const niceMax = [1, 2, 4, 5, 10].map((m) => m * magnitude).find((v) => v >= max)!;
   const ticks = niceMax % 2 === 0 ? [niceMax, niceMax / 2, 0] : [niceMax, 0];
+  const tickLabels = ticks.map((value) => ({ value, label: value.toLocaleString('en-IN') }));
+  const axisWidth = Math.max(24, ...tickLabels.map(({ label }) => label.length * 6));
   const top = (v: number) => `${(1 - v / niceMax) * 100}%`;
   const height = (v: number) => (v ? `${Math.max(2, (v / niceMax) * 100)}%` : '0%');
   const last = points.length - 1;
@@ -482,10 +484,13 @@ export function PairedColumnChart({
         ))}
       </div>
       <div className="flex gap-2">
-        <div className="relative h-44 w-6 shrink-0 text-[10px] text-gray-400 tabular-nums">
-          {ticks.map((t) => (
-            <span key={t} className="absolute right-0 -translate-y-1/2" style={{ top: top(t) }}>
-              {t.toLocaleString('en-IN')}
+        <div
+          className="relative h-44 shrink-0 text-right text-[10px] text-gray-400 tabular-nums"
+          style={{ width: axisWidth }}
+        >
+          {tickLabels.map(({ value, label }) => (
+            <span key={value} className="absolute right-0 -translate-y-1/2" style={{ top: top(value) }}>
+              {label}
             </span>
           ))}
         </div>
@@ -545,13 +550,14 @@ export function PairedColumnChart({
           </div>
         </div>
       </div>
-      <div className="mt-1.5 ml-8 flex">
+      <div className="mt-1.5 flex" style={{ marginLeft: axisWidth + 8 }}>
         {points.map((p, i) => (
           <span
             key={p.key}
-            className="flex-1 text-center text-[10px] whitespace-nowrap text-gray-400"
+            className="min-w-0 flex-1 text-center text-[10px] leading-tight text-gray-400"
+            title={p.label}
           >
-            {i % 2 === last % 2 ? p.label : ''}
+            {points.length <= 4 || i % 2 === last % 2 ? p.label : ''}
           </span>
         ))}
       </div>

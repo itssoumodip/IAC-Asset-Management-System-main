@@ -11,6 +11,7 @@ import { BarList, Card, EmptyChart, StatTile } from './charts';
 import { Badge, ErrorNotice, Loading, buttonClass, displayDate } from './ui';
 import { AssetPicture } from './AssetPicture';
 import { useCareSummary } from './AssetCare';
+import { currentFy, depreciationHref, financeQuery, fyLabel, type FinanceSummary } from '../finance-dashboard';
 
 /*
   Dashboards for the global roles that are not Super Admin / Executive / team members:
@@ -18,6 +19,7 @@ import { useCareSummary } from './AssetCare';
 */
 
 const plain = (n: number) => n.toLocaleString('en-IN');
+const financeMoney = (n: number | null | undefined) => (n == null ? '—' : inrShort(n));
 const viewLink = (to: string, label = 'Open') => (
   <Link to={to} className="text-xs font-medium text-navy-700 no-underline hover:underline">
     {label}
@@ -74,7 +76,9 @@ function MyItemsStrip() {
     // Exactly what this person holds (not the first page of everything they can see).
     queryKey: ['my-assets', user?.id],
     queryFn: ({ signal }) =>
-      api<{ items: Asset[] }>(`/assets?holderId=${encodeURIComponent(user?.id ?? '')}&limit=100`, { signal }),
+      api<{ items: Asset[] }>(`/assets?holderId=${encodeURIComponent(user?.id ?? '')}&limit=100`, {
+        signal,
+      }),
     enabled: !!user?.id,
   });
   const mine = (assets.data?.items ?? []).filter((a) => a.currentAssignment?.userId === user?.id);
@@ -100,6 +104,25 @@ function MyItemsStrip() {
   );
 }
 
+function AttentionLink({ label, count, to }: { label: string; count: number | null; to: string }) {
+  return (
+    <li>
+      <Link
+        to={to}
+        className="flex items-center gap-3 py-2 text-sm no-underline hover:text-navy-700"
+      >
+        <span className="flex-1 text-gray-700">{label}</span>
+        <span className={`tabular-nums font-semibold ${count ? 'text-red-700' : 'text-gray-500'}`}>
+          {count == null ? '—' : plain(count)}
+        </span>
+        <span aria-hidden="true" className="text-gray-400">
+          ›
+        </span>
+      </Link>
+    </li>
+  );
+}
+
 interface FinanceItem {
   id: string;
   assetCode: string;
@@ -111,6 +134,13 @@ interface FinanceItem {
   createdAt: string;
 }
 type Page<T> = { items: T[]; nextCursor: string | null };
+interface FinanceQueueSummary {
+  pending: number;
+  rejected: number;
+  blockers: { noCost: number; noInvoice: number; readingInvoice: number; manualEntry: number };
+  pendingValue: number;
+  oldestWaitDays: number | null;
+}
 
 export function FinanceDashboard() {
   const pending = useQuery({
@@ -123,37 +153,66 @@ export function FinanceDashboard() {
     queryFn: ({ signal }) =>
       api<Page<FinanceItem>>('/finance/queue?status=REJECTED&limit=50', { signal }),
   });
-  const values = useQuery({
-    queryKey: ['finance-dash', 'depreciation'],
-    queryFn: ({ signal }) =>
-      api<{ items: { purchaseCost: number | null; currentValue: number; category: string }[] }>(
-        '/depreciation',
-        { signal },
-      ),
+  const queueSummary = useQuery({
+    queryKey: ['finance-dash', 'queue-summary'],
+    queryFn: ({ signal }) => api<FinanceQueueSummary>('/finance/summary', { signal }),
+    refetchInterval: 30000,
   });
-  const count = (p: typeof pending) =>
-    `${p.data?.items.length ?? 0}${p.data?.nextCursor ? '+' : ''}`;
+  const fy = currentFy(new Date());
+  const books = useQuery({
+    queryKey: ['finance-dash', 'books', fy],
+    queryFn: ({ signal }) =>
+      api<FinanceSummary>(`/finance-dashboard/summary${financeQuery({ fy })}`, { signal }),
+  });
+  const subscriptionInvoices = useQuery({
+    queryKey: ['finance-dash', 'subscription-invoices'],
+    queryFn: ({ signal }) =>
+      api<{ items: unknown[] }>('/finance/subscription-invoices?status=PENDING', { signal }),
+  });
+  const missingSubscriptionInvoices = useQuery({
+    queryKey: ['finance-dash', 'missing-subscription-invoices'],
+    queryFn: ({ signal }) =>
+      api<{ items: { missing: unknown[] }[] }>('/finance/subscription-invoices/missing', {
+        signal,
+      }),
+  });
   const waiting = pending.data?.items ?? [];
-  const missingCost = waiting.filter((i) => i.missingCost).length;
-  const noInvoice = waiting.filter((i) => i.missingInvoice).length;
-  const totalCost = (values.data?.items ?? []).reduce((s, r) => s + (r.purchaseCost ?? 0), 0);
-  const totalValue = (values.data?.items ?? []).reduce((s, r) => s + (r.currentValue ?? 0), 0);
-  const byCategory = new Map<string, number>();
-  for (const r of values.data?.items ?? [])
-    byCategory.set(r.category, (byCategory.get(r.category) ?? 0) + (r.purchaseCost ?? 0));
+  const missingCost =
+    queueSummary.data?.blockers.noCost ?? waiting.filter((i) => i.missingCost).length;
+  const noInvoice =
+    queueSummary.data?.blockers.noInvoice ?? waiting.filter((i) => i.missingInvoice).length;
+  const pendingSubscriptionCount = subscriptionInvoices.data?.items.length ?? 0;
+  const missingPeriods = (missingSubscriptionInvoices.data?.items ?? []).reduce(
+    (n, s) => n + s.missing.length,
+    0,
+  );
+  const bookGaps = books.data?.notIncluded.COMPANIES.count ?? 0;
+  const pendingAssets = queueSummary.data?.pending ?? waiting.length;
+  const rejectedAssets = queueSummary.data?.rejected ?? rejected.data?.items.length ?? 0;
+  const attentionReady =
+    !queueSummary.isPending &&
+    !subscriptionInvoices.isPending &&
+    !missingSubscriptionInvoices.isPending &&
+    !books.isPending;
+  const needsAttention =
+    pendingAssets > 0 ||
+    pendingSubscriptionCount > 0 ||
+    missingPeriods > 0 ||
+    bookGaps > 0 ||
+    (books.data?.openingMissingBlocks.length ?? 0) > 0;
 
   return (
     <Shell
       title="Finance"
       line={summaryLine([
-        { label: 'waiting for your review', count: waiting.length },
+        { label: 'waiting for your review', count: pendingAssets },
         { label: 'without a cost', count: missingCost },
-        { label: 'sent back to teams', count: rejected.data?.items.length ?? 0 },
+        { label: 'sent back to teams', count: rejectedAssets },
       ])}
       actions={
         <>
-          <Link to="/depreciation" className={buttonClass('secondary')}>
-            Depreciation
+          <Link to={depreciationHref()} className={buttonClass('secondary')}>
+            Depreciation report
           </Link>
           <Link to="/finance" className={buttonClass()}>
             Review queue
@@ -161,7 +220,24 @@ export function FinanceDashboard() {
         </>
       }
     >
-      <ErrorNotice error={pending.error ?? rejected.error ?? values.error} />
+      <ErrorNotice
+        error={
+          pending.error ??
+          rejected.error ??
+          queueSummary.error ??
+          books.error ??
+          subscriptionInvoices.error ??
+          missingSubscriptionInvoices.error
+        }
+        retry={() => {
+          void pending.refetch();
+          void rejected.refetch();
+          void queueSummary.refetch();
+          void books.refetch();
+          void subscriptionInvoices.refetch();
+          void missingSubscriptionInvoices.refetch();
+        }}
+      />
       {pending.isPending ? (
         <Loading label="Loading Finance…" />
       ) : (
@@ -169,7 +245,7 @@ export function FinanceDashboard() {
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <StatTile
               label="Waiting for review"
-              value={count(pending)}
+              value={plain(pendingAssets)}
               detail="New and corrected assets"
               to="/finance"
             />
@@ -180,18 +256,59 @@ export function FinanceDashboard() {
               to="/finance"
             />
             <StatTile
-              label="Total purchase cost"
-              value={inrShort(totalCost)}
-              detail="Assets with a cost"
-              to="/depreciation"
+              label="Pending asset value"
+              value={inrShort(queueSummary.data?.pendingValue ?? 0)}
+              detail="Value awaiting Finance decision"
+              to="/finance"
             />
             <StatTile
-              label="Current book value"
-              value={inrShort(totalValue)}
-              detail="After depreciation"
-              to="/depreciation"
+              label="Subscription invoices waiting"
+              value={subscriptionInvoices.data ? plain(pendingSubscriptionCount) : '—'}
+              detail="Approval needed"
+              to="/finance"
             />
           </div>
+          <Card title="Finance attention" action={viewLink('/finance', 'Open review queue')}>
+            <p className="mb-2 text-sm text-gray-600">
+              {!attentionReady
+                ? 'Loading current queues…'
+                : needsAttention
+                  ? 'These queues and book checks need follow-up.'
+                  : 'No outstanding Finance actions.'}
+            </p>
+            <ul className="divide-y divide-gray-100">
+              <AttentionLink
+                label="Asset reviews waiting"
+                count={queueSummary.data ? pendingAssets : null}
+                to="/finance"
+              />
+              <AttentionLink
+                label="Pending assets missing cost"
+                count={queueSummary.data ? missingCost : null}
+                to="/finance"
+              />
+              <AttentionLink
+                label="Subscription invoices awaiting approval"
+                count={subscriptionInvoices.data ? pendingSubscriptionCount : null}
+                to="/finance"
+              />
+              <AttentionLink
+                label="Subscription billing periods missing"
+                count={missingSubscriptionInvoices.data ? missingPeriods : null}
+                to="/finance"
+              />
+              <AttentionLink
+                label="Assets excluded from Schedule II totals"
+                count={books.data ? bookGaps : null}
+                to={depreciationHref({ tab: 'gaps' })}
+              />
+              <AttentionLink
+                label="Income Tax blocks missing opening WDV"
+                count={books.data ? books.data.openingMissingBlocks.length : null}
+                to="/depreciation/settings"
+              />
+            </ul>
+          </Card>
           <div className="grid gap-6 lg:grid-cols-5">
             <Card
               title="Review queue"
@@ -248,17 +365,57 @@ export function FinanceDashboard() {
               )}
             </Card>
           </div>
-          <Card title="Purchase cost by category">
-            <BarList
-              valueLabel="Cost"
-              format={inrShort}
-              empty="No priced assets yet"
-              items={[...byCategory.entries()].map(([label, value]) => ({ label, value }))}
-            />
-          </Card>
         </>
       )}
     </Shell>
+  );
+}
+
+/** Read-only financial summary for roles allowed to view the organization dashboard. */
+export function FinanceOverviewCard({ fy: selectedFy }: { fy?: number } = {}) {
+  const fy = selectedFy ?? currentFy(new Date());
+  const books = useQuery({
+    queryKey: ['finance-overview', fy],
+    queryFn: ({ signal }) =>
+      api<FinanceSummary>(`/finance-dashboard/summary${financeQuery({ fy })}`, { signal }),
+  });
+  const s = books.data;
+  return (
+    <Card
+      title={`Finance · ${fyLabel(fy)}`}
+      action={viewLink(depreciationHref({ fy }), 'Open depreciation')}
+    >
+      {books.isError ? (
+        <ErrorNotice error={books.error} retry={() => void books.refetch()} />
+      ) : !s ? (
+        <Loading label="Loading financial summary…" />
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <StatTile
+              label="Schedule II book value"
+              value={financeMoney(s.companies.bookValue)}
+              detail={`${plain(s.companies.assets)} assets counted`}
+            />
+            <StatTile
+              label="Schedule II depreciation"
+              value={financeMoney(s.companies.charge)}
+              detail="Selected financial year"
+            />
+            <StatTile
+              label="Income Tax closing WDV"
+              value={financeMoney(s.incomeTax.bookValue)}
+              detail="Block basis; asset values are illustrative"
+            />
+            <StatTile
+              label="Cost excluded for data gaps"
+              value={financeMoney(s.notIncluded.COMPANIES.cost)}
+              detail={`${plain(s.notIncluded.COMPANIES.count)} assets`}
+            />
+          </div>
+        </>
+      )}
+    </Card>
   );
 }
 
@@ -527,10 +684,32 @@ export function InsurerDashboard() {
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatTile label="Insured assets" value={plain(insured)} detail={`${plain(c?.due30 ?? 0)} renew within 30 days`} to="/insurance?show=active" />
-            <StatTile label="Total purchase value" value={inrShort(total)} detail={s?.value ? `${inrShort(s.value.atRisk)} without cover` : 'Sum of purchase cost'} to="/insurance" />
-            <StatTile label="Not insured" value={plain((c?.missing ?? 0) + (c?.expired ?? 0))} detail="Missing or expired cover" to="/insurance?show=missing" />
-            <StatTile label="Repaired assets" value={plain(s?.repairedAssets ?? 0)} detail="With repair history" to="/insurance" />
+            <StatTile
+              label="Insured assets"
+              value={plain(insured)}
+              detail={`${plain(c?.due30 ?? 0)} renew within 30 days`}
+              to="/insurance?show=active"
+            />
+            <StatTile
+              label="Total purchase value"
+              value={inrShort(total)}
+              detail={
+                s?.value ? `${inrShort(s.value.atRisk)} without cover` : 'Sum of purchase cost'
+              }
+              to="/insurance"
+            />
+            <StatTile
+              label="Not insured"
+              value={plain((c?.missing ?? 0) + (c?.expired ?? 0))}
+              detail="Missing or expired cover"
+              to="/insurance?show=missing"
+            />
+            <StatTile
+              label="Repaired assets"
+              value={plain(s?.repairedAssets ?? 0)}
+              detail="With repair history"
+              to="/insurance"
+            />
           </div>
           <div className="grid gap-6 lg:grid-cols-2">
             <Card title="Value by location" action={viewLink('/insurance')}>
@@ -551,8 +730,16 @@ export function InsurerDashboard() {
                 empty="No assets in view"
                 items={[
                   { label: 'Insured', value: c?.active ?? 0, to: '/insurance?show=active' },
-                  { label: 'Renew within 30 days', value: c?.due30 ?? 0, to: '/insurance?show=due30' },
-                  { label: 'Renew in 31–90 days', value: c?.due90 ?? 0, to: '/insurance?show=due90' },
+                  {
+                    label: 'Renew within 30 days',
+                    value: c?.due30 ?? 0,
+                    to: '/insurance?show=due30',
+                  },
+                  {
+                    label: 'Renew in 31–90 days',
+                    value: c?.due90 ?? 0,
+                    to: '/insurance?show=due90',
+                  },
                   { label: 'Cover expired', value: c?.expired ?? 0, to: '/insurance?show=expired' },
                   { label: 'Not insured', value: c?.missing ?? 0, to: '/insurance?show=missing' },
                 ]}

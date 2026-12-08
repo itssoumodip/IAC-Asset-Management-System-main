@@ -12,7 +12,7 @@ const ALL: Action[] = [
   'asset.view_all', 'asset.view_private', 'asset.create', 'asset.edit', 'asset.custody', 'asset.retire',
   'asset.import', 'asset.label', 'asset.photo', 'asset.finance_edit', 'asset.edit_finance', 'depreciation.manage_methods', 'asset.change_team',
   'team.manage_members', 'ticket.work', 'announcement.send', 'report.view', 'system.admin',
-  'store.operations', 'verification.perform', 'insurer.view', 'procurement.view', 'approvals.act'
+  'store.operations', 'verification.perform', 'insurer.view', 'procurement.view', 'approvals.act', 'finance.dashboard_view'
 ];
 const TEAM_ALL: Action[] = ['asset.create', 'asset.edit', 'asset.edit_finance', 'asset.custody', 'asset.retire', 'asset.import', 'asset.label', 'asset.photo', 'team.manage_members'];
 const MEMBER_OWN: Action[] = ['asset.create', 'asset.edit', 'asset.edit_finance', 'asset.custody', 'asset.label', 'asset.photo'];
@@ -30,8 +30,8 @@ const grants: Array<[string, PolicyActor, Set<Action>, Set<Action>]> = [
   ['super admin', sa, new Set(ALL), new Set(ALL)],
   ['IT lead', itLead, new Set<Action>([...TEAM_ALL, ...ANY_TEAM, 'approvals.act']), new Set<Action>([...ANY_TEAM, 'approvals.act'])],
   ['IT member', itMember, new Set([...MEMBER_OWN, ...ANY_TEAM]), new Set(ANY_TEAM)],
-  ['finance', finance, new Set<Action>(['asset.view_all', 'asset.view_private', 'asset.finance_edit', 'asset.edit_finance', 'depreciation.manage_methods', 'report.view']), new Set<Action>(['asset.view_all', 'asset.view_private', 'asset.finance_edit', 'asset.edit_finance', 'depreciation.manage_methods', 'report.view'])],
-  ['executive', exec, new Set<Action>(['asset.view_all', 'asset.view_private', 'report.view']), new Set<Action>(['asset.view_all', 'asset.view_private', 'report.view'])],
+  ['finance', finance, new Set<Action>(['asset.view_all', 'asset.view_private', 'asset.finance_edit', 'asset.edit_finance', 'depreciation.manage_methods', 'report.view', 'finance.dashboard_view']), new Set<Action>(['asset.view_all', 'asset.view_private', 'asset.finance_edit', 'asset.edit_finance', 'depreciation.manage_methods', 'report.view', 'finance.dashboard_view'])],
+  ['executive', exec, new Set<Action>(['asset.view_all', 'asset.view_private', 'report.view', 'finance.dashboard_view']), new Set<Action>(['asset.view_all', 'asset.view_private', 'report.view', 'finance.dashboard_view'])],
   ['employee', employee, new Set<Action>(), new Set<Action>()]
 ];
 
@@ -110,7 +110,7 @@ test('capabilities is JSON-serialisable and splits global vs team', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(c)), c);
   assert.deepEqual(new Set(capabilities(sa).global), new Set(ALL));
   assert.deepEqual(capabilities(employee), { global: [], teams: {} });
-  assert.deepEqual(new Set(capabilities(finance).global), new Set(['asset.view_all', 'asset.view_private', 'asset.finance_edit', 'asset.edit_finance', 'depreciation.manage_methods', 'report.view']));
+  assert.deepEqual(new Set(capabilities(finance).global), new Set(['asset.view_all', 'asset.view_private', 'asset.finance_edit', 'asset.edit_finance', 'depreciation.manage_methods', 'report.view', 'finance.dashboard_view']));
 });
 
 test('constants', () => {
@@ -131,6 +131,8 @@ test('Phase 2 roles have focused capability grants', () => {
   assert.equal(can(auditor, 'asset.view_all'), true);
   assert.equal(can(auditor, 'asset.view_private'), false);
   assert.equal(can(auditor, 'report.view'), true);
+  assert.equal(can(auditor, 'finance.dashboard_view'), false);
+  assert.equal(can(itLead, 'finance.dashboard_view'), false);
   assert.equal(can(technician, 'asset.view_all'), true);
   assert.equal(can(technician, 'asset.view_private'), false);
   assert.equal(can(technician, 'ticket.work'), true);

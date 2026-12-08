@@ -14,7 +14,8 @@ export type Action =
   | 'depreciation.manage_methods'
   | 'asset.change_team' | 'team.manage_members' | 'ticket.work' | 'announcement.send'
   | 'report.view' | 'system.admin'
-  | 'store.operations' | 'verification.perform' | 'insurer.view' | 'procurement.view' | 'approvals.act';
+  | 'store.operations' | 'verification.perform' | 'insurer.view' | 'procurement.view' | 'approvals.act'
+  | 'finance.dashboard_view';
 
 export const TEAM_SCOPED: ReadonlySet<Action> = new Set<Action>([
   'asset.create', 'asset.edit', 'asset.edit_finance', 'asset.custody', 'asset.retire', 'asset.import',
@@ -112,7 +113,10 @@ const RULES: Record<Action, Rule> = {
   'insurer.view': R(true, false, false, ['INSURER']),
   'procurement.view': R(true, false, false, ['PROCUREMENT']),
   // Team leads approve requests and transfers for their team (lead is a team level, not a role).
-  'approvals.act': R(true, true, false, ['TEAM_LEAD'])
+  'approvals.act': R(true, true, false, ['TEAM_LEAD']),
+  // Finance dashboard (both depreciation books): Finance, plus read-only Executive and Auditor.
+  // Depreciation books: super admin, Executive and Finance only.
+  'finance.dashboard_view': R(true, false, false, ['FINANCE', 'EXECUTIVE'])
 };
 
 const ACTIONS = Object.keys(RULES) as Action[];

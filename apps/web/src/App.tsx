@@ -30,7 +30,7 @@ import { Empty, ErrorNotice, Field, Loading, Avatar, buttonClass, cx, useCardTab
 import { BrandMark } from './components/BrandMark';
 import { PageTransition } from './components/PageTransition';
 import { TeamMembers, TeamsAndProjects } from './components/TeamAdmin';
-import { Depreciation } from './components/Depreciation';
+import { DepreciationReport } from './components/FinanceDashboard';
 import { DepreciationSettings } from './components/DepreciationSettings';
 import { Store } from './components/Store';
 import { TeamTransfers } from './components/TeamTransfers';
@@ -575,7 +575,7 @@ function Shell() {
                 Finance review
               </SideLink>
             )}
-            {can(user, 'asset.finance_edit') && (
+            {can(user, 'finance.dashboard_view') && (
               <SideLink to="/depreciation" icon="depreciation" end>
                 Depreciation
               </SideLink>
@@ -1032,7 +1032,10 @@ export function App() {
             </Route>
             <Route element={<Guard action="asset.finance_edit" />}>
               <Route path="/finance" element={<FinanceReview />} />
-              <Route path="/depreciation" element={<Depreciation />} />
+            </Route>
+            <Route element={<Guard action="finance.dashboard_view" />}>
+              <Route path="/depreciation" element={<DepreciationReport />} />
+              <Route path="/finance-dashboard" element={<OldDepreciationReport />} />
             </Route>
             <Route element={<Guard action="depreciation.manage_methods" />}>
               <Route path="/depreciation/settings" element={<DepreciationSettings />} />
@@ -1110,4 +1113,11 @@ export function App() {
       </Routes>
     </>
   );
+}
+
+/** The depreciation report used to live at /finance-dashboard; old links and bookmarks land on
+ * /depreciation with the tab and year they asked for. */
+function OldDepreciationReport() {
+  const { search } = useLocation();
+  return <Navigate replace to={`/depreciation${search}`} />;
 }

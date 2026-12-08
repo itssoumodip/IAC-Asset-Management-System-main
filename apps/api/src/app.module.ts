@@ -24,6 +24,7 @@ import { InventoryController, InventoryService } from './inventory';
 import { StoreController, StoreService } from './store';
 import { VerificationController, VerificationService } from './verification';
 import { DepreciationController, DepreciationService } from './depreciation';
+import { FinanceDashboardController, FinanceDashboardService } from './finance-dashboard';
 import { ReportsController, ReportsService } from './reports';
 import { InsuranceController, InsuranceService } from './insurance';
 import { ProcurementController, ProcurementService } from './procurement';
@@ -72,6 +73,7 @@ import {
     StoreController,
     VerificationController,
     DepreciationController,
+    FinanceDashboardController,
     ReportsController,
     InsuranceController,
     ProcurementController,
@@ -124,6 +126,7 @@ import {
     StoreService,
     VerificationService,
     DepreciationService,
+    FinanceDashboardService,
     ReportsService,
     InsuranceService,
     TicketInsightsService,

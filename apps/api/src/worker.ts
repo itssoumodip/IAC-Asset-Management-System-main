@@ -6,7 +6,7 @@ import { ZohoSyncService, zohoClientFromEnv } from './zoho';
 import { processPendingInvoices } from './invoice-ocr';
 import { refreshDashboardSummary } from './dashboard-summary';
 import { processNextExport, purgeExpiredExports } from './export-jobs';
-import { queueRenewalReminders } from './subscription-reminders';
+import { queueMissingInvoiceReminders, queueRenewalReminders } from './subscription-reminders';
 const retryMinutes = [1, 5, 15, 60, 360];
 export async function dispatchOnce(db: Db): Promise<boolean> {
   if (!outboundNotificationsEnabled()) {
@@ -200,6 +200,9 @@ async function run() {
           lastReminderAt = Date.now();
           await queueRenewalReminders(db).catch(() =>
             process.stderr.write('Subscription renewal reminders failed; retrying next hour.\n'),
+          );
+          await queueMissingInvoiceReminders(db).catch(() =>
+            process.stderr.write('Missing subscription invoice reminders failed; retrying next hour.\n'),
           );
         }
         if (!mailed && !read && !exported) await new Promise((r) => setTimeout(r, 1000));

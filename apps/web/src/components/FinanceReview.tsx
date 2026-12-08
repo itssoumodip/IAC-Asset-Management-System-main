@@ -25,7 +25,7 @@ import {
   formStackClass,
   Select,
 } from './ui';
-import { SubscriptionInvoiceQueue } from './SubscriptionInvoices';
+import { MissingSubscriptionInvoices, SubscriptionInvoiceQueue } from './SubscriptionInvoices';
 import { AssetPicture } from './AssetPicture';
 
 import { invoiceFileUrl, invoiceStateLabel, mayUploadInvoice, mayViewInvoices } from './invoice-access';
@@ -729,8 +729,9 @@ export function FinanceReview() {
       )}
       {/* Subscription invoices the IT team attached, waiting for approval. */}
       {selected ? null : (
-        <div className="mb-6">
+        <div className="mb-6 grid gap-6 xl:grid-cols-2">
           <SubscriptionInvoiceQueue />
+          <MissingSubscriptionInvoices />
         </div>
       )}
       <div className="mb-5 grid gap-3 sm:grid-cols-[12rem_14rem_1fr]">

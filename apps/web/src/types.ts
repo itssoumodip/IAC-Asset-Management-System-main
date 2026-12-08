@@ -23,6 +23,7 @@ export type Action =
   | 'asset.finance_edit'
   | 'asset.edit_finance'
   | 'depreciation.manage_methods'
+  | 'finance.dashboard_view'
   | 'asset.change_team'
   | 'team.manage_members'
   | 'ticket.work'

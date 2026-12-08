@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Db } from '../src/db';
 import { SubscriptionInvoiceService } from '../src/subscription-invoices';
+import { canViewInvoices } from '../src/subscriptions';
+import { queueMissingInvoiceReminders } from '../src/subscription-reminders';
+import { emailType } from '../src/email-catalog';
 import { IT_TEAM_ID } from './team-fixtures';
 
 const connection = process.env.TEST_DATABASE_URL;
@@ -73,5 +76,117 @@ describe('subscription invoices', { skip: !connection, concurrency: false }, () 
     const list = await service.list({ user: itMember } as any, subId);
     assert.deepEqual(list.items.map((i) => i.status).sort(), ['APPROVED', 'REJECTED']);
     assert.equal(list.items.find((i) => i.status === 'REJECTED')!.decisionNote, 'GST number missing');
+  });
+});
+
+describe('subscription invoice history: access, periods, totals and reminders', { skip: !connection, concurrency: false }, () => {
+  let db: Db, service: SubscriptionInvoiceService;
+  const itMember = person(['EMPLOYEE'], [{ teamId: IT_TEAM_ID, teamCode: 'IT', level: 'MEMBER' }]);
+  const finance = person(['FINANCE']);
+  const auditor = person(['AUDITOR']);
+  const executive = person(['EXECUTIVE']);
+  const superAdmin = person(['SUPER_ADMIN']);
+  const responsible = person(['EMPLOYEE']);
+  const user = person(['EMPLOYEE']);
+  let subId = '';
+  let firstId = '';
+  let periods: { start: string; end: string; status: string }[] = [];
+
+  before(async () => {
+    db = new Db();
+    service = new SubscriptionInvoiceService(db);
+    await db.query("DELETE FROM email_settings WHERE template = 'subscription_invoice_missing'");
+    for (const u of [itMember, finance, auditor, executive, superAdmin, responsible, user])
+      await db.query(
+        "INSERT INTO users(id,email,display_name,state,email_verified_at,portal_accepted_at,portal_notice_version) VALUES($1,$2,$3,'ACTIVE',now(),now(),'1')",
+        [u.id, `${tag}-h-${u.id}@example.org`, `${tag} ${u.id.slice(0, 4)}`],
+      );
+    for (const [u, role] of [[finance, 'FINANCE'], [auditor, 'AUDITOR'], [executive, 'EXECUTIVE'], [superAdmin, 'SUPER_ADMIN']] as const)
+      await db.query('INSERT INTO user_roles(user_id,role_code) VALUES($1,$2)', [u.id, role]);
+    await db.query("INSERT INTO team_memberships(user_id,team_id,level) VALUES($1,$2,'MEMBER')", [itMember.id, IT_TEAM_ID]);
+    // Monthly, started 75 days ago: two periods have ended and the third is the current one.
+    const [s] = await db.query(
+      `INSERT INTO subscriptions(name, category, billing_cycle, cost, currency, status, start_date, responsible_user_id, owning_team_id, created_by)
+       VALUES($1,'AI tool','MONTHLY',1500,'INR','ACTIVE',(now() AT TIME ZONE 'Asia/Kolkata')::date - 75,$2,$3,$4) RETURNING id`,
+      [`${tag} monthly`, responsible.id, IT_TEAM_ID, itMember.id],
+    );
+    subId = s.id;
+    await db.query('INSERT INTO subscription_assignments(subscription_id,user_id,assigned_by) VALUES($1,$2,$3)', [subId, user.id, itMember.id]);
+  });
+  after(async () => {
+    await db?.query("DELETE FROM email_settings WHERE template = 'subscription_invoice_missing'");
+    await db?.onModuleDestroy();
+  });
+
+  it('lists the expected periods, all missing or due, and prefills the next one with the plan amount', async () => {
+    const list = await service.list({ user: itMember } as any, subId);
+    periods = list.periods;
+    assert.deepEqual(periods.map((p) => p.status), ['MISSING', 'MISSING', 'DUE']);
+    assert.equal(list.billingCycle, 'MONTHLY');
+    assert.deepEqual(list.suggestion, { periodStart: periods[2]!.start, periodEnd: periods[2]!.end, amount: 1500, currency: 'INR' });
+    assert.equal(list.canUpload, true);
+  });
+
+  it('records the invoice number, and counts approved and waiting amounts but not sent-back ones', async () => {
+    const first = await service.upload({ user: itMember } as any, subId, {
+      dataUrl: pdf(`${tag}-p0`), fileName: 'p0.pdf', amount: 1500, invoiceNumber: 'INV-001',
+      periodStart: periods[0]!.start, periodEnd: periods[0]!.end,
+    });
+    firstId = first.id;
+    await service.approve({ user: finance } as any, first.id, { version: 1 });
+    const bad = await service.upload({ user: itMember } as any, subId, {
+      dataUrl: pdf(`${tag}-p1-bad`), fileName: 'p1-bad.pdf', amount: 9999, periodStart: periods[1]!.start, periodEnd: periods[1]!.end,
+    });
+    await service.reject({ user: finance } as any, bad.id, { note: 'Wrong amount', version: 1 });
+    await service.upload({ user: itMember } as any, subId, {
+      dataUrl: pdf(`${tag}-p2`), fileName: 'p2.pdf', amount: 1500, periodStart: periods[2]!.start, periodEnd: periods[2]!.end,
+    });
+    const list = await service.list({ user: finance } as any, subId);
+    assert.equal(list.items.length, 3);
+    assert.equal(list.items[list.items.length - 1]!.invoiceNumber, 'INV-001');
+    assert.deepEqual(list.periods.map((p) => p.status), ['APPROVED', 'SENT_BACK', 'WAITING']);
+    assert.deepEqual(list.totals!.allTime, [{ currency: 'INR', approved: 1500, waiting: 1500 }]);
+    assert.equal(list.suggestion, null, 'only the IT team gets a prefill');
+    assert.equal(list.canUpload, false);
+  });
+
+  it('shows invoices to the IT team, Finance, Super Admin and auditors only, in the API', async () => {
+    for (const who of [itMember, finance, superAdmin, auditor]) {
+      const list = await service.list({ user: who } as any, subId);
+      assert.equal(list.items.length, 3);
+      const f = await service.file({ user: who } as any, firstId);
+      assert.ok(f.file.length > 0);
+    }
+    for (const who of [executive, responsible, user]) {
+      await assert.rejects(service.list({ user: who } as any, subId), (e: any) => e.status === 403);
+      await assert.rejects(service.file({ user: who } as any, firstId), (e: any) => e.status === 403);
+    }
+    assert.equal(canViewInvoices(executive), false);
+    assert.equal(canViewInvoices(auditor), true);
+  });
+
+  it('keeps auditors read-only', async () => {
+    await assert.rejects(service.upload({ user: auditor } as any, subId, { dataUrl: pdf(`${tag}-aud`) }), /IT team/);
+    await assert.rejects(service.approve({ user: auditor } as any, firstId, { version: 2 }), /Only Finance/);
+  });
+
+  it('lists subscriptions with missing invoices for Finance only', async () => {
+    await assert.rejects(service.missing({ user: itMember } as any), (e: any) => e.status === 403);
+    await assert.rejects(service.missing({ user: auditor } as any), (e: any) => e.status === 403);
+    const out = await service.missing({ user: finance } as any);
+    const mine = out.items.find((i: any) => i.subscriptionId === subId);
+    assert.ok(mine, 'the subscription with a sent-back period is listed');
+    assert.deepEqual(mine.missing, [{ start: periods[1]!.start, end: periods[1]!.end }]);
+  });
+
+  it('queues no missing-invoice reminder while the email is off, and one per period once it is on', async () => {
+    const key = `subscription-invoice-missing:${subId}:${periods[1]!.start}`;
+    await queueMissingInvoiceReminders(db);
+    assert.equal((await db.query('SELECT 1 FROM notification_outbox WHERE event_key = $1', [key])).length, 0);
+    await db.query("INSERT INTO email_settings(template, enabled) VALUES('subscription_invoice_missing', true)");
+    await queueMissingInvoiceReminders(db);
+    await queueMissingInvoiceReminders(db);
+    assert.equal((await db.query('SELECT 1 FROM notification_outbox WHERE event_key = $1', [key])).length, 1);
+    assert.equal(emailType('subscription_invoice_missing')?.defaultEnabled, false);
   });
 });

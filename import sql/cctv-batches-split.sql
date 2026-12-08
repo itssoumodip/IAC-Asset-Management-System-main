@@ -1,3 +1,4 @@
+
 -- Split the combined CCTV assets into one asset per camera (finance register quantities).
 --
 --   Register row 66   bill 2223K1CEB0709  24-01-2023  Sirakol Site Office   7 cameras  53,489.03

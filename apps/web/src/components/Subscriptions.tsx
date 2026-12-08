@@ -122,6 +122,8 @@ interface SubscriptionDetailData extends Subscription {
   canManage: boolean;
   /** MANAGE: IT team; VIEW: leadership, Finance, auditors; RESPONSIBLE / USER: read-only for them. */
   access?: 'MANAGE' | 'VIEW' | 'RESPONSIBLE' | 'USER';
+  /** IT team, Finance, auditors and Super Admin: the Invoices panel (the API checks the same). */
+  canViewInvoices?: boolean;
   lockedFields?: string[];
 }
 interface SubscriptionSummary {
@@ -1429,7 +1431,7 @@ export function SubscriptionDetail() {
             ) : null}
           </Panel>
           <LoginPanel s={s} />
-          {s.access === 'MANAGE' || s.access === 'VIEW' ? <SubscriptionInvoicesPanel subscriptionId={s.id} /> : null}
+          {s.canViewInvoices ? <SubscriptionInvoicesPanel subscriptionId={s.id} subscriptionName={s.name} /> : null}
         </div>
 
         {s.access === 'USER' ? null : (

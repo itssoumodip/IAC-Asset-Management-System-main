@@ -343,7 +343,8 @@ export class DepreciationService {
     //   days from that date to 31 March count; assets put to use after the year are skipped;
     // - charges are whole rupees; accumulated depreciation is cost less closing value;
     // - removed, disposed, sold, retired and scrapped assets are not depreciated.
-    const results = await this.db.query(
+    // A closed financial year (Finance dashboard) is locked by a trigger; say so instead of failing.
+    const results = await this.db.tx(() => this.db.query(
       `
       WITH last AS MATERIALIZED (
         -- Each asset's most recent earlier closing value, read once before anything is written
@@ -407,7 +408,11 @@ export class DepreciationService {
                 closing_value::float8 AS "closingValue", accumulated_depreciation::float8 AS "accumulatedDepreciation"
       `,
       [methodCode, fyStart],
-    );
+    )).catch((e: any) => {
+      if (e?.code === 'P0001' && /is closed/.test(e.message ?? ''))
+        throw new ConflictException('That financial year is closed. A super admin can reopen it.');
+      throw e;
+    });
     return { financialYearStart: fyStart, method: methodCode, processed: results.length, results };
   }
 }

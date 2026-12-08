@@ -314,10 +314,12 @@ export function OverviewDashboard({
   assetCare,
   subscriptions,
   assetInsights,
+  financeDashboard,
 }: {
   assetCare?: ReactNode;
   subscriptions?: ReactNode;
   assetInsights?: ReactNode;
+  financeDashboard?: (fy?: number) => ReactNode;
 }) {
   const { user } = useSession();
   const now = new Date();
@@ -690,6 +692,7 @@ export function OverviewDashboard({
                 />
               </Card>
             </div>
+            {financeDashboard ? <div>{financeDashboard(fy ? Number(fy) : undefined)}</div> : null}
           </section>
 
           <section aria-label="Support tickets" className="flex flex-col gap-4">
