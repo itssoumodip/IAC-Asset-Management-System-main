@@ -283,6 +283,7 @@ export class SubscriptionInvoiceService {
       await this.db.audit(c, req.user, 'subscription', before.subscription_id,
         status === 'APPROVED' ? 'SUBSCRIPTION_INVOICE_APPROVED' : 'SUBSCRIPTION_INVOICE_REJECTED',
         { linkId, note: input.note ?? null });
+      if (status === 'APPROVED') await this.advanceRenewal(c, req, before.subscription_id);
       if (status === 'REJECTED') {
         const people = await this.db.query(
           `SELECT DISTINCT u.email FROM users u
@@ -300,6 +301,34 @@ export class SubscriptionInvoiceService {
           });
       }
       return { id: linkId, status };
+    });
+  }
+
+  /**
+   * After an approval: a recurring subscription's next renewal becomes the day after the latest
+   * approved billing period ends, when that is later than the renewal date it has. It only ever
+   * moves forward, so an approved invoice for an old period changes nothing.
+   */
+  private async advanceRenewal(c: any, req: AuthRequest, subscriptionId: string) {
+    const [r] = await this.db.query(
+      `SELECT s.renewal_date AS before, (max(si.period_end) + 1) AS next
+         FROM subscriptions s
+         JOIN subscription_invoices si ON si.subscription_id = s.id AND si.status = 'APPROVED' AND si.period_end IS NOT NULL
+        WHERE s.id = $1 AND s.billing_cycle IN ('MONTHLY','QUARTERLY','HALF_YEARLY','YEARLY')
+        GROUP BY s.id, s.renewal_date`,
+      [subscriptionId],
+      c,
+    );
+    if (!r?.next || (r.before && String(r.before).slice(0, 10) >= String(r.next).slice(0, 10))) return;
+    await this.db.query(
+      'UPDATE subscriptions SET renewal_date = $2, updated_at = now(), version = version + 1 WHERE id = $1',
+      [subscriptionId, r.next],
+      c,
+    );
+    await this.db.audit(c, req.user, 'subscription', subscriptionId, 'SUBSCRIPTION_RENEWAL_ADVANCED', {
+      from: r.before ?? null,
+      to: r.next,
+      reason: 'invoice approved',
     });
   }
 

@@ -179,6 +179,30 @@ describe('subscription invoice history: access, periods, totals and reminders', 
     assert.deepEqual(mine.missing, [{ start: periods[1]!.start, end: periods[1]!.end }]);
   });
 
+  it('moves the next renewal to the day after the latest approved period, and never back', async () => {
+    const [y] = await db.query(
+      `INSERT INTO subscriptions(name, category, billing_cycle, cost, currency, status, start_date, renewal_date, owning_team_id, created_by)
+       VALUES($1,'Communication','YEARLY',51610,'INR','ACTIVE','2025-08-18','2026-08-18',$2,$3) RETURNING id, version`,
+      [`${tag} yearly`, IT_TEAM_ID, itMember.id],
+    );
+    const renewal = async () => (await db.query('SELECT renewal_date, version FROM subscriptions WHERE id = $1', [y.id]))[0];
+    const next = await service.upload({ user: itMember } as any, y.id, {
+      dataUrl: pdf(`${tag}-y2`), fileName: 'dv-26-27.pdf', amount: 51610, invoiceNumber: 'DV/26-27/00099',
+      periodStart: '2026-08-18', periodEnd: '2027-08-17',
+    });
+    assert.equal(String((await renewal()).renewal_date).slice(0, 10), '2026-08-18', 'waiting invoices do not move it');
+    await service.approve({ user: finance } as any, next.id, { version: 1 });
+    const after = await renewal();
+    assert.equal(String(after.renewal_date).slice(0, 10), '2027-08-18');
+    assert.equal(after.version, y.version + 1);
+    // Approving the older, missing year later leaves the renewal where it is.
+    const old = await service.upload({ user: itMember } as any, y.id, {
+      dataUrl: pdf(`${tag}-y1`), fileName: 'dv-25-26.pdf', amount: 51610, periodStart: '2025-08-18', periodEnd: '2026-08-17',
+    });
+    await service.approve({ user: finance } as any, old.id, { version: 1 });
+    assert.equal(String((await renewal()).renewal_date).slice(0, 10), '2027-08-18');
+  });
+
   it('queues no missing-invoice reminder while the email is off, and one per period once it is on', async () => {
     const key = `subscription-invoice-missing:${subId}:${periods[1]!.start}`;
     await queueMissingInvoiceReminders(db);
