@@ -14,12 +14,15 @@ export interface BillingPeriod {
   status: PeriodStatus;
   /** The invoices that cover it (not sent back), newest first. */
   invoiceIds: string[];
+  /** Present when this period is billed as separate invoices for assigned seats. */
+  seatCoverage?: { invoiced: number; total: number };
 }
 export interface PeriodInvoice {
   id: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   periodStart: string | null;
   periodEnd: string | null;
+  seatAssignmentId?: string | null;
 }
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -66,6 +69,7 @@ export function billingPeriods(
   startDate: string | null,
   until: string,
   invoices: PeriodInvoice[],
+  requiredSeatAssignmentIds: string[] = [],
 ): BillingPeriod[] {
   if (!startDate || !PERIOD_MONTHS[cycle] || startDate.slice(0, 10) > until) return [];
   const months = PERIOD_MONTHS[cycle]!;
@@ -79,17 +83,43 @@ export function billingPeriods(
   for (let i = Math.max(0, k - MAX_PERIODS + 1); i <= k; i += 1) {
     const p = periodAt(cycle, startDate, i)!;
     const matched = invoices.filter((inv) => covers(inv, p));
+    const wholeSubscription = matched.filter((inv) => !inv.seatAssignmentId);
+    const seatInvoices = matched.filter((inv) => inv.seatAssignmentId);
+    let status: PeriodStatus;
+    let seatCoverage: BillingPeriod['seatCoverage'];
+    if (wholeSubscription.length || !seatInvoices.length || !requiredSeatAssignmentIds.length) {
+      const live = matched.filter((inv) => inv.status !== 'REJECTED');
+      status = live.some((inv) => inv.status === 'APPROVED')
+        ? 'APPROVED'
+        : live.length
+          ? 'WAITING'
+          : matched.length
+            ? 'SENT_BACK'
+            : p.end < until
+              ? 'MISSING'
+              : 'DUE';
+    } else {
+      const seatStates = requiredSeatAssignmentIds.map((seatId) => {
+        const forSeat = seatInvoices.filter((inv) => inv.seatAssignmentId === seatId);
+        if (forSeat.some((inv) => inv.status === 'APPROVED')) return 'APPROVED';
+        if (forSeat.some((inv) => inv.status === 'PENDING')) return 'PENDING';
+        if (forSeat.some((inv) => inv.status === 'REJECTED')) return 'REJECTED';
+        return 'MISSING';
+      });
+      const invoiced = seatStates.filter((state) => state === 'APPROVED' || state === 'PENDING').length;
+      seatCoverage = { invoiced, total: requiredSeatAssignmentIds.length };
+      status = seatStates.every((state) => state === 'APPROVED')
+        ? 'APPROVED'
+        : seatStates.some((state) => state === 'PENDING')
+          ? 'WAITING'
+          : seatStates.some((state) => state === 'REJECTED')
+            ? 'SENT_BACK'
+            : p.end < until
+              ? 'MISSING'
+              : 'DUE';
+    }
     const live = matched.filter((inv) => inv.status !== 'REJECTED');
-    const status: PeriodStatus = live.some((inv) => inv.status === 'APPROVED')
-      ? 'APPROVED'
-      : live.length
-        ? 'WAITING'
-        : matched.length
-          ? 'SENT_BACK'
-          : p.end < until
-            ? 'MISSING'
-            : 'DUE';
-    out.push({ ...p, status, invoiceIds: live.map((inv) => inv.id) });
+    out.push({ ...p, status, invoiceIds: live.map((inv) => inv.id), ...(seatCoverage ? { seatCoverage } : {}) });
   }
   return out;
 }

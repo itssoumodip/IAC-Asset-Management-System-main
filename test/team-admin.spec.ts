@@ -90,8 +90,9 @@ async function mockApi(page: Page, who: keyof typeof people) {
 test('super admin creates team with prefix; prefix field locked after use', async ({ page }) => {
   const writes = await mockApi(page, 'superAdmin');
   await page.goto('/admin/teams');
-  await expect(page.getByRole('heading', { name: 'Teams', exact: true })).toBeVisible();
-  await expect(page.getByLabel('Asset code prefix for IT')).toHaveAttribute('readonly', '');
+  await expect(page.getByRole('heading', { name: 'Teams', exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByText('Locked: assets already use it', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Add team', exact: true }).click();
   await page.getByLabel('New team code').fill('LIB');
   await page.getByLabel('New team name').fill('Library');
   await page.getByLabel('New team asset code prefix').fill('LIB');

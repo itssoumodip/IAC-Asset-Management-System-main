@@ -172,15 +172,36 @@ export async function processPendingInvoices(
   max = 3,
   timeoutMs = EXTRACTION_TIMEOUT_MS,
 ): Promise<number> {
+  return processInvoices(db, extract, max, timeoutMs);
+}
+
+/** Processes one named invoice, for deterministic checks and targeted retries. */
+export async function processInvoiceById(
+  db: Db,
+  invoiceId: string,
+  extract: TextExtractor = localTextExtractor,
+  timeoutMs = EXTRACTION_TIMEOUT_MS,
+): Promise<number> {
+  return processInvoices(db, extract, 1, timeoutMs, invoiceId);
+}
+
+async function processInvoices(
+  db: Db,
+  extract: TextExtractor,
+  max: number,
+  timeoutMs: number,
+  onlyId?: string,
+): Promise<number> {
   let handled = 0;
   while (handled < max) {
     const claim = await db.tx(async (c) => {
       const [row] = await db.query(
         `SELECT id,attempts FROM invoices
-         WHERE extraction_state='PENDING'
-            OR (extraction_state='PROCESSING' AND processing_started_at < now()-interval '10 minutes')
+         WHERE (extraction_state='PENDING'
+            OR (extraction_state='PROCESSING' AND processing_started_at < now()-interval '10 minutes'))
+            AND ($1::uuid IS NULL OR id=$1)
          ORDER BY uploaded_at,id FOR UPDATE SKIP LOCKED LIMIT 1`,
-        [],
+        [onlyId ?? null],
         c,
       );
       if (!row) return null;

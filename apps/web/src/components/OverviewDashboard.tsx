@@ -15,14 +15,7 @@ import {
 } from '../executive';
 import { useReferences } from './References';
 import { buttonClass, cx, displayDate, ErrorNotice, Loading, Select } from './ui';
-import {
-  BarList,
-  Card,
-  ColumnChart,
-  DonutChart,
-  PairedColumnChart,
-  StatTile,
-} from './charts';
+import { BarList, Card, ColumnChart, DonutChart, PairedColumnChart, StatTile } from './charts';
 import { IMPORT_TOOLS_ENABLED } from './DataTransfer';
 import { useCareSummary } from './AssetCare';
 
@@ -99,7 +92,13 @@ interface AdminData {
   /** When the figures were computed; totals are refreshed in the background. */
   asOf?: string;
 }
-type Filters = { fy: string; departmentId: string; category: string; yearOnly?: string; teamId?: string };
+type Filters = {
+  fy: string;
+  departmentId: string;
+  category: string;
+  yearOnly?: string;
+  teamId?: string;
+};
 const noFilters: Filters = { fy: '', departmentId: '', category: '' };
 
 const plain = (n: number) => n.toLocaleString('en-IN');
@@ -192,11 +191,23 @@ function AttentionList({ items }: { items: AttentionItem[] }) {
       {/* Clear checks are not listed as rows of zeros: one quiet line says what was checked. */}
       {clear.length && open.length ? (
         <p className="mt-auto flex items-start gap-2 border-t border-gray-100 pt-3 text-xs leading-relaxed text-gray-500">
-          <svg viewBox="0 0 16 16" className="mt-0.5 size-3.5 shrink-0 text-sky-600" aria-hidden="true">
-            <path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          <svg
+            viewBox="0 0 16 16"
+            className="mt-0.5 size-3.5 shrink-0 text-sky-600"
+            aria-hidden="true"
+          >
+            <path
+              d="m3.5 8.5 3 3 6-7"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           </svg>
           <span>
-            No problems with: {clear.map((c) => c.label.charAt(0).toLowerCase() + c.label.slice(1)).join(', ')}.
+            No problems with:{' '}
+            {clear.map((c) => c.label.charAt(0).toLowerCase() + c.label.slice(1)).join(', ')}.
           </span>
         </p>
       ) : null}
@@ -226,14 +237,32 @@ export function RegisterCharts({
   const months = (s?.months ?? []).slice(0, 6);
   const g = s?.gaps;
   const gaps = [
-    ...(g?.purchaseCost != null ? [{ label: 'Purchase cost', value: g.purchaseCost, to: '/assets?attention=no_cost' }] : []),
-    ...(g?.purchaseDate != null ? [{ label: 'Purchase date', value: g.purchaseDate, to: '/assets?attention=no_date' }] : []),
-    ...(s?.warranty ? [{ label: 'Warranty end date', value: s.warranty.missing, to: '/warranty-expiry?show=missing' }] : []),
-    ...(s?.insurance ? [{ label: 'Insurance cover', value: s.insurance.missing, to: '/insurance?show=missing' }] : []),
+    ...(g?.purchaseCost != null
+      ? [{ label: 'Purchase cost', value: g.purchaseCost, to: '/assets?attention=no_cost' }]
+      : []),
+    ...(g?.purchaseDate != null
+      ? [{ label: 'Purchase date', value: g.purchaseDate, to: '/assets?attention=no_date' }]
+      : []),
+    ...(s?.warranty
+      ? [
+          {
+            label: 'Warranty end date',
+            value: s.warranty.missing,
+            to: '/warranty-expiry?show=missing',
+          },
+        ]
+      : []),
+    ...(s?.insurance
+      ? [{ label: 'Insurance cover', value: s.insurance.missing, to: '/insurance?show=missing' }]
+      : []),
     ...(g?.location != null ? [{ label: 'Location', value: g.location }] : []),
   ];
   const ageLabels = ['< 1 yr', '1–2 yrs', '2–3 yrs', '3–4 yrs', '4–5 yrs', '5+ yrs'];
-  const ages = (s?.ages ?? []).map((value, i) => ({ label: ageLabels[i], value, detail: `${ageLabels[i]}: ${value} assets` }));
+  const ages = (s?.ages ?? []).map((value, i) => ({
+    label: ageLabels[i],
+    value,
+    detail: `${ageLabels[i]}: ${value} assets`,
+  }));
   const undated = g?.purchaseDate ?? 0;
 
   return (
@@ -247,7 +276,11 @@ export function RegisterCharts({
           shortFormat={(n) => String(n)}
           items={months.map((m) => {
             const label = new Date(m.month).toLocaleDateString('en-IN', { month: 'short' });
-            return { label, value: m.warranty + m.amc, detail: `${label}: ${m.warranty} warranty, ${m.amc} AMC` };
+            return {
+              label,
+              value: m.warranty + m.amc,
+              detail: `${label}: ${m.warranty} warranty, ${m.amc} AMC`,
+            };
           })}
         />
       </Card>
@@ -276,7 +309,9 @@ export function RegisterCharts({
           shortFormat={(n) => String(n)}
           items={ages}
         />
-        {undated ? <p className="mt-2 text-xs text-gray-500">{undated} assets have no purchase date.</p> : null}
+        {undated ? (
+          <p className="mt-2 text-xs text-gray-500">{undated} assets have no purchase date.</p>
+        ) : null}
       </Card>
     </div>
   );
@@ -301,6 +336,7 @@ function FilterSelect({
       <Select
         label=""
         htmlFor={id}
+        ariaLabel={label}
         value={value}
         onChange={onChange}
         className="h-9"
@@ -443,7 +479,9 @@ export function OverviewDashboard({
           {fy || team ? (
             <p className="mt-1 text-sm text-navy-700">
               Showing{' '}
-              {team ? `${refs.data?.teams?.find((t) => t.id === team)?.name ?? 'one team'}’s assets` : 'assets'}
+              {team
+                ? `${refs.data?.teams?.find((t) => t.id === team)?.name ?? 'one team'}’s assets`
+                : 'assets'}
               {fy ? ` bought in ${fyText(fy)} (1 April ${fy} to 31 March ${Number(fy) + 1})` : ''}.{' '}
               <button
                 type="button"
@@ -603,8 +641,14 @@ export function OverviewDashboard({
                   Purchase cost of priced assets in INR
                   {spend.isFetching && spend.data ? ' · updating…' : ''}
                 </p>
-                <Link to={spendLink({})} className="mt-1 inline-block text-xs text-navy-700 no-underline hover:underline">
-                  {filters.fy ? `See all assets bought in FY ${filters.fy}-${String(Number(filters.fy) + 1).slice(-2)}` : 'See these assets in the catalog'} →
+                <Link
+                  to={spendLink({})}
+                  className="mt-1 inline-block text-xs text-navy-700 no-underline hover:underline"
+                >
+                  {filters.fy
+                    ? `See all assets bought in FY ${filters.fy}-${String(Number(filters.fy) + 1).slice(-2)}`
+                    : 'See these assets in the catalog'}{' '}
+                  →
                 </Link>
               </div>
               {/* Year and team come from the master picker at the top of the page. */}
@@ -696,7 +740,9 @@ export function OverviewDashboard({
           </section>
 
           <section aria-label="Support tickets" className="flex flex-col gap-4">
-            <h2 className="border-t border-gray-200 pt-6 text-base font-semibold text-navy-900">Support tickets</h2>
+            <h2 className="border-t border-gray-200 pt-6 text-base font-semibold text-navy-900">
+              Support tickets
+            </h2>
             <div className="grid gap-6 lg:grid-cols-5">
               <div className="grid gap-3 sm:grid-cols-3 lg:col-span-5">
                 <StatTile
@@ -718,7 +764,11 @@ export function OverviewDashboard({
                   to="/tickets?unowned=1"
                 />
               </div>
-              <Card title="Most-reported assets" className="lg:col-span-2" action={openLink('/tickets')}>
+              <Card
+                title="Most-reported assets"
+                className="lg:col-span-2"
+                action={openLink('/tickets')}
+              >
                 <BarList
                   valueLabel="Tickets"
                   empty="No tickets raised against assets yet"
@@ -749,7 +799,9 @@ export function OverviewDashboard({
                         to={`/tickets?teamId=${t.teamId}`}
                         className="rounded-lg bg-gray-50 px-3 py-2 no-underline transition-colors hover:bg-navy-50"
                       >
-                        <span className="block text-xs font-medium text-gray-700">{t.teamName}</span>
+                        <span className="block text-xs font-medium text-gray-700">
+                          {t.teamName}
+                        </span>
                         <span className="block text-[11px] text-gray-500">
                           {t.opened} opened · {t.completed} done · median{' '}
                           {formatHours(t.medianResolutionHours)}

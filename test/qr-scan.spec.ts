@@ -86,9 +86,7 @@ async function mockApi(page: Page, options: Options = {}) {
     if (method === 'GET' && path === '/me')
       return state.loggedIn
         ? json(
-            options.admin
-              ? { ...session, displayName: 'Synthetic Admin', ...superAdmin }
-              : session,
+            options.admin ? { ...session, displayName: 'Synthetic Admin', ...superAdmin } : session,
           )
         : json({ error: { code: 'UNAUTHENTICATED', message: 'Sign in required' } }, 401);
     if (method === 'GET' && path === '/auth/csrf') return json({ csrfToken: 'synthetic-csrf' });
@@ -115,6 +113,8 @@ async function mockApi(page: Page, options: Options = {}) {
       return json({ ...scanView, ...options.scan });
     if (method === 'GET' && path === '/assets')
       return json({ items: options.admin ? labelAssets : [] });
+    if (method === 'GET' && /^\/assets\/[^/]+\/photo$/.test(path))
+      return json({ dataUrl: null, updatedAt: null });
     if (method === 'GET' && /^\/assets\/[^/]+$/.test(path))
       return json({
         id: assetId,
@@ -127,6 +127,10 @@ async function mockApi(page: Page, options: Options = {}) {
         currentAssignment: { userId: session.id },
       });
     if (method === 'GET' && path === '/dashboard') return json({ role: 'EMPLOYEE' });
+    if (method === 'GET' && path === '/dashboard/insights') return json({});
+    if (method === 'GET' && ['/dashboard/holders', '/dashboard/brands'].includes(path))
+      return json({ items: [], nextCursor: null });
+    if (method === 'GET' && path === '/notifications/unread-count') return json({ count: 0 });
     if (method === 'GET' && path === '/tickets') return json({ items: [] });
     if (method === 'POST' && path === '/tickets')
       return json({ id: ticketId, ticketNumber: 77 }, 201);
@@ -213,13 +217,13 @@ test('label preview renders 24 cells on A4_24 and posts a print run after confir
   });
   const state = await mockApi(page, { admin: true });
   await page.goto('/assets/labels');
-  await page.getByLabel('Select all loaded assets').check();
-  await expect(page.getByText('A4 sheet, 40 small labels (4 x 10)').first()).toBeVisible();
-  await page.getByLabel('Label layout').click();
-  await page.getByRole('option', { name: 'A4 sheet, 24 labels (3 x 8)' }).click();
+  await page.getByRole('button', { name: 'Select all 24 matching' }).click();
+  await page.getByLabel('Label stock').click();
+  await page.getByRole('option', { name: /A4 sheet, 24 labels, .*\(3 x 8\)/ }).click();
   await expect(page.locator('.label-cell')).toHaveCount(24);
-  await page.getByRole('button', { name: 'Print 24 labels' }).click();
+  await page.getByRole('button', { name: 'Print 24 labels' }).last().click();
   expect(await page.evaluate(() => (window as unknown as Hooked).__prints)).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
   expect(state.writes.filter((write) => write.path === '/asset-labels/prints')).toHaveLength(0);
   await page.getByRole('button', { name: 'Yes, record print' }).click();
   await expect(page.getByText('Recorded 24 label print(s).')).toBeVisible();
@@ -233,11 +237,10 @@ test('label preview renders 14 cells on A4_14', async ({ page }) => {
   const state = await mockApi(page, { admin: true });
   await page.goto('/assets/labels');
   await expect(page.getByRole('table')).toBeVisible();
-  await page.getByLabel('Select all loaded assets').check();
-  const layoutSelect = page.getByLabel('Label layout');
+  await page.getByRole('button', { name: 'Select all 24 matching' }).click();
+  const layoutSelect = page.getByLabel('Label stock');
   await layoutSelect.click();
-  await page.getByRole('option', { name: 'A4 sheet, 14 labels (2 x 7)' }).click();
-  await expect(page.getByText('A4 sheet, 14 labels (2 x 7)').first()).toBeVisible();
+  await page.getByRole('option', { name: /A4 sheet, 14 labels, .*\(2 x 7\)/ }).click();
   await expect(page.locator('.label-cell')).toHaveCount(24);
   expect(state.unexpected).toEqual([]);
 });
@@ -245,8 +248,8 @@ test('label preview renders 14 cells on A4_14', async ({ page }) => {
 test('label preview renders 1 cell per page on THERMAL_50x25', async ({ page }) => {
   const state = await mockApi(page, { admin: true });
   await page.goto('/assets/labels');
-  await page.getByLabel('Select all loaded assets').check();
-  const layoutSelect = page.getByLabel('Label layout');
+  await page.getByRole('button', { name: 'Select all 24 matching' }).click();
+  const layoutSelect = page.getByLabel('Label stock');
   await layoutSelect.click();
   await page.getByRole('option', { name: 'Thermal roll, 50 x 25 mm' }).click();
   await expect(page.getByText('Thermal roll, 50 x 25 mm').first()).toBeVisible();
@@ -257,7 +260,10 @@ test('label preview renders 1 cell per page on THERMAL_50x25', async ({ page }) 
 
 test('scanner rejects a foreign label and follows an own-origin label', async ({ page }) => {
   const state = await mockApi(page);
-  await page.goto('/dashboard');
+  // Open the global scanner from the asset catalog; the employee dashboard has
+  // independent queries that can keep replacing its header while they resolve.
+  await page.goto('/assets');
+  await expect(page.getByRole('heading', { name: 'Your assets', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Open camera scanner', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Scan asset label' });
   await expect(dialog).toBeVisible();
@@ -322,9 +328,49 @@ test('admin insights show KPIs, spend chart and update financial year filter', a
     requests.push(new URL(route.request().url()).search);
     await route.fulfill({ json: dashboard });
   });
+  await page.route('**/api/v1/dashboard/insights**', async (route) => {
+    await route.fulfill({
+      json: {
+        money: false,
+        teamId: null,
+        teams: [],
+        topHolders: [],
+        multiHolders: 0,
+        total: 0,
+        live: 0,
+        liveValue: null,
+        byStatus: [],
+        byType: [],
+        byCategory: [],
+        byDepartment: [],
+        byCondition: [],
+        byLocation: [],
+        completeness: {
+          total: 0,
+          serial: 0,
+          model: 0,
+          brand: 0,
+          cost: 0,
+          purchaseDate: 0,
+          warranty: 0,
+          location: 0,
+        },
+        idle: { under30: 0, to90: 0, to180: 0, over180: 0 },
+        byYear: [],
+        bySupplier: [],
+        age: { underOne: 0, oneToThree: 0, threeToFive: 0, overFive: 0, unknown: 0 },
+        warranty: { expired: 0, within30: 0, within90: 0, later: 0, unknown: 0 },
+        custody: { held: 0, unheld: 0 },
+        insurance: { insured: 0, expiring90: 0, uninsured: 0 },
+        audit: { within12m: 0, older: 0, never: 0 },
+      },
+    });
+  });
   await page.goto('/dashboard');
-  await expect(page.getByText('₹1,00,000').first()).toBeVisible();
-  await expect(page.getByRole('img', { name: /FY 2025-26: ₹75,000/ })).toBeVisible();
+  await expect(page.getByText('₹1.0 L').first()).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: /2025-26: ₹75,000\. Open these assets/ }),
+  ).toBeVisible();
   await expect(page.getByRole('link', { name: assetCode }).first()).toHaveAttribute(
     'href',
     `/assets/${assetId}`,
@@ -332,11 +378,11 @@ test('admin insights show KPIs, spend chart and update financial year filter', a
   const fy = page.getByLabel('Financial year');
   await fy.click();
   await page.getByRole('option', { name: 'FY 2025-26' }).click();
-  await expect.poll(() => requests.length).toBeGreaterThan(1);
-  expect(requests.at(-1)).toContain('fy=2025');
+  await expect.poll(() => requests.some((search) => search.includes('fy=2025'))).toBe(true);
   await page.setViewportSize({ width: 375, height: 812 });
   await expect(page.getByRole('button', { name: 'Toggle navigation' })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Synthetic Admin/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Account menu for Synthetic Admin' }).click();
+  await expect(page.getByRole('link', { name: 'My profile', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth))

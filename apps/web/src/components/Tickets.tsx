@@ -80,7 +80,7 @@ export function TicketList() {
       if (search.trim() !== q) filter('q', search.trim());
     }, 300);
     return () => clearTimeout(timer);
-  }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [search]);
   const query = usePages<Ticket>('/tickets', {
     status: status || undefined,
     priority: priority || undefined,

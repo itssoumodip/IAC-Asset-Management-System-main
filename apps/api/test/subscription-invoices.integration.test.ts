@@ -62,6 +62,57 @@ describe('subscription invoices', { skip: !connection, concurrency: false }, () 
     assert.equal(list.items.length, 1);
     assert.equal(list.items[0].status, 'PENDING');
     assert.equal(list.items[0].amount, 4999);
+    assert.equal(list.items[0].seatAssignmentId, null, 'existing combined invoices still cover the plan');
+  });
+
+  it('can attach a separate invoice to one seat while keeping it on the same subscription', async () => {
+    const [separate] = await db.query(
+      `INSERT INTO subscriptions(name,category,billing_cycle,cost,currency,status,start_date,renewal_date,owning_team_id,created_by)
+       VALUES($1,'AI tool','YEARLY',3600,'INR','ACTIVE','2026-03-03','2027-03-03',$2,$3) RETURNING id`,
+      [`${tag} seat plan`, IT_TEAM_ID, itMember.id],
+    );
+    const seatUsers = [employee, finance, itMember];
+    const seats = [];
+    for (const user of seatUsers) {
+      const [seat] = await db.query(
+        'INSERT INTO subscription_assignments(subscription_id,user_id,assigned_by) VALUES($1,$2,$3) RETURNING id',
+        [separate.id, user.id, itMember.id],
+      );
+      seats.push(seat);
+    }
+    const created = [];
+    for (const [index, seat] of seats.entries()) {
+      created.push(await service.upload({ user: itMember } as any, separate.id, {
+        dataUrl: pdf(`${tag}-seat-specific-${index}`),
+        fileName: `seat-${index + 1}.pdf`,
+        amount: 1200,
+        periodStart: '2026-03-03',
+        periodEnd: '2027-03-02',
+        seatAssignmentId: seat.id,
+      }));
+    }
+    const list = await service.list({ user: finance } as any, separate.id);
+    assert.equal(list.items.length, 3);
+    assert.equal(list.seats.length, 3);
+    for (const [index, createdInvoice] of created.entries()) {
+      const item = list.items.find((invoice) => invoice.id === createdInvoice.id)!;
+      assert.equal(item.seatAssignmentId, seats[index]?.id);
+      assert.equal(item.seatUserName, list.seats.find((s: any) => s.assignmentId === seats[index]?.id)?.name);
+    }
+    assert.equal(list.periods[0]?.status, 'WAITING');
+    assert.deepEqual(list.periods[0]?.seatCoverage, { invoiced: 3, total: 3 });
+    await assert.rejects(
+      service.upload({ user: itMember } as any, subId, {
+        dataUrl: pdf(`${tag}-wrong-seat`), fileName: 'wrong-seat.pdf', seatAssignmentId: seats[0]?.id,
+      }),
+      /current seat assigned to this subscription/,
+    );
+    const queue = await service.queue({ user: finance } as any, { status: 'PENDING' });
+    assert.equal(queue.items.find((invoice) => invoice.id === created[0]?.id)?.seatUserName, list.items.find((invoice) => invoice.id === created[0]?.id)?.seatUserName);
+    for (const invoice of created) await service.approve({ user: finance } as any, invoice.id, { version: 1 });
+    const approved = await service.list({ user: finance } as any, separate.id);
+    assert.equal(approved.periods[0]?.status, 'APPROVED');
+    assert.deepEqual(approved.periods[0]?.seatCoverage, { invoiced: 3, total: 3 });
   });
 
   it('lets Finance send it back with a reason, then approve a corrected one', async () => {

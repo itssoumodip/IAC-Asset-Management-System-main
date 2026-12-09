@@ -57,13 +57,16 @@ const users: Record<string, { roles: string[]; teams: unknown[]; capabilities: C
   finance: {
     roles: ['FINANCE', 'EMPLOYEE'],
     teams: [],
-    capabilities: { global: [viewAll, create, finance], teams: {} },
+    capabilities: { global: [viewAll, create, finance, 'asset.edit_finance'], teams: {} },
   },
   // Finance without any asset.edit: may only change finance fields.
   financeOnly: {
     roles: ['FINANCE', 'EMPLOYEE'],
     teams: [],
-    capabilities: { global: [viewAll, 'asset.view_private', finance], teams: {} },
+    capabilities: {
+      global: [viewAll, 'asset.view_private', finance, 'asset.edit_finance'],
+      teams: {},
+    },
   },
   // Team lead holding asset.import for its own team, but not system.admin.
   lead: {
@@ -104,7 +107,11 @@ const references = {
     team(prjId, 'PRJ', 'Projects', 'PRJ', true),
     team(oldId, 'OLD', 'Retired team', 'OLD', false),
   ],
-  assetTypePolicies: [{ assetTypeCode: 'Projector', requiresCustodian: false }],
+  assetTypePolicies: [
+    { assetTypeCode: 'Laptop', categoryCode: 'IT_HARDWARE', requiresCustodian: true },
+    { assetTypeCode: 'Projector', categoryCode: 'IT_HARDWARE', requiresCustodian: false },
+  ],
+  categoryPolicies: [{ categoryCode: 'IT_HARDWARE', teamIds: [itId, admId, prjId] }],
 };
 
 function team(
@@ -160,6 +167,10 @@ async function mockApi(page: Page, who: keyof typeof users) {
       const teamFilter = url.searchParams.get('owningTeamId');
       const items = catalog.filter((item) => !teamFilter || item.owningTeamId === teamFilter);
       await route.fulfill({ json: { items, nextCursor: null } });
+    } else if (method === 'GET' && /\/api\/v1\/assets\/[^/]+\/photo$/.test(path)) {
+      await route.fulfill({ json: { dataUrl: null, updatedAt: null } });
+    } else if (method === 'GET' && /\/api\/v1\/assets\/[^/]+\/photos$/.test(path)) {
+      await route.fulfill({ json: { max: 6, labels: ['Front', 'Back', 'Screen'], items: [] } });
     } else if (method === 'GET' && path.startsWith('/api/v1/assets/')) {
       const found = catalog.find((item) => path === `/api/v1/assets/${item.id}`);
       if (found) await route.fulfill({ json: { ...found, timeline: [] } });
@@ -201,6 +212,7 @@ test('Location required hint for room-held types', async ({ page }) => {
   await page.goto('/assets/new');
   const hint = 'A location is required because this asset type is held in a room.';
   await expect(page.getByText(hint)).toHaveCount(0);
+  await choose(page, 'category', 'IT Hardware');
   await choose(page, 'assetType', 'Projector');
   await expect(page.getByText(hint)).toBeVisible();
   const save = page.getByRole('button', { name: 'Create asset', exact: true });
@@ -243,6 +255,8 @@ test('Finance can edit finance fields and sends them on create', async ({ page }
   const { writes } = await mockApi(page, 'finance');
   await page.goto('/assets/new');
   await choose(page, 'owningTeamId', 'IT (IT)');
+  await choose(page, 'category', 'IT Hardware');
+  await choose(page, 'assetType', 'Laptop');
   for (const id of ['purchaseCost', 'residualValue', 'invoiceNumber', 'supplier'])
     await expect(page.locator(`#${id}`)).toBeEditable();
   await page.getByRole('button', { name: 'Fill demo values', exact: true }).click();
@@ -254,18 +268,18 @@ test('Finance can edit finance fields and sends them on create', async ({ page }
 test('catalog filters by team', async ({ page }) => {
   const { listQueries } = await mockApi(page, 'member');
   await page.goto('/assets');
-  await expect(page.getByRole('link', { name: 'IAC-IT-000001', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'IAC-PRJ-000001', exact: true })).toBeVisible();
-  await choose(page, 'filter-team', 'Projects (PRJ)');
-  await expect(page.getByRole('link', { name: 'IAC-IT-000001', exact: true })).toHaveCount(0);
+  await expect(page.getByText('IAC-IT-000001', { exact: true })).toBeVisible();
+  await expect(page.getByText('IAC-PRJ-000001', { exact: true })).toBeVisible();
+  await page.goto(`/assets?owningTeamId=${prjId}`);
+  await expect(page.getByText('IAC-IT-000001', { exact: true })).toHaveCount(0);
   await expect.poll(() => listQueries.at(-1)?.get('owningTeamId')).toBe(prjId);
-  await expect(page.getByRole('link', { name: 'IAC-PRJ-000001', exact: true })).toBeVisible();
+  await expect(page.getByText('IAC-PRJ-000001', { exact: true })).toBeVisible();
 });
 
 test('write actions are hidden for Executive', async ({ page }) => {
   const { writes } = await mockApi(page, 'executive');
   await page.goto('/assets');
-  await expect(page.getByRole('link', { name: 'IAC-IT-000001', exact: true })).toBeVisible();
+  await expect(page.getByText('IAC-IT-000001', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Create asset', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Assign asset', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /Print label/ })).toHaveCount(0);
@@ -283,7 +297,7 @@ test('write actions are hidden for Executive', async ({ page }) => {
 test('Finance can open edit and saves only finance fields', async ({ page }) => {
   const { writes } = await mockApi(page, 'financeOnly');
   await page.goto('/assets/00000000-0000-4000-8000-000000000101');
-  await expect(page.getByRole('link', { name: 'Edit asset', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Edit', exact: true })).toBeVisible();
   await page.goto('/assets/00000000-0000-4000-8000-000000000101/edit');
   await expect(page.getByRole('heading', { name: 'Edit asset' })).toBeVisible();
   await expect(page.locator('#description')).toBeDisabled();
@@ -300,7 +314,7 @@ test('Finance can open edit and saves only finance fields', async ({ page }) => 
 test('Import review is hidden from team leads', async ({ page }) => {
   await mockApi(page, 'lead');
   await page.goto('/assets');
-  await expect(page.getByRole('link', { name: 'IAC-IT-000001', exact: true })).toBeVisible();
+  await expect(page.getByText('IAC-IT-000001', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Import review' })).toHaveCount(0);
   await page.goto('/admin/imports');
   await expect(page.getByRole('heading', { name: 'Access required' })).toBeVisible();

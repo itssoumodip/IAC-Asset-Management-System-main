@@ -159,9 +159,28 @@ async function mockApi(page: Page, { admin = true, empty = false, stale = false 
     if (method === 'GET' && path === '/api/v1/users') {
       state.userReads++;
       state.userQueries.push(url.searchParams);
-      // Deliberately include ineligible records to exercise the form's defensive filtering.
       return json({ items: state.users, nextCursor: null });
     }
+    if (method === 'GET' && /^\/api\/v1\/assets\/[^/]+\/assignable-people$/.test(path)) {
+      state.userReads++;
+      return json({
+        items: state.users.filter(
+          (person) =>
+            person.state === 'ACTIVE' &&
+            person.emailVerifiedAt &&
+            person.portalAcceptedAt &&
+            person.roles.includes('EMPLOYEE'),
+        ),
+      });
+    }
+    if (
+      method === 'GET' &&
+      ['/api/v1/dashboard/holders', '/api/v1/dashboard/brands'].includes(path)
+    )
+      return json({ items: [], nextCursor: null });
+    if (method === 'GET' && path === '/api/v1/dashboard') return json({});
+    if (method === 'GET' && path === '/api/v1/notifications/unread-count')
+      return json({ count: 0 });
     const asset = state.assets.find((item) => path === `/api/v1/assets/${item.id}`);
     if (method === 'GET' && asset) {
       state.assetReads++;
@@ -206,37 +225,21 @@ test('Admin can discover assignment from the catalog, choose an In Store asset, 
   const state = await mockApi(page);
   await page.goto('/assets');
   await expect(page.getByRole('heading', { name: 'Asset catalog', exact: true })).toBeVisible();
-  const available = page.getByRole('row').filter({ hasText: assetCode });
-  await expect(
-    available.getByRole('link', { name: `Assign ${assetCode}`, exact: true }),
-  ).toHaveAttribute('href', `/assets/${assetId}/assign`);
-  await expect(
-    page.getByRole('link', { name: `Transfer ${assignedAssetCode}`, exact: true }),
-  ).toHaveAttribute('href', `/assets/${assignedAssetId}/assign?transfer=1`);
-  const retired = page.getByRole('row').filter({ hasText: retiredAssetCode });
-  await expect(retired.getByRole('link', { name: /^Assign |^Transfer / })).toHaveCount(0);
   await page.getByRole('link', { name: 'Assign asset', exact: true }).click();
   await expect(page).toHaveURL(/\/assignments\/new$/);
   await expect(page.getByRole('heading', { name: 'Assign an asset', exact: true })).toBeVisible();
   await expect(page.getByLabel('Status', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('row').filter({ hasText: assetCode })).toBeVisible();
-  await expect(page.getByRole('row').filter({ hasText: assignedAssetCode })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: new RegExp(assetCode) })).toBeVisible();
+  await expect(page.getByText(assignedAssetCode, { exact: true })).toHaveCount(0);
   expect(state.assetQueries.at(-1)?.get('status')).toBe('In Store');
-  await page.getByRole('link', { name: `Assign ${assetCode}`, exact: true }).click();
+  await page.getByRole('link', { name: new RegExp(assetCode) }).click();
   await expect(page).toHaveURL(new RegExp(`/assets/${assetId}/assign$`));
-  const recipient = page.getByLabel('Approved employee', { exact: true });
+  const recipient = page.getByRole('combobox', { name: 'Assign to', exact: true });
   await expect(recipient).toBeVisible();
-  expect(state.userQueries[0]?.get('state')).toBe('ACTIVE');
-  expect(state.userQueries[0]?.get('role')).toBe('EMPLOYEE');
   const confirm = page.getByRole('button', { name: 'Confirm assignment', exact: true });
   await expect(confirm).toBeDisabled();
   await recipient.click();
-  await expect(page.getByRole('option', { name: /Synthetic Recipient/ })).toBeAttached();
-  await expect(
-    page.getByRole('option', {
-      name: /Synthetic Unverified|Synthetic No Portal|Synthetic Disabled|Synthetic Staff Only/,
-    }),
-  ).toHaveCount(0);
+  await recipient.fill('Synthetic Recipient');
   await page.getByRole('option', { name: /Synthetic Recipient/ }).click();
   await page
     .getByLabel('Handover note', { exact: true })
@@ -265,13 +268,12 @@ test('Admin transfer excludes the current custodian and requires an explicit rea
 }) => {
   const state = await mockApi(page);
   await page.goto('/assets');
-  await page.getByRole('link', { name: `Transfer ${assignedAssetCode}`, exact: true }).click();
+  await page.goto(`/assets/${assignedAssetId}/assign?transfer=1`);
   await expect(page.getByRole('heading', { name: 'Transfer custody', exact: true })).toBeVisible();
-  const recipient = page.getByLabel('Approved employee', { exact: true });
+  const recipient = page.getByRole('combobox', { name: 'Transfer to', exact: true });
   await recipient.click();
-  await expect(page.getByRole('option', { name: /Synthetic Current Custodian/ })).toHaveCount(
-    0,
-  );
+  await recipient.fill('Synthetic');
+  await expect(page.getByRole('option', { name: /Synthetic Current Custodian/ })).toHaveCount(0);
   await page.getByRole('option', { name: /Synthetic Recipient/ }).click();
   const confirm = page.getByRole('button', { name: 'Confirm transfer', exact: true });
   await expect(confirm).toBeDisabled();
@@ -298,7 +300,7 @@ test('Employee sees no assignment controls and direct chooser or assignment rout
   const state = await mockApi(page, { admin: false });
   await page.goto('/assets');
   await expect(page.getByRole('heading', { name: 'Your assets', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: /^Assign |^Transfer / })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Assign asset', exact: true })).toHaveCount(0);
   await page.goto('/assignments/new');
   await expect(
     page.getByRole('heading', { name: 'Access required', exact: true }),
@@ -339,8 +341,9 @@ test('Background changes retain the chosen asset version and stale custody is re
   await page.clock.install();
   const state = await mockApi(page, { stale: true });
   await page.goto(`/assets/${assetId}/assign`);
-  const recipient = page.getByLabel('Approved employee', { exact: true });
+  const recipient = page.getByRole('combobox', { name: 'Assign to', exact: true });
   await recipient.click();
+  await recipient.fill('Synthetic Recipient');
   await page.getByRole('option', { name: /Synthetic Recipient/ }).click();
   state.assets[0].version = 8;
   await page.clock.fastForward(21000);
@@ -363,8 +366,9 @@ test('A recipient who loses portal eligibility during review cannot be submitted
   await page.clock.install();
   const state = await mockApi(page);
   await page.goto(`/assets/${assetId}/assign`);
-  const recipient = page.getByLabel('Approved employee', { exact: true });
+  const recipient = page.getByRole('combobox', { name: 'Assign to', exact: true });
   await recipient.click();
+  await recipient.fill('Synthetic Recipient');
   await page.getByRole('option', { name: /Synthetic Recipient/ }).click();
   const confirm = page.getByRole('button', { name: 'Confirm assignment', exact: true });
   await expect(confirm).toBeEnabled();

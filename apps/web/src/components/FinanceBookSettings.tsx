@@ -13,7 +13,7 @@ import {
   wdvRateFromLife,
   type Book,
 } from '../finance-dashboard';
-import { ErrorNotice, Loading, Panel, buttonClass, cx, displayDate, inputClass, tableClass, tableWrapClass, useReasonDialog } from './ui';
+import { ErrorNotice, Loading, Panel, buttonClass, cx, displayDate, inputClass, noticeClass, tableClass, tableWrapClass, useReasonDialog } from './ui';
 
 interface Settings {
   firstFy: number;
@@ -59,6 +59,9 @@ export function FinanceBookSettings() {
   if (!query.data) return <Loading label="Loading the depreciation books…" />;
   const s = query.data;
   const categories = (refs.data?.values ?? []).filter((v) => v.kind === 'CATEGORY' && v.active);
+  const missingOpeningBlocks = s.itBlocks.filter((block) =>
+    block.active && block.ratePercent > 0 && !s.openings.some((opening) => opening.blockCode === block.code),
+  );
 
   return (
     <div className="mt-8 space-y-6">
@@ -66,6 +69,17 @@ export function FinanceBookSettings() {
       <h2 className="text-lg font-bold text-gray-900">Depreciation books</h2>
       <ErrorNotice error={action.error} />
       {message && <p role="status" className="text-sm text-emerald-700">{message}</p>}
+
+      {missingOpeningBlocks.length > 0 && (
+        <div className={noticeClass('warning')} role="status">
+          <strong>Income Tax opening WDV is incomplete</strong>
+          <p>
+            {missingOpeningBlocks.length} block{missingOpeningBlocks.length === 1 ? '' : 's'} still need an opening WDV for FY {s.firstFy}-{String((s.firstFy + 1) % 100).padStart(2, '0')}:
+            {' '}{missingOpeningBlocks.map((block) => block.label).join(', ')}.
+            {' '}Enter the balances from the FY {s.firstFy - 1}-{String(s.firstFy % 100).padStart(2, '0')} tax computation before closing this book. Enter zero only when the source records confirm it.
+          </p>
+        </div>
+      )}
 
       <Panel title="Income Tax blocks">
         <div className={tableWrapClass}>

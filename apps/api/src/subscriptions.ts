@@ -88,7 +88,9 @@ const subscriptionInput = z
     accountEmail: optionalText(254),
     website: optionalText(500),
     paymentMethod: optionalText(150),
+    // departmentId remains accepted for clients using the original single-department API.
     departmentId: z.union([uuid, z.null()]).optional().default(null),
+    departmentIds: z.array(uuid).max(100).optional(),
     // Who it is for: specific people, a whole department, or everyone.
     audience: z.enum(['PEOPLE', 'DEPARTMENT', 'ORGANISATION']).optional().default('PEOPLE'),
     notes: optionalText(5000),
@@ -114,8 +116,9 @@ const subscriptionInput = z
   })
   .strict()
   .superRefine((v, ctx) => {
-    if (v.audience === 'DEPARTMENT' && !v.departmentId)
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['departmentId'], message: 'Choose the department this subscription is for' });
+    const departmentIds = v.departmentIds ?? (v.departmentId ? [v.departmentId] : []);
+    if (v.audience === 'DEPARTMENT' && !departmentIds.length)
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['departmentIds'], message: 'Choose at least one department this subscription is for' });
     if (v.startDate && v.renewalDate && v.renewalDate < v.startDate)
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['renewalDate'], message: 'Renewal cannot be before the start date' });
   });
@@ -125,6 +128,15 @@ const createInput = z.intersection(
   subscriptionInput,
   z.object({ userIds: z.array(uuid).max(500).optional().default([]) }),
 );
+function departmentIdsFor(input: z.infer<typeof subscriptionInput>) {
+  if (input.audience !== 'DEPARTMENT') return [];
+  return [...new Set(input.departmentIds ?? (input.departmentId ? [input.departmentId] : []))];
+}
+function primaryDepartmentId(input: z.infer<typeof subscriptionInput>) {
+  if (input.audience !== 'DEPARTMENT') return input.departmentId;
+  const ids = departmentIdsFor(input);
+  return input.departmentId && ids.includes(input.departmentId) ? input.departmentId : (ids[0] ?? null);
+}
 const assignInput = z.object({ userId: uuid, note: optionalText(1000) }).strict();
 const endInput = z.object({ note: optionalText(1000) }).strict();
 const listQuery = z
@@ -175,7 +187,9 @@ const camelRow = (r: any) => ({
   website: r.website,
   paymentMethod: r.payment_method,
   departmentId: r.department_id,
-  department: r.department_name ?? null,
+  departmentIds: (r.department_ids ?? (r.department_id ? [r.department_id] : [])) as string[],
+  departmentNames: (r.department_names ?? (r.department_name ? [r.department_name] : [])) as string[],
+  department: (r.department_names?.length ? r.department_names : r.department_name ? [r.department_name] : []).join(', ') || null,
   audience: r.audience,
   // Changes when a new logo is stored, so browsers fetch the new one.
   logoVersion: r.website ? (r.logo_fetched_at ? new Date(r.logo_fetched_at).getTime() : 0) : null,
@@ -226,7 +240,20 @@ export class SubscriptionService {
       SELECT s.id, s.subscription_code, s.name, s.vendor, s.category, s.plan, s.billing_cycle, s.cost, s.currency,
              s.seats_total, s.start_date, s.renewal_date, s.auto_renew, s.status, s.account_email, s.website,
              s.payment_method, s.department_id, s.audience, s.notes, s.created_at, s.updated_at, s.version,
-             s.logo_fetched_at, d.name AS department_name, (${MONTHLY}) AS monthly_cost,
+             s.logo_fetched_at, d.name AS department_name,
+             CASE WHEN s.audience = 'DEPARTMENT' THEN
+               coalesce((SELECT jsonb_agg(sd.department_id ORDER BY d2.name)
+                           FROM subscription_departments sd JOIN departments d2 ON d2.id = sd.department_id
+                          WHERE sd.subscription_id = s.id),
+                        CASE WHEN s.department_id IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(s.department_id) END)
+               ELSE '[]'::jsonb END AS department_ids,
+             CASE WHEN s.audience = 'DEPARTMENT' THEN
+               coalesce((SELECT jsonb_agg(d2.name ORDER BY d2.name)
+                           FROM subscription_departments sd JOIN departments d2 ON d2.id = sd.department_id
+                          WHERE sd.subscription_id = s.id),
+                        CASE WHEN d.name IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(d.name) END)
+               ELSE '[]'::jsonb END AS department_names,
+             (${MONTHLY}) AS monthly_cost,
              s.responsible_user_id, ru.display_name AS responsible_name,
              EXISTS(SELECT 1 FROM user_photos p WHERE p.user_id = s.responsible_user_id) AS responsible_has_photo,
              coalesce((SELECT jsonb_agg(jsonb_build_object('id', l.id, 'label', l.label, 'username', l.username,
@@ -389,7 +416,9 @@ export class SubscriptionService {
               sa.assigned_at,
               CASE WHEN sa.id IS NOT NULL THEN 'PERSON'
                    WHEN s.status IN ('ACTIVE','TRIAL') AND (s.audience = 'ORGANISATION'
-                        OR (s.audience = 'DEPARTMENT' AND s.department_id = (SELECT department_id FROM me))) THEN s.audience
+                        OR (s.audience = 'DEPARTMENT' AND EXISTS(
+                          SELECT 1 FROM subscription_departments sd
+                           WHERE sd.subscription_id = s.id AND sd.department_id = (SELECT department_id FROM me)))) THEN s.audience
                    ELSE 'RESPONSIBLE' END AS via,
               coalesce((SELECT jsonb_agg(jsonb_build_object('id', l.id, 'label', l.label, 'username', l.username,
                          'hasPassword', l.secret_ciphertext IS NOT NULL, 'userId', l.user_id, 'userName', lu.display_name)
@@ -403,7 +432,9 @@ export class SubscriptionService {
         WHERE sa.id IS NOT NULL
            OR s.responsible_user_id = $1
            OR (s.status IN ('ACTIVE','TRIAL') AND (s.audience = 'ORGANISATION'
-               OR (s.audience = 'DEPARTMENT' AND s.department_id = (SELECT department_id FROM me))))
+               OR (s.audience = 'DEPARTMENT' AND EXISTS(
+                 SELECT 1 FROM subscription_departments sd
+                  WHERE sd.subscription_id = s.id AND sd.department_id = (SELECT department_id FROM me)))))
         ORDER BY s.name`,
       [req.user.id],
     );
@@ -437,8 +468,11 @@ export class SubscriptionService {
   /** How this person relates to a subscription: uses it (by name, department or everyone) and/or answers for it. */
   private async relation(userId: string, sid: string) {
     const [r] = await this.db.query(
-      `SELECT s.status, s.audience, s.department_id, (s.responsible_user_id = $2) AS responsible,
+      `SELECT s.status, s.audience, (s.responsible_user_id = $2) AS responsible,
               (SELECT department_id FROM users WHERE id = $2) AS my_department,
+              EXISTS(SELECT 1 FROM subscription_departments sd
+                      WHERE sd.subscription_id = s.id
+                        AND sd.department_id = (SELECT department_id FROM users WHERE id = $2)) AS my_department_covered,
               EXISTS(SELECT 1 FROM subscription_assignments sa
                       WHERE sa.subscription_id = s.id AND sa.user_id = $2 AND sa.ended_at IS NULL) AS named
          FROM subscriptions s WHERE s.id = $1`,
@@ -448,7 +482,7 @@ export class SubscriptionService {
     const live = ['ACTIVE', 'TRIAL'].includes(r.status);
     const user =
       !!r.named ||
-      (live && (r.audience === 'ORGANISATION' || (r.audience === 'DEPARTMENT' && !!r.department_id && r.department_id === r.my_department)));
+      (live && (r.audience === 'ORGANISATION' || (r.audience === 'DEPARTMENT' && r.my_department_covered)));
     return { user, responsible: !!r.responsible };
   }
 
@@ -517,14 +551,14 @@ export class SubscriptionService {
         // Whether the Invoices panel is shown (the invoices API checks the same rule).
         canViewInvoices: canViewInvoices(req.user),
         // Which fields the form should show read-only for this person.
-        lockedFields: [...locked],
+        lockedFields: [...new Set([...locked, ...hidden])],
       },
       'subscription',
       hidden,
     );
   }
 
-  private async checkReferences(input: { category: string; departmentId: string | null; responsibleUserId?: string | null }) {
+  private async checkReferences(input: z.infer<typeof subscriptionInput>) {
     if (input.responsibleUserId) {
       const [person] = await this.db.query(
         "SELECT 1 FROM users WHERE id = $1 AND state IN ('ACTIVE','INVITED','DIRECTORY') AND left_at IS NULL",
@@ -537,9 +571,10 @@ export class SubscriptionService {
       [input.category],
     );
     if (!cat) throw new UnprocessableEntityException('Choose a subscription type from the list');
-    if (input.departmentId) {
-      const [dep] = await this.db.query('SELECT 1 FROM departments WHERE id = $1', [input.departmentId]);
-      if (!dep) throw new UnprocessableEntityException('Unknown department');
+    const departmentIds = departmentIdsFor(input);
+    if (departmentIds.length) {
+      const departments = await this.db.query('SELECT id FROM departments WHERE id = ANY($1::uuid[])', [departmentIds]);
+      if (departments.length !== departmentIds.length) throw new UnprocessableEntityException('Choose valid departments');
     }
   }
 
@@ -547,19 +582,33 @@ export class SubscriptionService {
     return [
       v.name, v.vendor, v.category, v.plan, v.billingCycle, v.billingCycle === 'FREE' ? 0 : v.cost, v.currency,
       v.seatsTotal, v.startDate, v.renewalDate, v.autoRenew, v.status, v.accountEmail, v.website,
-      v.paymentMethod, v.audience === 'ORGANISATION' ? null : v.departmentId, v.notes, v.audience,
+      v.paymentMethod, primaryDepartmentId(v), v.notes, v.audience,
     ];
+  }
+
+  private async saveDepartments(subscriptionId: string, departmentIds: string[], c: PoolClient) {
+    await this.db.query('DELETE FROM subscription_departments WHERE subscription_id = $1', [subscriptionId], c);
+    if (departmentIds.length)
+      await this.db.query(
+        `INSERT INTO subscription_departments(subscription_id, department_id)
+         SELECT $1, x.department_id FROM unnest($2::uuid[]) AS x(department_id)
+         ON CONFLICT DO NOTHING`,
+        [subscriptionId, departmentIds],
+        c,
+      );
   }
 
   async create(req: AuthRequest, body: unknown) {
     this.assertManage(req.user);
     const { userIds, ...input } = parse(createInput, body);
-    await this.checkReferences(input);
     const people = [...new Set(userIds)];
     // Locked fields start empty or at their default on a new subscription (billing is required).
-    const { locked } = await pageRestrictions(this.db, req.user, 'subscription');
+    const { hidden, locked } = await pageRestrictions(this.db, req.user, 'subscription');
     locked.delete('billingCycle');
+    if ((locked.has('department') || hidden.has('department')) && input.audience === 'DEPARTMENT')
+      throw new ForbiddenException('Your role cannot set the departments for this subscription');
     keepLockedValues('subscription', locked, { currency: 'INR', autoRenew: true }, input);
+    await this.checkReferences(input);
     if (people.length && locked.has('people')) throw new ForbiddenException('Your role cannot give subscriptions to people');
     if (input.seatsTotal != null && people.length > input.seatsTotal)
       throw new ConflictException(`You picked ${people.length} people but the plan has ${input.seatsTotal} seats`);
@@ -582,6 +631,7 @@ export class SubscriptionService {
         [...this.values(input), IT_TEAM_ID, req.user.id],
         c,
       );
+      await this.saveDepartments(row.id, departmentIdsFor(input), c);
       await this.saveOwner(row.id, input.responsibleUserId, c);
       await this.saveLogins(row.id, input.logins, req.user.id, c);
       for (const userId of people)
@@ -599,20 +649,28 @@ export class SubscriptionService {
     this.assertManage(req.user);
     const sid = parse(uuid, id);
     const { version, ...input } = parse(updateInput, body);
-    await this.checkReferences(input);
     return this.db.tx(async (c) => {
       const [before] = await this.db.query('SELECT * FROM subscriptions WHERE id = $1 FOR UPDATE', [sid], c);
       if (!before) throw new NotFoundException('Subscription not found');
       if (before.version !== version)
         throw new ConflictException('Someone else changed this subscription. Reload and try again.');
-      const { locked } = await pageRestrictions(this.db, req.user, 'subscription', c);
+      const { hidden, locked } = await pageRestrictions(this.db, req.user, 'subscription', c);
+      if (hidden.has('department')) locked.add('department');
+      const oldDepartments = await this.db.query(
+        'SELECT department_id FROM subscription_departments WHERE subscription_id = $1 ORDER BY department_id',
+        [sid],
+        c,
+      );
       keepLockedValues(
         'subscription',
         locked,
         {
           vendor: before.vendor, plan: before.plan, cost: before.cost, currency: before.currency,
           billingCycle: before.billing_cycle, startDate: before.start_date, renewalDate: before.renewal_date,
-          autoRenew: before.auto_renew, seatsTotal: before.seats_total, departmentId: before.department_id,
+          autoRenew: before.auto_renew, seatsTotal: before.seats_total,
+          departmentId: before.department_id,
+          departmentIds: oldDepartments.length ? oldDepartments.map((r: any) => r.department_id) : before.department_id ? [before.department_id] : [],
+          audience: before.audience,
           accountEmail: before.account_email, paymentMethod: before.payment_method, website: before.website,
           notes: before.notes, responsibleUserId: before.responsible_user_id,
           // undefined = keep the logins as they are.
@@ -620,6 +678,7 @@ export class SubscriptionService {
         },
         input,
       );
+      await this.checkReferences(input);
       if (input.seatsTotal != null) {
         const [{ used }] = await this.db.query(
           'SELECT count(*)::int AS used FROM subscription_assignments WHERE subscription_id = $1 AND ended_at IS NULL',
@@ -640,6 +699,7 @@ export class SubscriptionService {
         [...this.values(input), sid],
         c,
       );
+      await this.saveDepartments(sid, departmentIdsFor(input), c);
       await this.saveOwner(sid, input.responsibleUserId, c);
       await this.saveLogins(sid, input.logins, req.user.id, c);
       const { login_secret_ciphertext: _secret, ...beforeSafe } = before;

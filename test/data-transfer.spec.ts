@@ -55,6 +55,15 @@ async function mockApi(page: Page, { admin = false, failFirstCommit = false } = 
     exportPages: [] as string[],
     previews: 0,
     commits: 0,
+    previewRows: [] as Record<string, string>[],
+    importedAssets: [] as Record<string, unknown>[],
+    assetEdit: {
+      ...assets[0],
+      status: 'In Store',
+      currentAssignment: null,
+      financeStatus: undefined,
+      amcApplies: false,
+    },
     departments: [
       { id: departmentId, code: 'SYNTH', name: 'Synthetic Operations', active: true, version: 31 },
     ],
@@ -80,18 +89,33 @@ async function mockApi(page: Page, { admin = false, failFirstCommit = false } = 
       method = request.method();
     const json = async (body: unknown, status = 200) => route.fulfill({ status, json: body });
     if (method === 'GET' && path === '/api/v1/me')
-      return json(
-        admin
-          ? { ...session, displayName: 'Synthetic Admin', ...superAdmin }
-          : session,
-      );
+      return json(admin ? { ...session, displayName: 'Synthetic Admin', ...superAdmin } : session);
     if (method === 'GET' && path === '/api/v1/auth/csrf')
       return json({ csrfToken: 'synthetic-transfer-csrf' });
+    if (
+      method === 'GET' &&
+      ['/api/v1/dashboard/holders', '/api/v1/dashboard/brands'].includes(path)
+    )
+      return json({ items: [] });
+    if (method === 'GET' && path === '/api/v1/notifications/unread-count')
+      return json({ count: 0 });
     if (method === 'GET' && path === '/api/v1/references')
       return json({
         departments: state.departments,
         locations: [],
         values: [
+          {
+            kind: 'CATEGORY',
+            code: 'IT Hardware',
+            label: 'IT Hardware',
+            active: true,
+            version: 1,
+          },
+          { kind: 'ASSET_TYPE', code: 'Laptop', label: 'Laptop', active: true, version: 1 },
+          { kind: 'OWNERSHIP', code: 'Owned', label: 'Owned', active: true, version: 1 },
+          { kind: 'STATUS', code: 'In Store', label: 'In Store', active: true, version: 1 },
+          { kind: 'CONDITION', code: 'Good', label: 'Good', active: true, version: 1 },
+          { kind: 'RISK', code: 'Low', label: 'Low', active: true, version: 1 },
           {
             kind: 'TICKET_CATEGORY',
             code: 'HARDWARE',
@@ -109,16 +133,31 @@ async function mockApi(page: Page, { admin = false, failFirstCommit = false } = 
         items: admin
           ? [
               {
-                module: 'masters:departments',
-                label: 'departments',
-                columns: ['operation', 'code', 'name', 'active'],
+                module: 'assets',
+                label: 'Asset catalog',
+                columns: [
+                  'action',
+                  'description',
+                  'category',
+                  'assetType',
+                  'ownershipType',
+                  'status',
+                  'condition',
+                  'riskLevel',
+                  'amcApplies',
+                ],
                 example: {
-                  operation: 'create',
-                  code: 'DEMO',
-                  name: 'Synthetic department',
-                  active: 'true',
+                  action: 'CREATE',
+                  description: 'Synthetic asset',
+                  category: 'IT Hardware',
+                  assetType: 'Laptop',
+                  ownershipType: 'Owned',
+                  status: 'In Store',
+                  condition: 'Good',
+                  riskLevel: 'Low',
+                  amcApplies: 'false',
                 },
-                description: 'Create approved synthetic departments.',
+                description: 'Create approved synthetic assets.',
               },
             ]
           : [],
@@ -126,15 +165,38 @@ async function mockApi(page: Page, { admin = false, failFirstCommit = false } = 
     if (method === 'GET' && path === '/api/v1/assets') {
       if (url.searchParams.get('limit') === '100')
         state.exportPages.push(url.searchParams.get('cursor') ?? 'first');
+      const search = url.searchParams.get('q')?.toLowerCase();
+      const rows = search
+        ? [...assets, ...state.importedAssets].filter((asset) =>
+            [asset.assetCode, asset.description].some((value) =>
+              String(value ?? '')
+                .toLowerCase()
+                .includes(search),
+            ),
+          )
+        : assets;
       return json({
-        items: url.searchParams.get('cursor') ? assets.slice(25) : assets.slice(0, 25),
-        nextCursor: url.searchParams.get('cursor') ? null : 'synthetic-page-2',
+        items: url.searchParams.get('cursor') ? rows.slice(25) : rows.slice(0, 25),
+        nextCursor: url.searchParams.get('cursor')
+          ? null
+          : rows.length > 25
+            ? 'synthetic-page-2'
+            : null,
       });
     }
     if (method === 'GET' && /^\/api\/v1\/assets\/[^/]+$/.test(path)) {
-      const asset = assets.find((a) => a.id === path.split('/').pop());
-      return json(asset ?? { error: { code: 'NOT_FOUND', message: 'Asset not found' } }, asset ? 200 : 404);
+      const assetId = path.split('/').pop();
+      const asset =
+        assetId === assets[0].id && admin ? state.assetEdit : assets.find((a) => a.id === assetId);
+      return json(
+        asset ?? { error: { code: 'NOT_FOUND', message: 'Asset not found' } },
+        asset ? 200 : 404,
+      );
     }
+    if (method === 'GET' && /^\/api\/v1\/assets\/[^/]+\/photo$/.test(path))
+      return json({ dataUrl: null, updatedAt: null });
+    if (method === 'GET' && /^\/api\/v1\/assets\/[^/]+\/assignable-people$/.test(path))
+      return json({ items: [] });
     if (method === 'GET' && path === `/api/v1/tickets/${ticketId}`) return json(state.ticket);
     if (method === 'GET' && path === `/api/v1/tickets/${ticketId}/updates`)
       return json({ items: [], nextCursor: null });
@@ -143,17 +205,18 @@ async function mockApi(page: Page, { admin = false, failFirstCommit = false } = 
       state.writes.push(write);
       if (admin && method === 'POST' && path === '/api/v1/transfers/preview') {
         state.previews++;
-        const rows = write.body.rows as { code: string; name: string }[];
+        const rows = write.body.rows as Record<string, string>[];
+        state.previewRows = rows;
         return json({
           id: `synthetic-preview-${state.previews}`,
-          module: 'masters:departments',
+          module: 'assets',
           rowCount: rows.length,
           valid: true,
           rows: rows.map((row, index) => ({
             rowNumber: index + 2,
             valid: true,
             errors: [],
-            summary: `Create ${row.code}: ${row.name}`,
+            summary: `Create ${row.description}`,
           })),
           warnings: ['Synthetic test data only.'],
         });
@@ -174,36 +237,19 @@ async function mockApi(page: Page, { admin = false, failFirstCommit = false } = 
             },
             409,
           );
-        state.departments.push(
-          {
-            id: 'synthetic-department-two',
-            code: 'BULK_A',
-            name: 'Synthetic Bulk Alpha',
-            active: true,
+        state.importedAssets.push(
+          ...state.previewRows.map((row, index) => ({
+            ...row,
+            id: `synthetic-imported-asset-${index + 1}`,
+            assetCode: `IAC-BULK-${String(index + 1).padStart(6, '0')}`,
             version: 1,
-          },
-          {
-            id: 'synthetic-department-three',
-            code: 'BULK_B',
-            name: 'Synthetic Bulk Beta',
-            active: true,
-            version: 1,
-          },
+          })),
         );
-        return json({ rowCount: 2, state: 'COMMITTED' });
+        return json({ rowCount: 2, skippedCount: 0, state: 'COMMITTED' });
       }
-      if (
-        admin &&
-        method === 'PATCH' &&
-        path === `/api/v1/master-data/departments/${departmentId}`
-      ) {
-        state.departments[0] = {
-          ...state.departments[0],
-          name: String(write.body.name),
-          active: Boolean(write.body.active),
-          version: 32,
-        };
-        return json(state.departments[0]);
+      if (admin && method === 'PATCH' && path === `/api/v1/assets/${assets[0].id}`) {
+        state.assetEdit = { ...state.assetEdit, ...write.body, version: 100 };
+        return json(state.assetEdit);
       }
       if (!admin && method === 'POST' && path === '/api/v1/tickets') {
         state.ticket = { ...state.ticket, ...write.body };
@@ -235,25 +281,55 @@ test('Admin bulk CSV preview requires explicit confirmation; expired preview can
   page,
 }) => {
   const state = await mockApi(page, { admin: true, failFirstCommit: true });
-  await page.goto('/master-control');
-  await page.getByText('Bulk import departments', { exact: true }).click();
+  await page.goto('/assets');
+  await page.getByText('Bulk import Asset catalog', { exact: true }).click();
   await importCsv(
     page,
     'Bulk import file',
-    'synthetic-departments.csv',
+    'synthetic-assets.csv',
     csv(
-      ['operation', 'code', 'name', 'active'],
       [
-        ['create', 'BULK_A', 'Synthetic Bulk Alpha', 'true'],
-        ['create', 'BULK_B', 'Synthetic Bulk Beta', 'true'],
+        'action',
+        'description',
+        'category',
+        'assetType',
+        'ownershipType',
+        'status',
+        'condition',
+        'riskLevel',
+        'amcApplies',
+      ],
+      [
+        [
+          'CREATE',
+          'Synthetic Bulk Alpha',
+          'IT Hardware',
+          'Laptop',
+          'Owned',
+          'In Store',
+          'Good',
+          'Low',
+          'false',
+        ],
+        [
+          'CREATE',
+          'Synthetic Bulk Beta',
+          'IT Hardware',
+          'Laptop',
+          'Owned',
+          'In Store',
+          'Good',
+          'Low',
+          'false',
+        ],
       ],
     ),
   );
   await expect(
-    page.getByText('synthetic-departments.csv · 2 rows ready for validation', { exact: true }),
+    page.getByText('synthetic-assets.csv · 2 rows ready for validation', { exact: true }),
   ).toBeVisible();
   expect(state.writes).toEqual([]);
-  await page.getByLabel('Import reason', { exact: true }).fill('Approved synthetic setup batch');
+  await page.getByLabel('Import reason', { exact: true }).fill('Approved synthetic asset batch');
   await page.getByRole('button', { name: 'Validate import', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Import preview · 2 rows', exact: true }),
@@ -264,17 +340,37 @@ test('Admin bulk CSV preview requires explicit confirmation; expired preview can
     path: '/api/v1/transfers/preview',
     headers: { 'x-csrf-token': 'synthetic-transfer-csrf' },
     body: {
-      module: 'masters:departments',
-      filename: 'synthetic-departments.csv',
-      reason: 'Approved synthetic setup batch',
+      module: 'assets',
+      filename: 'synthetic-assets.csv',
+      reason: 'Approved synthetic asset batch',
       rows: [
-        { operation: 'create', code: 'BULK_A', name: 'Synthetic Bulk Alpha', active: 'true' },
-        { operation: 'create', code: 'BULK_B', name: 'Synthetic Bulk Beta', active: 'true' },
+        {
+          action: 'CREATE',
+          description: 'Synthetic Bulk Alpha',
+          category: 'IT Hardware',
+          assetType: 'Laptop',
+          ownershipType: 'Owned',
+          status: 'In Store',
+          condition: 'Good',
+          riskLevel: 'Low',
+          amcApplies: 'false',
+        },
+        {
+          action: 'CREATE',
+          description: 'Synthetic Bulk Beta',
+          category: 'IT Hardware',
+          assetType: 'Laptop',
+          ownershipType: 'Owned',
+          status: 'In Store',
+          condition: 'Good',
+          riskLevel: 'Low',
+          amcApplies: 'false',
+        },
       ],
     },
   });
   expect(state.writes[0].body.sha256).toMatch(/^[a-f0-9]{64}$/);
-  const apply = page.getByRole('button', { name: 'Apply validated import', exact: true });
+  const apply = page.getByRole('button', { name: 'Apply 2 valid rows', exact: true });
   await expect(apply).toBeDisabled();
   await page.getByRole('checkbox', { name: /I reviewed these changes and authorize/ }).check();
   await apply.click();
@@ -282,7 +378,7 @@ test('Admin bulk CSV preview requires explicit confirmation; expired preview can
     'This preview expired. Validate again before applying.',
   );
   expect(state.commits).toBe(1);
-  await page.getByLabel('Import reason', { exact: true }).fill('Revalidated synthetic setup batch');
+  await page.getByLabel('Import reason', { exact: true }).fill('Revalidated synthetic asset batch');
   await expect(apply).toHaveCount(0);
   await page.getByRole('button', { name: 'Validate import', exact: true }).click();
   await expect(
@@ -295,13 +391,14 @@ test('Admin bulk CSV preview requires explicit confirmation; expired preview can
   await page.getByRole('checkbox', { name: /I reviewed these changes and authorize/ }).check();
   await apply.click();
   await expect(page.getByRole('status')).toHaveText(
-    '2 records imported. Changes saved with an audit trail.',
+    '2 records imported. 0 invalid rows skipped. Changes saved with an audit trail.',
   );
   expect(
     state.writes.filter((write) => write.path.endsWith('/commit')).map((write) => write.body),
   ).toEqual([{ confirmed: true }, { confirmed: true }]);
   expect(state.previews).toBe(2);
   expect(state.commits).toBe(2);
+  await page.getByLabel('Search assets', { exact: true }).fill('Synthetic Bulk Alpha');
   await expect(page.getByRole('row').filter({ hasText: 'Synthetic Bulk Alpha' })).toBeVisible();
   expect(state.unexpected).toEqual([]);
   await page.evaluate(() => {
@@ -309,7 +406,7 @@ test('Admin bulk CSV preview requires explicit confirmation; expired preview can
     (document.activeElement as HTMLElement | null)?.blur();
   });
   await page.screenshot({
-    path: join(process.cwd(), 'test-results', 'data-transfer-master.png'),
+    path: join(process.cwd(), 'test-results', 'data-transfer-assets.png'),
     fullPage: true,
   });
 });

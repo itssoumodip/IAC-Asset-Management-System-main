@@ -149,7 +149,10 @@ export function DepreciationSettings() {
         </p>
       ) : null}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(340px,0.8fr)]">
-        <Panel title="Saved methods">
+        <Panel title="Asset-level calculation methods">
+          <p className="mb-4 text-sm text-gray-600">
+            Reusable methods assigned to individual assets. The Schedule II and Income Tax books below use separate accounting settings.
+          </p>
           {query.isPending ? (
             <Loading />
           ) : methods.length ? (
@@ -221,7 +224,7 @@ export function DepreciationSettings() {
             <p className="muted">No methods yet. Add one using the form.</p>
           )}
         </Panel>
-        <Panel title={editing ? `Edit ${editing.label}` : 'Create a method'}>
+        <Panel title={editing ? `Edit ${editing.label}` : 'Create an asset-level method'}>
           <form className="form-stack" onSubmit={save}>
             <Field label="Method name" htmlFor="method-label">
               <input

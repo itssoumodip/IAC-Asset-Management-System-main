@@ -100,7 +100,7 @@ describe('category ownership PostgreSQL integration', { skip: !connection, concu
     );
   });
 
-  it('allows Admin and Projects members to create Furniture chairs', async () => {
+  it('routes a Projects-owned Furniture ticket to Projects', async () => {
     const chair = await domain.createAsset(request(admMember), {
       category: 'Furniture',
       assetType: 'Chair',
@@ -133,7 +133,7 @@ describe('category ownership PostgreSQL integration', { skip: !connection, concu
       category: 'OTHER',
       priority: 'MEDIUM',
     });
-    assert.equal(ticket.teamId, ADM);
+    assert.equal(ticket.teamId, PRJ);
     assert.ok(chair.id);
   });
 

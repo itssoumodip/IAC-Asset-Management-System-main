@@ -133,7 +133,7 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
   const staleTeam = !!teamId && !!query.data && !query.data.teams.some((t) => t.id === teamId);
   useEffect(() => {
     if (staleTeam) chooseTeam('');
-  }, [staleTeam]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [staleTeam]);
   if (query.error) return <ErrorNotice error={query.error} retry={() => void query.refetch()} />;
   const d = query.data;
   if (!d || staleTeam || (d.total === 0 && !teamId && !fy)) return null;
@@ -471,9 +471,9 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
           <StatTile label="Held by people" value={plain(d.custody.held)} detail={d.multiHolders === 1 ? '1 person holds more than one' : `${plain(d.multiHolders)} people hold more than one`} />
           <StatTile label="Warranty ending in 90 days" value={plain(d.warranty.within30 + d.warranty.within90)} detail={`${plain(d.warranty.expired)} already expired`} />
           <StatTile
-            label={d.money ? 'Purchase value in use' : 'Departments'}
+            label={d.money ? 'Purchase cost of assets in service' : 'Departments'}
             value={d.money ? formatInr(d.liveValue ?? 0) : plain(d.byDepartment.length)}
-            detail={d.money ? 'At purchase cost' : 'With assets'}
+            detail={d.money ? 'Gross cost before depreciation' : 'With assets'}
           />
         </div>
       ) : null}

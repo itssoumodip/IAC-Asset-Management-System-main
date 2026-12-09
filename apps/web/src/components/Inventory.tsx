@@ -171,7 +171,7 @@ export function Inventory() {
       if (q.trim() !== search) setParam('q', q.trim());
     }, 250);
     return () => clearTimeout(timer);
-  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q]);
 
   // Server side: search, location, team scope and the low / out view. Column filters run on the rows.
   const apiParams = new URLSearchParams();

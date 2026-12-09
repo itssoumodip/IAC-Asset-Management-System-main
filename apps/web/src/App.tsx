@@ -1,4 +1,4 @@
-import { Children, useState } from 'react';
+import { Children, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useCatalogHref } from './catalog-return';
@@ -26,7 +26,7 @@ import { MyAssets } from './components/MyAssets';
 import { Requests } from './components/Requests';
 import { Approvals } from './components/Approvals';
 import { Inventory } from './components/Inventory';
-import { Empty, ErrorNotice, Field, Loading, Avatar, buttonClass, cx, useCardTableLabels } from './components/ui';
+import { Empty, ErrorNotice, Field, Loading, Avatar, cx, useCardTableLabels } from './components/ui';
 import { BrandMark } from './components/BrandMark';
 import { PageTransition } from './components/PageTransition';
 import { TeamMembers, TeamsAndProjects } from './components/TeamAdmin';
@@ -288,7 +288,7 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   cx(
     'group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm no-underline shadow-none ring-0 transition-colors duration-150 outline-none focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-navy-500',
     isActive
-      ? 'bg-navy-50 font-medium text-navy-700 before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-navy-700'
+      ? 'bg-navy-50 font-semibold text-navy-700'
       : 'text-gray-600 hover:bg-gray-50 hover:text-navy-900',
   );
 function SideLink({
@@ -360,6 +360,95 @@ function TopbarGreeting({ name }: { name: string }) {
     </div>
   );
 }
+
+function ProfileMenu({
+  user,
+  onSignOut,
+  signingOut,
+}: {
+  user: NonNullable<ReturnType<typeof useSession>['user']>;
+  onSignOut: () => void;
+  signingOut: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const displayName = user.displayName || 'My profile';
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [open]);
+
+  return (
+    <div ref={menuRef} className="relative">
+      <button
+        type="button"
+        className="flex min-w-0 items-center gap-2 rounded-lg py-1 pr-2 pl-1 text-left hover:bg-gray-100"
+        aria-label={`Account menu for ${displayName}`}
+        aria-expanded={open}
+        aria-controls="profile-menu"
+        onClick={() => setOpen((current) => !current)}
+      >
+        <Avatar userId={user.id} name={user.displayName} hasPhoto={user.hasPhoto} size={32} />
+        <span className="hidden min-w-0 flex-col leading-tight sm:flex">
+          <span className="max-w-44 truncate text-sm font-medium text-gray-900">{displayName}</span>
+          <small className="max-w-44 truncate text-[11px] tracking-normal text-gray-500 normal-case">
+            {[...user.roles.map(roleLabel), ...(user.teams?.map(teamChipLabel) ?? [])].join(' · ')}
+          </small>
+        </span>
+        <svg
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          className="size-3.5 shrink-0 text-gray-400"
+          aria-hidden="true"
+        >
+          <path d="m5.5 7.5 4.5 4.5 4.5-4.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      <div
+        id="profile-menu"
+        className="absolute right-0 top-full z-50 mt-2 w-56 rounded-xl border border-gray-200 bg-white p-1.5 shadow-lg"
+        role="group"
+        aria-label="Account options"
+        hidden={!open}
+      >
+        <Link
+          to="/profile"
+          onClick={() => setOpen(false)}
+          className="flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-gray-700 no-underline hover:bg-gray-50 hover:text-navy-800"
+        >
+          My profile
+        </Link>
+        <div className="my-1 border-t border-gray-100" />
+        <button
+          type="button"
+          className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-gray-700 hover:bg-gray-50 hover:text-red-700"
+          onClick={() => {
+            setOpen(false);
+            onSignOut();
+          }}
+          disabled={signingOut}
+        >
+          {signingOut ? 'Signing out…' : 'Sign out'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Shell() {
   const { user } = useSession();
   // The sidebar's catalog link reopens the last search and filters.
@@ -656,31 +745,42 @@ function Shell() {
           collapsed ? 'lg:pl-0' : 'lg:pl-64',
         )}
       >
-        <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2 border-b border-gray-200 bg-white/95 px-4 backdrop-blur sm:gap-3 sm:px-6">
+        <header className="app-topbar sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2 border-b border-gray-200 bg-white/95 px-4 backdrop-blur sm:gap-3 sm:px-6">
           <button
             type="button"
             className="grid size-9 shrink-0 place-items-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-navy-800"
             onClick={toggleSidebar}
-            aria-expanded={menuOpen}
+            aria-expanded={window.matchMedia('(min-width: 1024px)').matches ? !collapsed : menuOpen}
             aria-controls="mobile-nav"
-            title={collapsed ? 'Show sidebar' : 'Hide sidebar'}
+            aria-label="Toggle navigation"
+            title="Toggle navigation"
           >
             <svg
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
               strokeWidth="1.5"
-              className="size-5"
+              className="hidden size-5 lg:block"
               aria-hidden="true"
             >
               <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
               <path d="M9.5 4.5v15" />
               <path d={collapsed ? 'm13 10 2 2-2 2' : 'm15 10-2 2 2 2'} strokeLinecap="round" />
             </svg>
-            <span className="sr-only">{collapsed ? 'Show sidebar' : 'Hide sidebar'}</span>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              className="size-5 lg:hidden"
+              aria-hidden="true"
+            >
+              {menuOpen ? <path d="m6 6 12 12M18 6 6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+            </svg>
           </button>
           <TopbarGreeting name={user.displayName} />
-          <div className="ml-auto flex items-center gap-1 sm:gap-2">
+          <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-2 max-[650px]:gap-0.5">
             <ViewAsMenu />
             <NavLink
               to="/notifications"
@@ -706,30 +806,7 @@ function Shell() {
             </NavLink>
             <ScanButton />
             <InstallMenuItem className="install-header-button" />
-            <Link
-              to="/profile"
-              className="flex items-center gap-2.5 rounded-lg py-1 pr-2 pl-1 no-underline transition-colors hover:bg-gray-100"
-            >
-              <Avatar userId={user.id} name={user.displayName} hasPhoto={user.hasPhoto} size={32} />
-              <span className="hidden min-w-0 flex-col leading-tight sm:flex">
-                <span className="max-w-44 truncate text-sm font-medium text-gray-900">
-                  {user.displayName || 'My profile'}
-                </span>
-                <small className="max-w-44 truncate text-[11px] tracking-normal text-gray-500 normal-case">
-                  {[...user.roles.map(roleLabel), ...(user.teams?.map(teamChipLabel) ?? [])].join(
-                    ' · ',
-                  )}
-                </small>
-              </span>
-            </Link>
-            <button
-              className={buttonClass('ghost', 'sm')}
-              type="button"
-              onClick={logout}
-              disabled={signingOut}
-            >
-              Sign out
-            </button>
+            <ProfileMenu user={user} onSignOut={() => void logout()} signingOut={signingOut} />
           </div>
         </header>
         <ViewAsBanner />

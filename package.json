@@ -16,6 +16,8 @@
     "lint": "eslint apps --ext .ts,.tsx",
     "test": "npm run test --workspaces --if-present",
     "test:integration": "node scripts/test-integration.mjs",
+    "api:routes": "node scripts/api-routes.mjs",
+    "api:routes:check": "node scripts/api-routes.mjs --check",
     "test:e2e": "playwright test",
     "db:migrate": "npm run db:migrate -w @iac/api",
     "admin:bootstrap": "npm run admin:bootstrap -w @iac/api",
@@ -32,7 +34,14 @@
   },
   "overrides": {
     "exceljs": {
-      "uuid": "^11.1.1"
+      "uuid": "^11.1.1",
+      "unzipper": "^0.12.5"
+    },
+    "archiver-utils": {
+      "glob": "^15.0.2"
+    },
+    "workbox-build": {
+      "glob": "^15.0.2"
     }
   },
   "devDependencies": {

@@ -166,7 +166,7 @@ export function Drawer({
         onClick={onClose}
       />
       <aside className="relative flex h-full w-full max-w-lg flex-col bg-white shadow-xl">
-        <header className="flex items-start justify-between gap-4 border-b border-gray-200 px-6 py-4">
+        <header className="flex items-start justify-between gap-4 border-b border-gray-200 px-6 py-4 max-[650px]:px-4">
           <div className="min-w-0">
             <h2 className="text-base font-semibold text-navy-900">{title}</h2>
             {description ? <p className="mt-0.5 text-sm text-gray-500">{description}</p> : null}
@@ -189,9 +189,9 @@ export function Drawer({
             </svg>
           </button>
         </header>
-        <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        <div className="flex-1 overflow-y-auto px-6 py-5 max-[650px]:px-4">{children}</div>
         {footer ? (
-          <footer className="flex justify-end gap-2 border-t border-gray-200 px-6 py-4">
+          <footer className="flex flex-wrap justify-end gap-2 border-t border-gray-200 px-6 py-4 max-[650px]:px-4">
             {footer}
           </footer>
         ) : null}
@@ -222,7 +222,7 @@ export function PageTitle({
   action?: ReactNode;
 }) {
   return (
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <header className="mb-6 flex min-w-0 flex-wrap items-end justify-between gap-4 max-[650px]:mb-5 max-[650px]:gap-3">
       <div className="min-w-0">
         {eyebrow ? (
           <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-red-600">
@@ -234,7 +234,11 @@ export function PageTitle({
           <p className="mt-1 max-w-2xl text-sm leading-relaxed text-gray-500">{description}</p>
         ) : null}
       </div>
-      {action ? <div className="flex flex-wrap items-center gap-2">{action}</div> : null}
+      {action ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-2 max-[650px]:w-full max-[650px]:gap-2">
+          {action}
+        </div>
+      ) : null}
     </header>
   );
 }

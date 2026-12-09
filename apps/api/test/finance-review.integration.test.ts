@@ -8,7 +8,7 @@ import { createApp } from '../src/main';
 import { Db } from '../src/db';
 import { DomainService } from '../src/domain';
 import { configuration, hash, signedCsrf, token } from '../src/config';
-import { processPendingInvoices, localTextExtractor, SCANNED_PDF_MESSAGE } from '../src/invoice-ocr';
+import { processInvoiceById, localTextExtractor, SCANNED_PDF_MESSAGE } from '../src/invoice-ocr';
 import type { AuthRequest } from '../src/security';
 import { ADM_TEAM_ID, IT_TEAM_ID, joinTeam } from './team-fixtures';
 
@@ -162,7 +162,7 @@ describe('finance review and invoices', { skip: !connection, concurrency: false 
   });
 
   it('extracts fields in the worker (stub extractor) and serves metadata and file', async () => {
-    assert.ok((await processPendingInvoices(db, async () => INVOICE_TEXT)) >= 1);
+    assert.equal(await processInvoiceById(db, invoiceId, async () => INVOICE_TEXT), 1);
     const meta = await call(finance, 'GET', `/invoices/${invoiceId}`);
     assert.equal(meta.status, 200);
     assert.equal(meta.body.extractionState, 'DONE');
@@ -286,7 +286,7 @@ describe('finance review and invoices', { skip: !connection, concurrency: false 
       fileName: 'scan.pdf',
     });
     assert.equal(up.status, 201, JSON.stringify(up.body));
-    await processPendingInvoices(db, localTextExtractor);
+    await processInvoiceById(db, up.body.id, localTextExtractor);
     const meta = await call(finance, 'GET', `/invoices/${up.body.id}`);
     assert.equal(meta.body.extractionState, 'FAILED');
     assert.equal(meta.body.extractionError, SCANNED_PDF_MESSAGE);
@@ -305,7 +305,7 @@ describe('finance review and invoices', { skip: !connection, concurrency: false 
       fileName: 'ocr.png',
     });
     assert.equal(up.status, 201, JSON.stringify(up.body));
-    await processPendingInvoices(db);
+    await processInvoiceById(db, up.body.id);
     const meta = await call(finance, 'GET', `/invoices/${up.body.id}`);
     assert.equal(meta.body.extractionState, 'DONE', JSON.stringify(meta.body));
     assert.equal(meta.body.fields.gstin.value, '19AABCA1234F1Z5');
@@ -330,46 +330,35 @@ describe('finance review and invoices', { skip: !connection, concurrency: false 
     };
     const row = async (invoice: string) =>
       (await db.query('SELECT * FROM invoices WHERE id=$1', [invoice]))[0];
-    // Park every other pending invoice so the loop touches just ours.
-    const only = async (invoice: string) => {
-      await db.query(
-        "UPDATE invoices SET extraction_state='DONE' WHERE extraction_state IN ('PENDING','PROCESSING') AND id<>$1",
-        [invoice],
-      );
-    };
-
     it('fails an invoice whose extractor keeps throwing after 3 attempts and continues', async () => {
       const bad = await upload('throws');
-      await only(bad);
       let calls = 0;
       const boom = async () => {
         calls++;
         throw new Error('boom');
       };
-      await processPendingInvoices(db, boom, 1);
+      await processInvoiceById(db, bad, boom);
       let r = await row(bad);
       assert.equal(r.extraction_state, 'PENDING');
       assert.equal(r.attempts, 1);
-      await processPendingInvoices(db, boom, 1);
-      await processPendingInvoices(db, boom, 1);
+      await processInvoiceById(db, bad, boom);
+      await processInvoiceById(db, bad, boom);
       r = await row(bad);
       assert.equal(r.extraction_state, 'FAILED');
       assert.equal(r.attempts, 3);
       assert.match(r.extraction_error, /could not be read/i);
-      assert.equal(await processPendingInvoices(db, boom, 1), 0);
+      assert.equal(await processInvoiceById(db, bad, boom), 0);
       assert.equal(calls, 3);
       const good = await upload('good');
-      await only(good);
-      assert.equal(await processPendingInvoices(db, async () => INVOICE_TEXT, 1), 1);
+      assert.equal(await processInvoiceById(db, good, async () => INVOICE_TEXT), 1);
       assert.equal((await row(good)).extraction_state, 'DONE');
     });
 
     it('marks a hanging extractor attempt failed after the timeout', async () => {
       const slow = await upload('hangs');
-      await only(slow);
       const hang = () => new Promise<string>(() => {});
       const started = Date.now();
-      await processPendingInvoices(db, hang, 1, 200);
+      await processInvoiceById(db, slow, hang, 200);
       assert.ok(Date.now() - started < 5000);
       const r = await row(slow);
       assert.equal(r.extraction_state, 'PENDING');
@@ -379,30 +368,27 @@ describe('finance review and invoices', { skip: !connection, concurrency: false 
 
     it('retries a stale PROCESSING invoice and fails it once attempts are exhausted', async () => {
       const stuck = await upload('stuck');
-      await only(stuck);
       await db.query(
         "UPDATE invoices SET extraction_state='PROCESSING',attempts=1,processing_started_at=now()-interval '11 minutes' WHERE id=$1",
         [stuck],
       );
-      assert.equal(await processPendingInvoices(db, async () => INVOICE_TEXT, 1), 1);
+      assert.equal(await processInvoiceById(db, stuck, async () => INVOICE_TEXT), 1);
       const r = await row(stuck);
       assert.equal(r.extraction_state, 'DONE');
       assert.equal(r.attempts, 2);
       const dead = await upload('dead');
-      await only(dead);
       await db.query(
         "UPDATE invoices SET extraction_state='PROCESSING',attempts=3,processing_started_at=now()-interval '11 minutes' WHERE id=$1",
         [dead],
       );
-      await processPendingInvoices(db, async () => INVOICE_TEXT, 1);
+      await processInvoiceById(db, dead, async () => INVOICE_TEXT);
       assert.equal((await row(dead)).extraction_state, 'FAILED');
       const fresh = await upload('fresh');
-      await only(fresh);
       await db.query(
         "UPDATE invoices SET extraction_state='PROCESSING',attempts=1,processing_started_at=now() WHERE id=$1",
         [fresh],
       );
-      assert.equal(await processPendingInvoices(db, async () => INVOICE_TEXT, 1), 0);
+      assert.equal(await processInvoiceById(db, fresh, async () => INVOICE_TEXT), 0);
     });
 
     it('serves the invoice file frameable by the same origin only', async () => {

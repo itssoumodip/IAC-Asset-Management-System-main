@@ -41,6 +41,25 @@ describe('subscription billing periods', () => {
     assert.deepEqual(nextPeriod('YEARLY', '2025-08-18', periods), { start: '2027-08-18', end: '2028-08-17' });
   });
 
+  it('tracks separate seat invoices until every assigned seat has been approved', () => {
+    const invoices = [
+      { id: 'seat-a', status: 'APPROVED' as const, periodStart: '2026-03-03', periodEnd: '2027-03-02', seatAssignmentId: 'a' },
+      { id: 'seat-b', status: 'PENDING' as const, periodStart: '2026-03-03', periodEnd: '2027-03-02', seatAssignmentId: 'b' },
+    ];
+    const waiting = billingPeriods('YEARLY', '2026-03-03', '2026-12-09', invoices, ['a', 'b', 'c']);
+    assert.equal(waiting[0]!.status, 'WAITING');
+    assert.deepEqual(waiting[0]!.seatCoverage, { invoiced: 2, total: 3 });
+
+    const approved = billingPeriods(
+      'YEARLY', '2026-03-03', '2026-12-09',
+      [...invoices.map((invoice) => ({ ...invoice, status: 'APPROVED' as const })),
+        { id: 'seat-c', status: 'APPROVED', periodStart: '2026-03-03', periodEnd: '2027-03-02', seatAssignmentId: 'c' }],
+      ['a', 'b', 'c'],
+    );
+    assert.equal(approved[0]!.status, 'APPROVED');
+    assert.deepEqual(approved[0]!.seatCoverage, { invoiced: 3, total: 3 });
+  });
+
   it('has no periods for one-time or free plans, without a start date, or before the start', () => {
     assert.deepEqual(billingPeriods('ONE_TIME', '2026-01-01', '2026-12-07', []), []);
     assert.deepEqual(billingPeriods('MONTHLY', null, '2026-12-07', []), []);

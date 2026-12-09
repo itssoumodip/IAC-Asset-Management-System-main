@@ -38,6 +38,7 @@ const uploadInput = z
       .union([z.string().trim().max(100), z.null()])
       .optional()
       .transform((v) => (v ? v : null)),
+    seatAssignmentId: z.union([uuid, z.null()]).optional().default(null),
   })
   .strict()
   .refine((v) => !v.periodStart || !v.periodEnd || v.periodEnd >= v.periodStart, {
@@ -74,6 +75,9 @@ const row = (r: any) => ({
   subscriptionName: r.subscription_name ?? undefined,
   subscriptionCode: r.subscription_code ?? undefined,
   invoiceId: r.invoice_id,
+  seatAssignmentId: r.seat_assignment_id ?? null,
+  seatUserId: r.seat_user_id ?? null,
+  seatUserName: r.seat_user_name ?? null,
   // As typed when attached, otherwise what the invoice reader found in the file.
   invoiceNumber: r.invoice_number ?? r.extracted_fields?.invoiceNumber?.value ?? null,
   fileName: r.original_name,
@@ -98,12 +102,15 @@ const row = (r: any) => ({
 const SELECT = `
   SELECT si.*, (si.uploaded_at AT TIME ZONE 'Asia/Kolkata')::date AS uploaded_day, i.original_name, i.mime, i.size, i.extracted_fields,
          s.name AS subscription_name, s.subscription_code,
-         ub.display_name AS uploaded_by_name, db.display_name AS decided_by_name
+         ub.display_name AS uploaded_by_name, db.display_name AS decided_by_name,
+         seat.user_id AS seat_user_id, seat_user.display_name AS seat_user_name
     FROM subscription_invoices si
     JOIN invoices i ON i.id = si.invoice_id
     JOIN subscriptions s ON s.id = si.subscription_id
     LEFT JOIN users ub ON ub.id = si.uploaded_by
-    LEFT JOIN users db ON db.id = si.decided_by`;
+    LEFT JOIN users db ON db.id = si.decided_by
+    LEFT JOIN subscription_assignments seat ON seat.id = si.seat_assignment_id
+    LEFT JOIN users seat_user ON seat_user.id = seat.user_id`;
 
 /**
  * Subscription invoices: the IT team attaches each bill to its subscription, Finance approves it
@@ -134,17 +141,25 @@ export class SubscriptionInvoiceService {
     const noCost = hidden.has('cost');
     const noPeriods = hidden.has('billingCycle') || hidden.has('renewal');
     const rows = (await this.db.query(`${SELECT} WHERE si.subscription_id = $1 ORDER BY si.uploaded_at DESC`, [sid])).map(row);
+    const seats = await this.db.query(
+      `SELECT sa.id AS assignment_id, sa.user_id, u.display_name
+         FROM subscription_assignments sa JOIN users u ON u.id = sa.user_id
+        WHERE sa.subscription_id = $1 AND sa.ended_at IS NULL
+        ORDER BY u.display_name, u.id`,
+      [sid],
+    );
     const today = String(s.today).slice(0, 10);
     const yearStart = financialYearStart(today);
     const live = ['ACTIVE', 'TRIAL'].includes(s.status);
     // A cancelled or expired plan stops at its renewal date, not today.
     const until = live || !s.renewal_date ? today : String(s.renewal_date).slice(0, 10) < today ? String(s.renewal_date).slice(0, 10) : today;
-    const periods: BillingPeriod[] = noPeriods ? [] : billingPeriods(s.billing_cycle, s.start_date, until, rows);
+    const periods: BillingPeriod[] = noPeriods ? [] : billingPeriods(s.billing_cycle, s.start_date, until, rows, seats.map((seat: any) => seat.assignment_id));
     const next = noPeriods || !live ? null : nextPeriod(s.billing_cycle, s.start_date, periods);
-    const items = rows.map(({ uploadedDay, ...i }) => (noCost ? { ...i, amount: null } : i));
+    const items = rows.map(({ uploadedDay: _uploadedDay, ...i }) => (noCost ? { ...i, amount: null } : i));
     const thisYear = rows.filter((i) => (i.periodStart ?? i.uploadedDay) >= yearStart);
     return {
       items,
+      seats: seats.map((seat: any) => ({ assignmentId: seat.assignment_id, userId: seat.user_id, name: seat.display_name })),
       totals: noCost ? null : { yearStart, thisYear: addUp(thisYear), allTime: addUp(rows) },
       periods,
       billingCycle: noPeriods ? null : s.billing_cycle,
@@ -178,16 +193,22 @@ export class SubscriptionInvoiceService {
     );
     if (!subs.length) return { items: [] };
     const invoices = await this.db.query(
-      `SELECT id, subscription_id, status, period_start, period_end FROM subscription_invoices
+      `SELECT id, subscription_id, status, period_start, period_end, seat_assignment_id FROM subscription_invoices
         WHERE subscription_id = ANY($1::uuid[]) ORDER BY uploaded_at DESC`,
+      [subs.map((s: any) => s.id)],
+    );
+    const seats = await this.db.query(
+      `SELECT subscription_id, id FROM subscription_assignments
+        WHERE subscription_id = ANY($1::uuid[]) AND ended_at IS NULL`,
       [subs.map((s: any) => s.id)],
     );
     const items = subs
       .map((s: any) => {
         const mine = invoices
           .filter((i: any) => i.subscription_id === s.id)
-          .map((i: any) => ({ id: i.id, status: i.status, periodStart: i.period_start, periodEnd: i.period_end }));
-        const gaps = billingPeriods(s.billing_cycle, s.start_date, String(s.today).slice(0, 10), mine).filter(
+          .map((i: any) => ({ id: i.id, status: i.status, periodStart: i.period_start, periodEnd: i.period_end, seatAssignmentId: i.seat_assignment_id }));
+        const seatIds = seats.filter((seat: any) => seat.subscription_id === s.id).map((seat: any) => seat.id);
+        const gaps = billingPeriods(s.billing_cycle, s.start_date, String(s.today).slice(0, 10), mine, seatIds).filter(
           (p) => p.status === 'MISSING' || (p.status === 'SENT_BACK' && p.end < String(s.today).slice(0, 10)),
         );
         return {
@@ -211,6 +232,14 @@ export class SubscriptionInvoiceService {
     return this.db.tx(async (c) => {
       const [s] = await this.db.query('SELECT id, name, subscription_code FROM subscriptions WHERE id = $1', [sid], c);
       if (!s) throw new NotFoundException('Subscription not found');
+      if (input.seatAssignmentId) {
+        const [seat] = await this.db.query(
+          'SELECT id FROM subscription_assignments WHERE id = $1 AND subscription_id = $2 AND ended_at IS NULL',
+          [input.seatAssignmentId, sid],
+          c,
+        );
+        if (!seat) throw new ConflictException('Choose a current seat assigned to this subscription');
+      }
       let [invoice] = await this.db.query(
         `INSERT INTO invoices(file, mime, size, sha256, original_name, uploaded_by)
          VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(sha256) DO NOTHING RETURNING id`,
@@ -225,9 +254,9 @@ export class SubscriptionInvoiceService {
       );
       if (existing) throw new ConflictException('This invoice is already attached to this subscription');
       const [link] = await this.db.query(
-        `INSERT INTO subscription_invoices(subscription_id, invoice_id, amount, currency, period_start, period_end, uploaded_by, invoice_number)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-        [sid, invoice.id, input.amount, input.currency, input.periodStart, input.periodEnd, req.user.id, input.invoiceNumber],
+        `INSERT INTO subscription_invoices(subscription_id, invoice_id, amount, currency, period_start, period_end, uploaded_by, invoice_number, seat_assignment_id)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+        [sid, invoice.id, input.amount, input.currency, input.periodStart, input.periodEnd, req.user.id, input.invoiceNumber, input.seatAssignmentId],
         c,
       );
       await this.db.audit(c, req.user, 'subscription', sid, 'SUBSCRIPTION_INVOICE_UPLOADED', {
@@ -238,6 +267,7 @@ export class SubscriptionInvoiceService {
         amount: input.amount,
         currency: input.currency,
         invoiceNumber: input.invoiceNumber,
+        seatAssignmentId: input.seatAssignmentId,
         periodStart: input.periodStart,
         periodEnd: input.periodEnd,
       });

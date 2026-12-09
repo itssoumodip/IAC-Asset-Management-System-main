@@ -54,10 +54,17 @@ export function AssetAssignTransfer() {
   const listed =
     employees.data?.items.filter((person) => person.id !== asset.data?.currentAssignment?.userId) ??
     [];
-  const items = picked && !listed.some((p) => p.id === picked.id) ? [picked, ...listed] : listed;
+  const items = listed;
   const [baseline, setBaseline] = useState<{ id: string; transfer: boolean; version: number }>();
   const selectedEmployee = items.find((employee) => employee.id === userId);
   const data = asset.data;
+  useEffect(() => {
+    if (picked && employees.data && !employees.data.items.some((person) => person.id === picked.id)) {
+      setPicked(undefined);
+      setUserId('');
+      setBaseline(undefined);
+    }
+  }, [employees.data, picked]);
   const custodyAvailable = !!data && (transfer ? canTransfer(data) : canAssign(data));
   const ready =
     custodyAvailable &&

@@ -38,11 +38,12 @@ jobs:
       - run: npm ci
       - run: npm run setup:local
       - run: npm run db:migrate -w @iac/api -- --test
+      - run: npm run api:routes:check
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run test:integration
-      - run: npm audit --omit=dev --audit-level=high
+      - run: npm audit --audit-level=moderate
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e

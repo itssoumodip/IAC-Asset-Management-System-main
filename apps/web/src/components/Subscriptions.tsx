@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useId, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
@@ -9,6 +9,7 @@ import type { AssignablePerson, User } from '../types';
 import { Card, ColumnChart, DonutChart, EmptyChart, StatTile } from './charts';
 import { PersonPicker } from './PersonPicker';
 import { SubscriptionInvoicesPanel } from './SubscriptionInvoices';
+import { addBillingMonths } from '../subscription-dates';
 import { ColumnFilter, ColumnsMenu, FilterChips, FiltersButton, SortMenu, fromList, toList, type FilterGroup } from './ColumnFilter';
 import { useReferences } from './References';
 import {
@@ -80,6 +81,8 @@ interface Subscription {
   website: string | null;
   paymentMethod: string | null;
   departmentId: string | null;
+  departmentIds?: string[];
+  departmentNames?: string[];
   department: string | null;
   audience: Audience;
   logoVersion: number | null;
@@ -649,7 +652,7 @@ interface FormState {
   accountEmail: string;
   website: string;
   paymentMethod: string;
-  departmentId: string;
+  departmentIds: string[];
   audience: Audience;
   notes: string;
 }
@@ -681,7 +684,7 @@ const emptyForm: FormState = {
   accountEmail: '',
   website: '',
   paymentMethod: '',
-  departmentId: '',
+  departmentIds: [],
   audience: 'PEOPLE',
   notes: '',
 };
@@ -697,6 +700,114 @@ const CURRENCIES = [
   { code: 'CAD', name: 'Canadian dollar' },
 ] as const;
 const CYCLE_MONTHS: Partial<Record<Cycle, number>> = { MONTHLY: 1, QUARTERLY: 3, HALF_YEARLY: 6, YEARLY: 12 };
+
+function DepartmentPicker({
+  departments,
+  selectedIds,
+  onChange,
+  disabled = false,
+}: {
+  departments: { id: string; name: string; active: boolean }[];
+  selectedIds: string[];
+  onChange: (ids: string[]) => void;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const optionsId = useId();
+  const selectedNames = selectedIds
+    .map((id) => departments.find((department) => department.id === id)?.name)
+    .filter((name): name is string => !!name);
+  const selectionLabel = selectedNames.length
+    ? `${selectedNames.join(', ')}${selectedIds.length > selectedNames.length ? `, +${selectedIds.length - selectedNames.length} more` : ''}`
+    : selectedIds.length
+      ? `${selectedIds.length} departments selected`
+      : 'Choose one or more departments';
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className="relative max-w-md">
+      <button
+        ref={buttonRef}
+        type="button"
+        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border border-gray-300 bg-white px-3 text-left text-sm text-gray-800 hover:border-gray-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-navy-500 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400"
+        aria-expanded={open}
+        aria-controls={optionsId}
+        aria-label={`Departments: ${selectionLabel}`}
+        disabled={disabled}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <span className={cx('min-w-0 flex-1 truncate', !selectedNames.length && 'text-gray-400')}>
+          {selectionLabel}
+        </span>
+        <svg
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          className={cx('size-4 shrink-0 text-gray-400 transition-transform', open && 'rotate-180')}
+          aria-hidden="true"
+        >
+          <path d="m5 7.5 5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      <div
+        id={optionsId}
+        role="group"
+        aria-label="Department options"
+        className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-lg border border-gray-200 bg-white p-1.5 shadow-lg"
+        hidden={!open}
+      >
+          {departments.map((department) => {
+            const selected = selectedIds.includes(department.id);
+            return (
+              <div
+                key={department.id}
+                className={cx(
+                  'rounded-md px-2.5 py-2 hover:bg-gray-50',
+                  selected && 'bg-navy-50 hover:bg-navy-50',
+                  !department.active && !selected && 'opacity-50',
+                )}
+              >
+                <Checkbox
+                  label={`${department.name}${department.active ? '' : ' (inactive)'}`}
+                  checked={selected}
+                  disabled={disabled || (!department.active && !selected)}
+                  onChange={(checked) => onChange(
+                    checked
+                      ? [...new Set([...selectedIds, department.id])]
+                      : selectedIds.filter((id) => id !== department.id),
+                  )}
+                />
+              </div>
+            );
+          })}
+          {!departments.length ? (
+            <p className="px-3 py-2 text-sm text-gray-500">No departments are available.</p>
+          ) : null}
+      </div>
+    </div>
+  );
+}
 
 /** Add or edit a subscription (IT team only), laid out like the asset form. */
 export function SubscriptionForm() {
@@ -763,7 +874,7 @@ export function SubscriptionForm() {
       accountEmail: s.accountEmail ?? '',
       website: s.website ?? '',
       paymentMethod: s.paymentMethod ?? '',
-      departmentId: s.departmentId ?? '',
+      departmentIds: s.departmentIds ?? (s.departmentId ? [s.departmentId] : []),
       audience: s.audience ?? 'PEOPLE',
       notes: s.notes ?? '',
     });
@@ -786,6 +897,9 @@ export function SubscriptionForm() {
     );
   }, [existing.data]);
   const types = (refs.data?.values ?? []).filter((v) => v.kind === 'SUBSCRIPTION_CATEGORY' && v.active);
+  const departments = (refs.data?.departments ?? []).filter(
+    (department) => department.active || form.departmentIds.includes(department.id),
+  );
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
   const monthly = useMemo(() => {
     const months = CYCLE_MONTHS[form.billingCycle];
@@ -796,6 +910,7 @@ export function SubscriptionForm() {
   if (!canManageSubscriptions(user))
     return <Empty title="Access required">Only the IT team can add or change subscriptions.</Empty>;
   const loginsLocked = !!existing.data?.lockedFields?.includes('login');
+  const departmentsLocked = !!existing.data?.lockedFields?.includes('department');
   // Who a login can be kept for: the people who have it, the ones being given it, and the responsible person.
   const loginPeople = new Map<string, string>();
   for (const p of existing.data?.people ?? []) loginPeople.set(p.userId, p.name);
@@ -808,9 +923,8 @@ export function SubscriptionForm() {
   function suggestRenewal(start: string) {
     const months = CYCLE_MONTHS[form.billingCycle];
     if (!start || !months || form.renewalDate) return;
-    const d = new Date(start);
-    d.setMonth(d.getMonth() + months);
-    update('renewalDate', d.toISOString().slice(0, 10));
+    const renewal = addBillingMonths(start, months);
+    if (renewal) update('renewalDate', renewal);
   }
 
   async function submit(event: FormEvent) {
@@ -832,7 +946,9 @@ export function SubscriptionForm() {
       accountEmail: form.accountEmail.trim() || null,
       website: form.website.trim() || null,
       paymentMethod: form.paymentMethod.trim() || null,
-      departmentId: form.audience === 'ORGANISATION' ? null : form.departmentId || null,
+      departmentIds: form.audience === 'DEPARTMENT' ? form.departmentIds : [],
+      // Keep the first department for clients that still use the original single-department field.
+      departmentId: form.audience === 'DEPARTMENT' ? form.departmentIds[0] ?? null : null,
       audience: form.audience,
       notes: form.notes.trim() || null,
       responsibleUserId: responsible?.id ?? null,
@@ -936,17 +1052,20 @@ export function SubscriptionForm() {
           </>,
         )}
         <section className="rounded-xl border border-gray-200 bg-white p-5">
-          <h2 className="text-base font-semibold text-navy-900">Who uses it</h2>
+          <h2 className="text-base font-semibold text-navy-900">
+            Who uses it <span className="ml-1 text-xs font-medium text-gray-500">Required</span>
+          </h2>
           <p className="mt-0.5 mb-4 text-sm text-gray-500">
             Some plans are for named people (one seat each), some are for a whole department, and some are for everyone.
           </p>
-          <div role="radiogroup" aria-label="Who uses it" className="mb-4 inline-flex flex-wrap rounded-lg border border-gray-200 bg-white p-1">
+          <div role="radiogroup" aria-label="Who uses it" aria-required="true" className="mb-4 inline-flex flex-wrap rounded-lg border border-gray-200 bg-white p-1">
             {(Object.keys(AUDIENCE_LABEL) as Audience[]).map((a) => (
               <button
                 key={a}
                 type="button"
                 role="radio"
                 aria-checked={form.audience === a}
+                disabled={editing && departmentsLocked}
                 onClick={() => update('audience', a)}
                 className={cx(
                   'rounded-md px-4 py-1.5 text-sm font-medium transition-colors',
@@ -958,18 +1077,15 @@ export function SubscriptionForm() {
             ))}
           </div>
           {form.audience === 'DEPARTMENT' ? (
-            <div className="max-w-md">
-              <Select
-                label="Department"
-                htmlFor="sub-department"
-                value={form.departmentId}
-                onChange={(v) => update('departmentId', v)}
-                options={[
-                  { value: '', label: 'Choose a department' },
-                  ...(refs.data?.departments ?? []).filter((d) => d.active).map((d) => ({ value: d.id, label: d.name })),
-                ]}
-                hint="Everyone in this department counts as using it. You can still give named seats later."
-                required
+            <div className="max-w-md" role="group" aria-label="Departments" aria-required="true">
+              <p className="mb-1.5 text-sm font-medium text-gray-700">
+                Departments <span className="text-red-700">*</span>
+              </p>
+              <DepartmentPicker
+                departments={departments}
+                selectedIds={form.departmentIds}
+                disabled={departmentsLocked}
+                onChange={(departmentIds) => update('departmentIds', departmentIds)}
               />
             </div>
           ) : form.audience === 'ORGANISATION' ? (
@@ -1160,7 +1276,7 @@ export function SubscriptionForm() {
           <Link to={editing ? `/subscriptions/${id}` : '/subscriptions'} className={buttonClass('secondary')}>
             Cancel
           </Link>
-          <button type="submit" className={buttonClass()} disabled={action.isPending || !form.name.trim() || !form.category || (form.audience === 'DEPARTMENT' && !form.departmentId)}>
+          <button type="submit" className={buttonClass()} disabled={action.isPending || !form.name.trim() || !form.category || (form.audience === 'DEPARTMENT' && !form.departmentIds.length && !departmentsLocked)}>
             {action.isPending ? 'Saving…' : editing ? 'Save changes' : 'Add subscription'}
           </button>
         </div>
@@ -1401,7 +1517,7 @@ export function SubscriptionDetail() {
               {fact('Type', s.category)}
               {fact('Plan', s.plan)}
               {fact('Vendor', s.vendor)}
-              {fact('For', s.audience === 'DEPARTMENT' ? `${s.department ?? ''} department` : AUDIENCE_LABEL[s.audience])}
+              {fact(s.audience === 'DEPARTMENT' ? 'Departments' : 'For', s.audience === 'DEPARTMENT' ? s.department ?? '—' : AUDIENCE_LABEL[s.audience])}
               {fact('Started', s.startDate ? displayDate(s.startDate) : null)}
               {fact('Billing', CYCLE_LABEL[s.billingCycle])}
               {s.responsible !== undefined
@@ -1441,13 +1557,13 @@ export function SubscriptionDetail() {
             <p className="mb-4 rounded-lg bg-navy-50 px-3 py-2 text-sm text-navy-900">
               {s.audience === 'ORGANISATION'
                 ? 'This subscription is for everyone in the organisation.'
-                : `This subscription is for the ${s.department ?? ''} department: everyone there uses it.`}{' '}
+                : `This subscription is for ${s.department ?? 'the selected departments'}: everyone in them uses it.`}{' '}
               Named people below have their own seat.
             </p>
           ) : null}
           {s.canManage && live ? (
             <div className="mb-5 rounded-lg border border-gray-200 bg-gray-50 p-4">
-              <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+              <div className="flex flex-col gap-3">
                 <PersonPicker
                   label="Give to"
                   people={(people.data?.items ?? []).filter((p) => !holderIds.has(p.id))}
@@ -1458,18 +1574,18 @@ export function SubscriptionDetail() {
                   onSelect={setPicked}
                   disabled={full || action.isPending}
                 />
-                <button type="button" className={buttonClass()} disabled={!picked || full || action.isPending} onClick={() => void give()}>
+                <input
+                  className={inputClass}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  maxLength={1000}
+                  placeholder="Note (optional), for example: needs it for report writing"
+                  aria-label="Note"
+                />
+                <button type="button" className={cx(buttonClass(), 'self-end')} disabled={!picked || full || action.isPending} onClick={() => void give()}>
                   {action.isPending ? 'Saving…' : 'Give access'}
                 </button>
               </div>
-              <input
-                className={cx(inputClass, 'mt-3')}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                maxLength={1000}
-                placeholder="Note (optional), for example: needs it for report writing"
-                aria-label="Note"
-              />
               {full ? <p className="mt-2 text-xs font-medium text-red-700">All seats are in use. Remove someone or add seats in Edit details.</p> : null}
             </div>
           ) : null}

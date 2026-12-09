@@ -426,7 +426,7 @@ describe('team permissions PostgreSQL integration', { skip: !connection, concurr
     await assert.rejects(service.asset(request(prjMember), itAsset.id), status(404));
   });
 
-  it('Projects-owned chair ticket routes to Admin', async () => {
+  it('Projects-owned chair ticket routes to Projects', async () => {
     const prjChair = await service.createAsset(request(superAdmin), {
       ...input,
       assetType: 'Chair',
@@ -443,7 +443,7 @@ describe('team permissions PostgreSQL integration', { skip: !connection, concurr
       priority: 'LOW',
     });
 
-    assert.equal(ticket.teamId, ADM);
+    assert.equal(ticket.teamId, PRJ);
   });
 
   it('team dashboard counts only scoped items', async () => {

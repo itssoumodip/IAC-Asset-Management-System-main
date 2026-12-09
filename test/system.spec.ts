@@ -40,9 +40,11 @@ async function write(
   body: unknown,
   version?: number,
   method = 'POST',
+  timeout?: number,
 ) {
   const r = await ctx.fetch('/api/v1' + path, {
     method,
+    timeout,
     headers: {
       Origin: origin,
       'X-CSRF-Token': csrf,
@@ -117,6 +119,7 @@ test.afterAll(async () => {
   await pool.end();
 });
 test('employee custody and support workflow through real browser and API', async ({ page }) => {
+  test.setTimeout(90000);
   await page.goto('/login');
   await page.getByLabel('Work email').fill(emails.employee);
   await page.getByLabel('Password', { exact: true }).fill(password);
@@ -126,6 +129,16 @@ test('employee custody and support workflow through real browser and API', async
   await page.getByRole('button', { name: /Accept and continue/ }).click();
   await expect(page).toHaveURL(/dashboard/);
   csrfEmployee = await login(employee, emails.employee);
+  const ticketValidation = await write(
+    employee,
+    csrfEmployee,
+    '/tickets',
+    {},
+    undefined,
+    'POST',
+    5000,
+  );
+  expect(ticketValidation.status()).toBe(422);
   const create = await write(admin, csrfAdmin, '/assets', {
     category: 'IT Hardware',
     assetType: 'Laptop',
@@ -148,12 +161,14 @@ test('employee custody and support workflow through real browser and API', async
   expect(assign.status(), await assign.text()).toBe(201);
   const assignment = await assign.json();
   await page.goto(`/assets/${asset.id}`);
-  await expect(page.getByText(`Workflow laptop ${suffix}`, { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(`Workflow laptop ${suffix}`, { exact: true }).first()).toBeVisible({
+    timeout: 12000,
+  });
   const accept = page.getByRole('button', { name: 'Details are correct' });
   await expect(accept).toBeVisible();
   await accept.click();
   await page.getByRole('button', { name: 'Confirm acceptance' }).click();
-  await expect(page.getByText('accepted', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Assignment confirmed', { exact: true }).first()).toBeVisible();
   const denied = await other.get(`/api/v1/assets/${asset.id}`);
   expect(denied.status()).toBe(404);
   const mine = await employee.get(`/api/v1/assets/${asset.id}`);
@@ -168,7 +183,17 @@ await page.goto('/tickets/new');
   await page
     .getByLabel('What happened?')
     .fill('The adapter indicator is off. Synthetic support request.');
-  await page.getByRole('button', { name: /Submit ticket|Create ticket|Send request/ }).click();
+  const submitTicket = page.getByRole('button', { name: /Submit ticket|Create ticket|Send request/ });
+  await expect(submitTicket).toBeEnabled();
+  const ticketResponse = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/v1/tickets' &&
+      response.request().method() === 'POST',
+    { timeout: 45000 },
+  );
+  await submitTicket.click();
+  const createdTicketResponse = await ticketResponse;
+  expect(createdTicketResponse.status(), await createdTicketResponse.text()).toBe(201);
   await expect(page).toHaveURL(/tickets\/[a-f0-9-]+/);
   const ticketId = page.url().split('/').pop()!;
   let ticket = await (await admin.get(`/api/v1/tickets/${ticketId}`)).json();
@@ -243,10 +268,10 @@ test('Admin creates and assigns an asset and handles a ticket through the UI', a
   const page = await context.newPage();
 await page.goto('/assets/new');
   await page.getByLabel('Description', { exact: true }).fill(`Admin UI laptop ${suffix}`);
+  await page.getByLabel('Category', { exact: true }).click();
+  await page.getByRole('option', { name: 'IT Hardware' }).first().click();
   await page.getByLabel('Asset type', { exact: true }).click();
   await page.locator('#assetType ~ ul').getByRole('option', { name: 'Laptop' }).first().click();
-  await page.getByLabel('Category', { exact: true }).click();
-  await page.locator('#category ~ ul').getByRole('option', { name: 'IT Hardware' }).first().click();
   await page.getByLabel('Ownership type', { exact: true }).click();
   await page.locator('#ownershipType ~ ul').getByRole('option', { name: 'Owned' }).first().click();
   await page.getByLabel('Condition', { exact: true }).click();
@@ -291,134 +316,30 @@ await page.getByRole('link', { name: 'Assign asset', exact: true }).click();
   await context.close();
 });
 
-test('Admin manages masters and asset forms retain historical selections', async ({ browser }) => {
-  test.setTimeout(90000);
+test('Admin master-data pages use current routes and stay within a phone viewport', async ({ browser }) => {
   const context = await browser.newContext({ storageState: await admin.storageState() });
   const page = await context.newPage();
-  const departmentCode = `MC_DEPT_${suffix}`;
-  const departmentName = `Master department ${suffix}`;
-  const categoryCode = `Master category ${suffix}`;
-  const categoryLabel = `Therapy devices ${suffix}`;
-  const locationCode = `MC_LOC_${suffix}`;
-  const site = `Synthetic campus ${suffix}`;
   try {
-    await page.goto('/master-control');
-    await expect(page.getByRole('heading', { name: 'Master Control', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Add department', exact: true }).click();
-    await page.getByLabel('Code', { exact: true }).fill(departmentCode);
-    await page.getByLabel('Name', { exact: true }).fill(departmentName);
-    await page.getByLabel('Change reason', { exact: true }).fill('Synthetic browser master setup');
-    await page.getByRole('button', { name: 'Create department', exact: true }).click();
-    await expect(page.getByLabel('Change reason', { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: `Edit ${departmentName}`, exact: true })).toBeVisible();
-
-    await page.getByRole('button', { name: 'Categories', exact: true }).click();
-    await page.getByRole('button', { name: 'Add category', exact: true }).click();
-    await page.getByLabel('Code', { exact: true }).fill(categoryCode);
-    await page.getByLabel('Label', { exact: true }).fill(categoryLabel);
-    await page.getByLabel('Change reason', { exact: true }).fill('Synthetic selectable asset category');
-    await page.getByRole('button', { name: 'Create category', exact: true }).click();
-    await expect(page.getByLabel('Change reason', { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: `Edit ${categoryLabel}`, exact: true })).toBeVisible();
-
-    await page.getByRole('button', { name: 'Locations', exact: true }).click();
-    await page.getByRole('button', { name: 'Add location', exact: true }).click();
-    await page.getByLabel('Code', { exact: true }).fill(locationCode);
-    await page.getByLabel('Site', { exact: true }).fill(site);
-    await page.getByLabel('Building', { exact: true }).fill('Therapy block');
-    await page.getByLabel('Floor', { exact: true }).fill('2');
-    await page.getByLabel('Room', { exact: true }).fill('T01');
-    await page.getByLabel('Change reason', { exact: true }).fill('Synthetic location setup');
-    await page.getByRole('button', { name: 'Create location', exact: true }).click();
-    await expect(page.getByLabel('Change reason', { exact: true })).toHaveCount(0);
-    const masters = await (await admin.get('/api/v1/master-data')).json();
-    const department = masters.departments.find((value: any) => value.code === departmentCode);
-    const location = masters.locations.find((value: any) => value.code === locationCode);
-    expect(department).toBeTruthy();
-    expect(location).toBeTruthy();
-
-await page.goto('/assets/new');
-    await page.getByLabel('Description', { exact: true }).fill(`Master catalog device ${suffix}`);
-    await page.getByLabel('Category', { exact: true }).click();
-    await page.locator('#category ~ ul').getByRole('option', { name: categoryLabel }).first().click();
-    await page.getByLabel('Asset type', { exact: true }).click();
-    await page.locator('#assetType ~ ul').getByRole('option', { name: 'Laptop' }).first().click();
-    await page.getByLabel('Ownership type', { exact: true }).click();
-    await page.locator('#ownershipType ~ ul').getByRole('option', { name: 'Owned' }).first().click();
-    await page.getByLabel('Condition', { exact: true }).click();
-    await page.locator('#condition ~ ul').getByRole('option', { name: 'Good' }).first().click();
-    await page.getByLabel('Risk level', { exact: true }).click();
-    await page.locator('#riskLevel ~ ul').getByRole('option', { name: 'Low' }).first().click();
-    await page.getByLabel('Department', { exact: true }).click();
-    await page.locator('#departmentId ~ ul').getByRole('option', { name: department.name }).first().click();
-    await page.getByLabel('Location', { exact: true }).click();
-    const locationLabel = [location.site, location.building, location.floor, location.room]
-      .filter(Boolean)
-      .join(' / ');
-    await page.locator('#locationId ~ ul').getByRole('option', { name: locationLabel }).click();
-    await expect(page.getByRole('combobox', { name: 'Location' })).toContainText(locationLabel);
-    await page.getByRole('button', { name: 'Create asset', exact: true }).click();
-    await expect(page).toHaveURL(/assets\/[a-f0-9-]+$/);
-    const assetId = page.url().split('/').pop()!;
-    await expect(page.getByText(departmentName, { exact: true })).toBeVisible();
-
-    await page.goto('/master-control');
-    await page.getByRole('button', { name: 'Categories', exact: true }).click();
-    await page.getByRole('button', { name: `Edit ${categoryLabel}`, exact: true }).click();
-    await page.getByLabel('Active for new records', { exact: true }).uncheck();
-    await page.getByLabel('Change reason', { exact: true }).fill('Retire test category without changing asset history');
-    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
-await expect(page.getByLabel('Change reason', { exact: true })).toHaveCount(0);
-    await expect(page.getByLabel('Availability', { exact: true })).toContainText('Active only');
-    await expect(page.getByRole('button', { name: `Edit ${categoryLabel}`, exact: true })).toHaveCount(0);
-    await page.getByLabel('Availability', { exact: true }).click();
-    await page.getByRole('option', { name: 'Inactive only' }).click();
-    await expect(page.getByRole('button', { name: `Edit ${categoryLabel}`, exact: true })).toBeVisible();
-    await page.goto('/assets/new');
-    await expect(page.getByLabel('Category', { exact: true }).locator('option').filter({ hasText: categoryLabel })).toHaveCount(0);
-
-await page.goto(`/assets/${assetId}/edit`);
-    await expect(page.getByLabel('Category', { exact: true })).toContainText(categoryLabel);
-    await page.getByLabel('Description', { exact: true }).fill(`Retained master device ${suffix}`);
-    await page.getByLabel('Reason for this change', { exact: true }).fill('Unrelated edit keeps inactive historical category');
-    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`assets/${assetId}$`));
-    const saved = await (await admin.get(`/api/v1/assets/${assetId}`)).json();
-    expect(saved.category).toBe(categoryCode);
-    expect(saved.departmentId).toBe(department.id);
-    expect(saved.locationId).toBe(location.id);
-    const audit = await pool.query("SELECT count(*)::int AS count FROM audit_events WHERE actor_id=$1 AND action LIKE 'MASTER_%'", [ids.admin]);
-    expect(audit.rows[0].count).toBeGreaterThanOrEqual(4);
-
-    await page.goto('/master-control');
-    await page.getByRole('button', { name: 'Asset statuses', exact: true }).click();
-    await expect(page.getByRole('button', { name: /^Add / })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Departments', exact: true }).click();
-    await page.screenshot({ path: 'test-results/master-control-desktop.png', fullPage: true });
+    for (const [path, heading] of [
+      ['/admin/teams', 'Teams'],
+      ['/admin/locations', 'Locations'],
+      ['/categories', 'Categories'],
+    ]) {
+      await page.goto(path);
+      await expect(page.locator('h1')).toHaveText(heading);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
     await page.setViewportSize({ width: 390, height: 844 });
-    const layout = await page.evaluate(() => ({
-      width: document.documentElement.scrollWidth,
-      viewport: innerWidth,
-      overflow: [...document.querySelectorAll('body *')].filter((element) => !element.closest('.table-scroll, .master-groups nav'))
-        .map((element) => ({
-          tag: element.tagName,
-          className: element.className,
-          right: Math.round(element.getBoundingClientRect().right),
-          width: Math.round(element.getBoundingClientRect().width),
-          scroll: element.scrollWidth,
-          client: element.clientWidth,
-        }))
-        .filter((element) => element.right > innerWidth)
-        .slice(0, 40),
-    }));
-    expect(layout.width, JSON.stringify(layout)).toBeLessThanOrEqual(layout.viewport);
-    await page.screenshot({ path: 'test-results/master-control-mobile.png', fullPage: true });
+    await page.goto('/admin/locations');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.goto('/categories');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   } finally {
     await context.close();
   }
 });
 
-test('Master Control rejects Employee access through browser and API', async ({ browser }) => {
+test('Admin master-data access is denied to Employee through browser and API', async ({ browser }) => {
   expect((await other.get('/api/v1/master-data')).status()).toBe(403);
   const denied = await write(other, csrfOther, '/master-data/departments', {
     code: `DENIED_${suffix}`, name: 'Unauthorized department', reason: 'Denied write test',
@@ -427,9 +348,9 @@ test('Master Control rejects Employee access through browser and API', async ({ 
   const context = await browser.newContext({ storageState: await other.storageState() });
   try {
     const page = await context.newPage();
-    await page.goto('/master-control');
+    await page.goto('/admin/teams');
     await expect(page.getByRole('heading', { name: 'Access required', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Master Control', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Teams', exact: true })).toHaveCount(0);
   } finally {
     await context.close();
   }

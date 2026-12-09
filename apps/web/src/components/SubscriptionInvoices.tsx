@@ -5,7 +5,7 @@ import { api } from '../api';
 import { useAction } from '../hooks';
 import { formatInr } from '../admin-insights';
 import { INVOICE_MAX_BYTES, readDataUrl } from './FinanceReview';
-import { Badge, ErrorNotice, Field, Panel, buttonClass, cx, displayDate, fileInputClass, inputClass, useReasonDialog } from './ui';
+import { Badge, ErrorNotice, Field, Panel, Select, buttonClass, cx, displayDate, fileInputClass, inputClass, useReasonDialog } from './ui';
 
 export interface SubscriptionInvoice {
   id: string;
@@ -13,6 +13,9 @@ export interface SubscriptionInvoice {
   subscriptionName?: string;
   subscriptionCode?: string;
   invoiceId: string;
+  seatAssignmentId?: string | null;
+  seatUserId?: string | null;
+  seatUserName?: string | null;
   invoiceNumber?: string | null;
   fileName: string;
   mime: string;
@@ -49,6 +52,7 @@ export interface BillingPeriod {
   end: string;
   status: PeriodStatus;
   invoiceIds: string[];
+  seatCoverage?: { invoiced: number; total: number };
 }
 interface Money {
   currency: string;
@@ -57,6 +61,7 @@ interface Money {
 }
 export interface SubscriptionInvoiceList {
   items: SubscriptionInvoice[];
+  seats: { assignmentId: string; userId: string; name: string }[];
   /** Null when the cost field is hidden from this person. */
   totals: { yearStart: string; thisYear: Money[]; allTime: Money[] } | null;
   periods: BillingPeriod[];
@@ -103,6 +108,12 @@ export function invoiceFormPrefill(
   };
 }
 
+/** A helpful editable starting point when one bill represents one of several assigned seats. */
+export function invoiceAmountForCoverage(planAmount: number | null, seatCount: number, perSeat: boolean): string {
+  if (planAmount == null) return '';
+  return perSeat && seatCount > 0 ? (planAmount / seatCount).toFixed(2) : String(planAmount);
+}
+
 function MoneyBox({ title, rows }: { title: string; rows: Money[] }) {
   return (
     <div className="min-w-0 flex-1 rounded-lg border border-gray-200 p-3">
@@ -143,6 +154,7 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [number, setNumber] = useState('');
+  const [seatAssignmentId, setSeatAssignmentId] = useState('');
   const data = query.data;
   const items = data?.items ?? [];
   const periods = data?.periods ?? [];
@@ -156,6 +168,7 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
     setAmount(p.amount);
     setCurrency(p.currency);
     setNumber('');
+    setSeatAssignmentId('');
     setFile(null);
     setFileError('');
     setOpen(true);
@@ -175,6 +188,7 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
           periodStart: from || null,
           periodEnd: to || null,
           invoiceNumber: number.trim() || null,
+          seatAssignmentId: seatAssignmentId || null,
         },
       });
       setOpen(false);
@@ -248,7 +262,20 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
             <Field label="Invoice number (optional)" htmlFor="sub-invoice-number">
               <input id="sub-invoice-number" className={inputClass} maxLength={100} value={number} onChange={(e) => setNumber(e.target.value)} />
             </Field>
-            <div className="hidden sm:block" aria-hidden="true" />
+            <Select
+              label="Invoice covers"
+              htmlFor="sub-invoice-seat"
+              value={seatAssignmentId}
+              options={[
+                { value: '', label: 'Whole subscription / multiple seats' },
+                ...(data?.seats ?? []).map((seat) => ({ value: seat.assignmentId, label: seat.name })),
+              ]}
+              hint={seatAssignmentId ? 'Starts with an even share of the plan cost; change it to match this invoice.' : undefined}
+              onChange={(value) => {
+                setSeatAssignmentId(value);
+                setAmount(invoiceAmountForCoverage(data?.suggestion?.amount ?? null, data?.seats.length ?? 0, !!value));
+              }}
+            />
             <Field label="Billing period from" htmlFor="sub-invoice-from">
               <input id="sub-invoice-from" type="date" className={inputClass} value={from} onChange={(e) => setFrom(e.target.value)} />
             </Field>
@@ -312,6 +339,9 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
                           {p.status === 'MISSING' ? <span>· Missing</span> : null}
                         </span>
                       )}
+                      {p.seatCoverage ? (
+                        <span className="ml-1 text-[11px] text-gray-500">{p.seatCoverage.invoiced}/{p.seatCoverage.total} seats</span>
+                      ) : null}
                     </li>
                   );
                 })}
@@ -350,6 +380,7 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
                   {amountText(i)}
                   {i.invoiceNumber ? <span className="text-gray-500"> · Invoice no. {i.invoiceNumber}</span> : null}
                 </p>
+                {i.seatAssignmentId ? <p className="mt-0.5 text-xs text-gray-500">Seat: {i.seatUserName ?? 'Former assignee'}</p> : null}
                 <p className="mt-0.5 break-all text-xs text-gray-500">{i.fileName}</p>
                 <p className="text-xs text-gray-500">
                   Attached {displayDate(i.uploadedAt)}
@@ -481,7 +512,7 @@ export function SubscriptionInvoiceQueue() {
                     {i.fileName}
                   </a>
                   {' · '}
-                  {[amountText(i), periodText(i), `attached ${displayDate(i.uploadedAt)}${i.uploadedBy ? ` by ${i.uploadedBy}` : ''}`]
+                  {[amountText(i), periodText(i), i.seatUserName ? `seat: ${i.seatUserName}` : null, `attached ${displayDate(i.uploadedAt)}${i.uploadedBy ? ` by ${i.uploadedBy}` : ''}`]
                     .filter(Boolean)
                     .join(' · ')}
                 </span>

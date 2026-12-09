@@ -23,7 +23,7 @@ export const PAGE_FIELDS = {
     renewal: { show: ['startDate', 'renewalDate', 'daysToRenewal', 'autoRenew'], input: ['startDate', 'renewalDate', 'autoRenew'] },
     seats: { show: ['seatsTotal', 'seatsUsed'], input: ['seatsTotal'] },
     people: { show: ['holders', 'people', 'history'], list: true },
-    department: { show: ['departmentId', 'department'], input: ['departmentId'] },
+    department: { show: ['departmentId', 'departmentIds', 'departmentNames', 'department'], input: ['departmentId', 'departmentIds', 'audience'] },
     accountEmail: { show: ['accountEmail'], input: ['accountEmail'] },
     paymentMethod: { show: ['paymentMethod'], input: ['paymentMethod'] },
     website: { show: ['website', 'logoVersion'], input: ['website'] },

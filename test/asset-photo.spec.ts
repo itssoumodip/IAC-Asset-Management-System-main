@@ -123,8 +123,14 @@ async function mockApi(
     } else if (method === 'GET' && path === `/api/v1/assets/${assetId}/photo`) {
       state.photoReads++;
       await route.fulfill({ json: state.photo });
+    } else if (method === 'GET' && path === `/api/v1/assets/${assetId}/photos`) {
+      await route.fulfill({
+        json: { max: 6, labels: ['Front', 'Back', 'Screen', 'Serial label', 'Other'], items: [] },
+      });
     } else if (method === 'GET' && path === '/api/v1/auth/csrf') {
       await route.fulfill({ json: { csrfToken: 'synthetic-photo-csrf' } });
+    } else if (method === 'GET' && path === '/api/v1/notifications/unread-count') {
+      await route.fulfill({ json: { count: 0 } });
     } else {
       state.unexpected.push(`${method} ${path}`);
       await route.abort('blockedbyclient');
@@ -149,12 +155,13 @@ async function acceptPhoto(route: Route, write: Write, state: ReturnType<typeof 
   await route.fulfill({ json: { ...state.photo, assetVersion: state.version } });
 }
 async function chooseSyntheticPhoto(page: Page, png: string) {
-  await page.getByLabel('Choose asset photo', { exact: true }).setInputFiles({
+  await page.getByRole('button', { name: 'Add picture', exact: true }).click();
+  await page.getByLabel('Choose a picture of this asset', { exact: true }).setInputFiles({
     name: 'synthetic-laptop.png',
     mimeType: 'image/png',
     buffer: Buffer.from(png.split(',')[1], 'base64'),
   });
-  await expect(page.getByText('Preview, not saved', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'New picture preview', exact: true })).toBeVisible();
 }
 
 test('Admin previews locally and explicitly saves an asset photo with current version and CSRF', async ({
@@ -180,21 +187,20 @@ test('Admin previews locally and explicitly saves an asset photo with current ve
     page.getByText('Generic illustration, not the actual asset', { exact: true }),
   ).toBeVisible();
   await chooseSyntheticPhoto(page, png);
-  const preview = page.getByRole('img', { name: `Photo preview for ${assetCode}`, exact: true });
+  const preview = page.getByRole('img', { name: 'New picture preview', exact: true });
   const prepared = await preview.getAttribute('src');
   expect(prepared).toMatch(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/);
   expect(Buffer.from(prepared!.split(',')[1], 'base64').length).toBeLessThanOrEqual(40 * 1024);
   expect(state.writes).toEqual([]);
-  const save = page.getByRole('button', { name: 'Save photo', exact: true });
+  const save = page.getByRole('button', { name: 'Save picture', exact: true });
   await expect(save).toBeDisabled();
   await page
-    .getByLabel('Photo change reason', { exact: true })
+    .getByPlaceholder('For example: condition check at handover')
     .fill('  Approved synthetic asset image  ');
   expect(state.writes).toEqual([]);
   await save.click();
   await expect.poll(() => state.writes.length).toBe(1);
-  await expect(page.getByRole('button', { name: 'Saving photo...', exact: true })).toBeDisabled();
-  await expect(page.getByLabel('Choose asset photo', { exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Saving…', exact: true })).toBeDisabled();
   expect(state.writes[0]).toMatchObject({
     method: 'PUT',
     path: `/api/v1/assets/${assetId}/photo`,
@@ -202,11 +208,11 @@ test('Admin previews locally and explicitly saves an asset photo with current ve
     headers: { 'if-match': '"7"', 'x-csrf-token': 'synthetic-photo-csrf' },
   });
   release();
-  await expect(page.getByRole('status')).toHaveText('Asset photo saved.');
+  await expect(page.getByRole('status')).toHaveText('Main photo saved.');
   await expect(
-    page.getByRole('img', { name: `Asset photo for ${assetCode}`, exact: true }),
+    page.getByRole('img', { name: `Main photo of ${assetCode}`, exact: true }),
   ).toHaveAttribute('src', prepared!);
-  await expect(page.getByText('Preview, not saved', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('img', { name: 'New picture preview', exact: true })).toHaveCount(0);
   await expect(
     page.getByRole('img', { name: 'Generic laptop illustration', exact: true }),
   ).toHaveCount(0);
@@ -214,7 +220,7 @@ test('Admin previews locally and explicitly saves an asset photo with current ve
   await expect.poll(() => state.assetReads).toBeGreaterThan(1);
   await page.reload();
   await expect(
-    page.getByRole('img', { name: `Asset photo for ${assetCode}`, exact: true }),
+    page.getByRole('img', { name: `Main photo of ${assetCode}`, exact: true }),
   ).toHaveAttribute('src', prepared!);
   expect(state.writes).toHaveLength(1);
   expect(state.unexpected).toEqual([]);
@@ -227,8 +233,8 @@ test('Employee sees the saved photo and read-only detail on desktop and mobile; 
   const state = await mockApi(page, { photo: { dataUrl: png, updatedAt: timestamp } });
   await page.goto(`/assets/${assetId}`);
   await expect(
-    page.getByRole('img', { name: `Asset photo for ${assetCode}`, exact: true }),
-  ).toHaveAttribute('src', png);
+    page.getByRole('img', { name: `Main photo of ${assetCode}`, exact: true }),
+  ).toHaveAttribute('src', /^data:image\/png;base64,/);
   await expect(
     page.getByText(
       'Asset details are read-only. Contact Admin or raise a support ticket to request a correction.',
@@ -239,25 +245,23 @@ test('Employee sees the saved photo and read-only detail on desktop and mobile; 
   await expect(page.getByRole('link', { name: 'Edit asset', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /Assign asset|Transfer custody/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Record return', exact: true })).toHaveCount(0);
-  await expect(page.getByLabel('Choose asset photo', { exact: true })).toHaveCount(0);
-  await expect(page.getByLabel('Photo change reason', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Save photo', exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Choose a picture of this asset', { exact: true })).toHaveCount(0);
+  await expect(page.getByPlaceholder('For example: condition check at handover')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save picture', exact: true })).toHaveCount(0);
   await page.screenshot({
     path: join(process.cwd(), 'test-results', 'asset-photo-employee.png'),
     fullPage: true,
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(
-    page.getByRole('img', { name: `Asset photo for ${assetCode}`, exact: true }),
+    page.getByRole('img', { name: `Main photo of ${assetCode}`, exact: true }),
   ).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
   await page.goto(`/assets/${assetId}/edit`);
-  await expect(
-    page.getByRole('heading', { name: 'Access required', exact: true }),
-  ).toBeVisible();
-  await expect(page.getByRole('button', { name: /Save asset|Save photo/ })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Access required', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Save asset|Save picture/ })).toHaveCount(0);
   expect(state.writes).toEqual([]);
   expect(state.unexpected).toEqual([]);
 });
@@ -285,18 +289,18 @@ test('failed photo save retains the local draft and reason for an explicit retry
   await page.goto(`/assets/${assetId}`);
   await chooseSyntheticPhoto(page, png);
   await page
-    .getByLabel('Photo change reason', { exact: true })
+    .getByPlaceholder('For example: condition check at handover')
     .fill('Approved synthetic replacement');
-  await page.getByRole('button', { name: 'Save photo', exact: true }).click();
+  await page.getByRole('button', { name: 'Save picture', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Photo could not be saved. Please retry.');
-  await expect(page.getByText('Preview, not saved', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('Photo change reason', { exact: true })).toHaveValue(
+  await expect(page.getByRole('img', { name: 'New picture preview', exact: true })).toBeVisible();
+  await expect(page.getByPlaceholder('For example: condition check at handover')).toHaveValue(
     'Approved synthetic replacement',
   );
-  await expect(page.getByRole('button', { name: 'Save photo', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save picture', exact: true })).toBeEnabled();
   expect(state.writes).toHaveLength(1);
-  await page.getByRole('button', { name: 'Save photo', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('Asset photo saved.');
+  await page.getByRole('button', { name: 'Save picture', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Main photo saved.');
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect(state.writes).toHaveLength(2);
   expect(state.writes[1].body).toEqual(state.writes[0].body);

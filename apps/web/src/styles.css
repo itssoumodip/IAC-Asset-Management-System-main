@@ -2804,6 +2804,19 @@ body:has(.access-layout) {
   height: 20px;
 }
 @media (max-width: 650px) {
+  /* Scanning is a frequent field task; keep the icon action available in the shared phone header. */
+  .scan-button {
+    display: inline-flex;
+    min-width: 40px;
+    min-height: 40px;
+    padding-inline: 9px;
+  }
+  /* The install option is also available in the mobile navigation drawer. */
+  .install-header-button {
+    display: none !important;
+  }
+}
+@media (max-width: 400px) {
   .scan-button-label {
     display: none;
   }
@@ -3491,7 +3504,7 @@ input.proposed {
   outline-offset: 2px;
 }
 
-/* Sidebar: soft navy tint with a left accent instead of a boxed outline */
+/* Sidebar: quiet soft highlight for the active destination */
 .sidebar nav > a {
   position: relative;
 }
@@ -3505,17 +3518,6 @@ input.proposed {
   box-shadow: none;
   outline: none;
 }
-.sidebar nav > a.active::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 3px;
-  border-radius: 3px;
-  background: var(--iac-navy);
-}
-
 /* Badges: colour-coded, pill shaped */
 .badge {
   display: inline-flex;

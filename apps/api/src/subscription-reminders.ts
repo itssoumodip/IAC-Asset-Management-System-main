@@ -81,8 +81,13 @@ export async function queueMissingInvoiceReminders(db: Db): Promise<number> {
   );
   if (!subs.length) return 0;
   const invoices = await db.query(
-    `SELECT id, subscription_id, status, period_start, period_end FROM subscription_invoices
+    `SELECT id, subscription_id, status, period_start, period_end, seat_assignment_id FROM subscription_invoices
       WHERE subscription_id = ANY($1::uuid[]) ORDER BY uploaded_at DESC`,
+    [subs.map((s: any) => s.id)],
+  );
+  const seats = await db.query(
+    `SELECT subscription_id, id FROM subscription_assignments
+      WHERE subscription_id = ANY($1::uuid[]) AND ended_at IS NULL`,
     [subs.map((s: any) => s.id)],
   );
   let it: string[] | null = null;
@@ -91,8 +96,9 @@ export async function queueMissingInvoiceReminders(db: Db): Promise<number> {
     const today = String(s.today).slice(0, 10);
     const mine = invoices
       .filter((i: any) => i.subscription_id === s.id)
-      .map((i: any) => ({ id: i.id, status: i.status, periodStart: i.period_start, periodEnd: i.period_end }));
-    const ended = billingPeriods(s.billing_cycle, s.start_date, today, mine).filter((p) => p.end < today);
+      .map((i: any) => ({ id: i.id, status: i.status, periodStart: i.period_start, periodEnd: i.period_end, seatAssignmentId: i.seat_assignment_id }));
+    const seatIds = seats.filter((seat: any) => seat.subscription_id === s.id).map((seat: any) => seat.id);
+    const ended = billingPeriods(s.billing_cycle, s.start_date, today, mine, seatIds).filter((p) => p.end < today);
     const last = ended[ended.length - 1];
     if (!last || (last.status !== 'MISSING' && last.status !== 'SENT_BACK') || last.end < addDays(today, -30)) continue;
     it ??= (

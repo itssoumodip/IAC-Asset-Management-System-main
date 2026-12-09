@@ -236,6 +236,64 @@ html.installed-app body { touch-action: pan-x pan-y; }
   .card-table > table > tbody > tr:has(> td:only-child) { border: 0; padding: 0; background: transparent; }
   .card-table > table > tbody > tr > td:only-child { border-bottom: 0; padding-bottom: 0; }
 }
+
+/* Phone controls use comfortable touch targets and keep overflow inside the relevant surface. */
+@media (max-width: 900px) {
+  button,
+  [role='button'] {
+    min-width: 44px;
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select,
+  textarea {
+    min-height: 44px;
+    max-width: 100%;
+  }
+  #mobile-nav a {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 650px) {
+  .card-table {
+    max-width: 100%;
+    overscroll-behavior-inline: contain;
+  }
+  .card-table > table > tbody > tr > td {
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 375px) {
+  .card-table > table > tbody > tr {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .card-table > table > tbody > tr > td:first-child {
+    grid-column: 1;
+  }
+}
+
+@media (max-width: 650px) {
+  html.installed-app #mobile-nav {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+  }
+  html.installed-app .app-topbar {
+    height: calc(4rem + env(safe-area-inset-top));
+    padding-top: env(safe-area-inset-top);
+    padding-left: max(1rem, env(safe-area-inset-left));
+    padding-right: max(1rem, env(safe-area-inset-right));
+  }
+  html.installed-app #main {
+    padding-left: max(1rem, env(safe-area-inset-left));
+    padding-right: max(1rem, env(safe-area-inset-right));
+    padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+  }
+}
 /* Asset catalog: the "image size" picker scales the whole row, not just the picture.
    Unlayered so it beats the table's text-sm / text-xs utilities. */
 .asset-catalog-sized td { transition: padding 140ms ease; }

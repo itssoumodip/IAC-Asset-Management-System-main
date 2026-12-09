@@ -30,12 +30,16 @@ Base /api/v1. CamelCase JSON; PostgreSQL uses snake_case. Credentialed cookies, 
 | /assets/:id/assignments, /assets/:id/reassign | POST | Admin atomic custody; key and asset If-Match |
 | /assignments/:id/return | POST | Admin ends custody with condition/reason/location |
 | /assignments/:id/acknowledgement | POST | Current assigned Employee accepts/disputes; assignment If-Match |
-| /tickets | GET, POST | Own tickets or staff queue; optional own current asset; optional `photos` (up to 3 JPEG/PNG data URLs, re-encoded server-side) |
+| /tickets | GET, POST | Own tickets or staff queue; optional own current asset; asset tickets route to the asset's owning team (inactive owner falls back to category routing, then IT); optional `photos` (up to 3 JPEG/PNG data URLs, re-encoded server-side) |
 | /tickets/:id | GET | Reporter or staff |
 | /tickets/:id/photos/:n | GET | Reporter or staff; `n` is 1-based; `{dataUrl}`; ticket detail carries `photoCount` |
 | /tickets/:id/updates | GET, POST | Public reporter updates; staff may add/read internal notes |
 | /tickets/:id/owner, /tickets/:id/status | PATCH | Staff; owner or Open/In Progress -> Completed with resolution |
 | /dashboard | GET | Role-filtered assets/tickets/unknownCounts/import counts |
+| /subscriptions/:id/invoices | GET, POST | IT attaches multiple invoices to one subscription; each invoice can optionally name a current assigned seat with `seatAssignmentId`, or leave it empty for a combined plan invoice. Invoice rows return seat holder details; per-seat billing periods report `{invoiced,total}` coverage and are complete only after each assigned seat is approved. Finance approves/sends back; files and amounts remain restricted to IT, Finance and auditors. |
+| /finance/subscription-invoices, /finance/subscription-invoices/:id/approve, /finance/subscription-invoices/:id/reject | GET, POST | Finance review queue; approve or send back with reason and version. |
+| /finance/subscription-invoices/missing | GET | Finance-only list of ended billing periods without approved coverage, including per-seat invoices when used. |
+| /subscription-invoices/:id/file | GET | IT, Finance and auditors; inline or `?download=1`, private no-store response. |
 | /audit-events | GET | Admin redacted timestamped evidence; entityType/entityId filters |
 | /notification-groups | GET | Admin {items:[{code,enabled,recipients:[{email,verifiedAt}]}],nextCursor:null} |
 | /notification-groups/:code | PUT | Admin {enabled:true,recipients:[email]}; verified matching-role staff only |
