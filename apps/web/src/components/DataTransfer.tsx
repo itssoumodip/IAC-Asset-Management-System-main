@@ -10,6 +10,7 @@ import {
   Loading,
   actionsClass,
   buttonClass,
+  cx,
   tableWrapClass,
   noticeClass,
   tableClass,
@@ -349,11 +350,14 @@ export function ExportRecords({
   load,
   disabled = false,
   backgroundFilters,
+  menuAlign = 'left',
 }: {
   name: string;
   columns: TransferColumn[];
   load: () => Promise<Record<string, unknown>[]>;
   disabled?: boolean;
+  /** Which edge of the button the menu lines up with; "right" when the button sits at the right of the screen. */
+  menuAlign?: 'left' | 'right';
   /** Filters applied to the list, sent with the background export request. */
   backgroundFilters?: Record<string, unknown>;
 }) {
@@ -416,7 +420,10 @@ export function ExportRecords({
           <div
             id={menuId}
             role="menu"
-            className="absolute left-0 z-30 mt-1 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-gray-200 bg-white p-1"
+            className={cx(
+              'absolute z-30 mt-1 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-gray-200 bg-white p-1',
+              menuAlign === 'right' ? 'right-0' : 'left-0',
+            )}
           >
             <button type="button" role="menuitem" className={item} onClick={() => void run('xlsx')}>
               Excel (.xlsx)

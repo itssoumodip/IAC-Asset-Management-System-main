@@ -3840,8 +3840,11 @@ main details > summary:hover {
   max-width: none;
   width: 34%;
 }
-.asset-catalog-table [data-column='manufacturer'] {
-  padding-left: 28px !important;
+/* Desktop table only: space after the sticky Asset column. Phone cards must not get it. */
+@media (min-width: 651px) {
+  .asset-catalog-table [data-column='manufacturer'] {
+    padding-left: 28px !important;
+  }
 }
 .asset-table td {
   padding: 12px 14px;

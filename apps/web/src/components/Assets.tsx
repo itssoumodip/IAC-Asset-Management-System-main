@@ -279,6 +279,15 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
       return defaultCatalogColumns;
     }
   });
+  // Phones show short cards (picture, asset, status, holder); the arrow on a card opens all its details.
+  const [openCards, setOpenCards] = useState<Set<string>>(() => new Set());
+  const toggleCard = (id: string) =>
+    setOpenCards((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   const [thumbSize, setThumbSize] = useState(() => {
     try {
       const stored = Number(localStorage.getItem('asset-catalog-thumb-size'));
@@ -522,9 +531,10 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
     switch (key) {
       case 'asset':
         return (
+          <div className="flex items-center gap-2">
           <Link
             to={assignmentMode ? `/assets/${asset.id}/assign` : `/assets/${asset.id}`}
-            className="asset-list-link flex items-center gap-3"
+            className="asset-list-link flex min-w-0 flex-1 items-center gap-3"
           >
             <AssetThumb asset={asset} />
             <span className="min-w-0">
@@ -537,6 +547,18 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
               ) : null}
             </span>
           </Link>
+          <button
+            type="button"
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 min-[651px]:hidden"
+            aria-expanded={openCards.has(asset.id)}
+            aria-label={openCards.has(asset.id) ? `Hide details of ${asset.assetCode}` : `Show all details of ${asset.assetCode}`}
+            onClick={() => toggleCard(asset.id)}
+          >
+            <svg viewBox="0 0 16 16" className={cx('size-4', openCards.has(asset.id) && 'rotate-180')} aria-hidden="true">
+              <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" />
+            </svg>
+          </button>
+          </div>
         );
       case 'manufacturer': return asset.manufacturer || '—';
       case 'category': return referenceLabel(refs.data, 'CATEGORY', asset.category);
@@ -570,6 +592,44 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
       case 'purchaseCost': return asset.purchaseCost == null ? '—' : `₹${Number(asset.purchaseCost).toLocaleString('en-IN')}`;
     }
   }
+  const titleActions = manage && (showAssign || showCreate);
+  // Phones: slightly smaller buttons so Assign, Add and Export fit on one line.
+  const phoneButton = 'max-[650px]:min-w-0 max-[650px]:flex-1 max-[650px]:px-2 max-[650px]:text-[13px] max-[650px]:whitespace-nowrap';
+  const exportControl = (
+    <ExportRecords
+      name="assets"
+      // At the right end of the title row, so the menu opens towards the left.
+      menuAlign={titleActions ? 'right' : 'left'}
+      // The background export applies the same list filters as this page.
+      backgroundFilters={Object.fromEntries(
+        Object.entries({
+          q: filters.q,
+          asset: filters.asset,
+          model: filters.model,
+          serialNumber: filters.serialNumber,
+          barcode: filters.barcode,
+          warrantyExpiry: filters.warrantyExpiry,
+          purchaseDate: filters.purchaseDate,
+          purchaseCost: filters.purchaseCost,
+          status: filters.status,
+          category: filters.category,
+          assetType: filters.assetType,
+          manufacturer: filters.manufacturer,
+          condition: filters.condition,
+          riskLevel: filters.riskLevel,
+          ownershipType: filters.ownershipType,
+          departmentId: filters.departmentId,
+          holderId: filters.holderId,
+          locationId: filters.locationId,
+          owningTeamId: filters.owningTeamId,
+        }).filter(([, value]) => value),
+      )}
+      columns={[...assetExportColumns, ...(manage ? assetAdminExportColumns : [])]}
+      load={async () =>
+        (await fetchAllPages('/assets', filters)).map((item) => assetExportRow(item, manage))
+      }
+    />
+  );
   return (
     <>
       {assignmentMode ? (
@@ -588,55 +648,30 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
               : 'Equipment assigned to you.'
         }
         action={
-          manage && (showAssign || showCreate) ? (
-            <div className={actionsClass}>
+          titleActions ? (
+            // Assign, Add and Export share one line, also on phones.
+            <div className={cx(actionsClass, 'max-[650px]:w-full max-[650px]:flex-nowrap max-[650px]:gap-2')}>
               {showAssign ? (
-                <Link className={buttonClass('secondary')} to="/assignments/new">
+                <Link className={cx(buttonClass('secondary'), phoneButton)} to="/assignments/new">
                   Assign asset
                 </Link>
               ) : null}
               {showCreate ? (
-                <Link className={buttonClass()} to="/assets/new">
+                <Link className={cx(buttonClass(), phoneButton)} to="/assets/new">
                   Add asset
                 </Link>
               ) : null}
+              {/* Same height as the buttons beside it; on phones it takes an equal share of the line. */}
+              <div className="max-[650px]:min-w-0 max-[650px]:flex-1 [&>div>div>button]:h-10 [&>div>div>button]:text-sm max-[650px]:[&>div]:w-full max-[650px]:[&>div>div]:flex-1 max-[650px]:[&>div>div>button]:w-full max-[650px]:[&>div>div>button]:px-2 max-[650px]:[&>div>div>button]:text-[13px]">
+                {exportControl}
+              </div>
             </div>
           ) : undefined
         }
       />
       <div className="mb-4 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <ExportRecords
-            name="assets"
-            // The background export applies the same list filters as this page.
-            backgroundFilters={Object.fromEntries(
-              Object.entries({
-                q: filters.q,
-                asset: filters.asset,
-                model: filters.model,
-                serialNumber: filters.serialNumber,
-                barcode: filters.barcode,
-                warrantyExpiry: filters.warrantyExpiry,
-                purchaseDate: filters.purchaseDate,
-                purchaseCost: filters.purchaseCost,
-                status: filters.status,
-                category: filters.category,
-                assetType: filters.assetType,
-                manufacturer: filters.manufacturer,
-                condition: filters.condition,
-                riskLevel: filters.riskLevel,
-                ownershipType: filters.ownershipType,
-                departmentId: filters.departmentId,
-                holderId: filters.holderId,
-                locationId: filters.locationId,
-                owningTeamId: filters.owningTeamId,
-              }).filter(([, value]) => value),
-            )}
-            columns={[...assetExportColumns, ...(manage ? assetAdminExportColumns : [])]}
-            load={async () =>
-              (await fetchAllPages('/assets', filters)).map((item) => assetExportRow(item, manage))
-            }
-          />
+        <div className="flex flex-wrap items-center justify-between gap-3 empty:hidden">
+          {titleActions ? null : exportControl}
           {user?.roles.includes('SUPER_ADMIN') && !assignmentMode ? (
             <button
               type="button"
@@ -780,7 +815,6 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
         {!assignmentMode && !query.isPending && !query.error ? (
           <p className="mb-3 text-sm text-gray-500" aria-live="polite">
             Total matching assets: {matchingCount?.toLocaleString('en-IN') ?? 'unavailable'}
-            {' · '}Currently loaded: {loadedItems.length.toLocaleString('en-IN')}
           </p>
         ) : null}
         <ErrorNotice
@@ -792,7 +826,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
         {query.isPending ? (
           <Loading label="Loading assets..." />
         ) : items.length ? (
-          <div className={cx(tableWrapClass, 'asset-catalog-table')}>
+          <div className={cx(tableWrapClass, 'asset-catalog-table', 'asset-catalog-compact')}>
             {/* The image size drives the whole row: picture, text, avatar and padding (tailwind.css). */}
             <table
               className={cx(tableClass, 'asset-catalog-sized')}
@@ -813,7 +847,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
               </thead>
               <tbody>
                 {items.map((asset) => (
-                  <tr key={asset.id} className="asset-list-row">
+                  <tr key={asset.id} className={cx('asset-list-row', openCards.has(asset.id) && 'asset-card-open')}>
                     {allowedCatalogColumns
                       .filter((column) => visibleColumns.includes(column.key))
                       .map((column) => (

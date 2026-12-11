@@ -296,6 +296,13 @@ html.installed-app body { touch-action: pan-x pan-y; }
     padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
   }
 }
+/* Asset catalog on phones: short cards (picture and asset, status, holder). The arrow on a card
+   adds .asset-card-open and every chosen column shows. Laptops and tablets keep the full table. */
+@media (max-width: 650px) {
+  .asset-catalog-compact > table > tbody > tr:not(.asset-card-open) > td:not([data-column='asset']):not([data-column='status']):not([data-column='holderId']) {
+    display: none;
+  }
+}
 /* Asset catalog: the "image size" picker scales the whole row, not just the picture.
    Unlayered so it beats the table's text-sm / text-xs utilities. */
 .asset-catalog-sized td { transition: padding 140ms ease; }
