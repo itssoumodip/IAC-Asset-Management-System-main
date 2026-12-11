@@ -24,6 +24,7 @@ import {
   inputClass,
   formStackClass,
   Select,
+  cx,
 } from './ui';
 import { MissingSubscriptionInvoices, SubscriptionInvoiceQueue } from './SubscriptionInvoices';
 import { AssetPicture } from './AssetPicture';
@@ -515,23 +516,26 @@ function ReviewPane({ item, onDone }: { item: FinanceQueueItem; onDone: () => vo
             <p className="mb-2 text-sm font-medium text-gray-800">
               Invoice attachments ({invoices.data.items.length})
             </p>
-            <div className="flex flex-wrap gap-2">
+            {/* Long file names are cut short (full name on hover) so the chips never push the page sideways. */}
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
               {invoices.data.items.map((file) => (
                 <button
                   key={file.id}
                   type="button"
-                  className={buttonClass(file.id === invoice?.id ? 'primary' : 'secondary', 'sm')}
+                  className={cx(buttonClass(file.id === invoice?.id ? 'primary' : 'secondary', 'sm'), 'max-w-full justify-start sm:max-w-80')}
                   aria-pressed={file.id === invoice?.id}
+                  title={file.originalName}
                   onClick={() => setSelectedInvoiceId(file.id)}
                 >
-                  {file.originalName} · {displayDate(file.uploadedAt)}
+                  <span className="min-w-0 truncate">{file.originalName}</span>
+                  <span className="shrink-0 opacity-80">· {displayDate(file.uploadedAt)}</span>
                 </button>
               ))}
             </div>
           </div>
         ) : null}
         {invoice ? (
-          <InvoicePreview invoice={invoice} height="calc(100vh - 15rem)" />
+          <InvoicePreview invoice={invoice} height="max(22rem, calc(100vh - 15rem))" />
         ) : (
           <Empty title="No invoice uploaded">
             Ask the owning team to upload the invoice, or enter the values by hand.

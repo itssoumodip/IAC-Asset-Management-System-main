@@ -124,6 +124,37 @@ export class VendorService {
     };
   }
 
+  /**
+   * Supplier names on assets and vendor names on subscriptions that match no vendor, most used
+   * first, so the existing records can be mapped: add the vendor (it then links by name) or fix
+   * the spelling on the records. Only for people who can manage vendors.
+   */
+  async unlinked(req: AuthRequest) {
+    this.assertManage(req.user);
+    const values: unknown[] = [];
+    const scope = assetScope(req.user, values);
+    const subs = canViewSubscriptions(req.user);
+    const rows = await this.db.query(
+      `WITH names AS (
+         SELECT btrim(a.supplier) AS name, 'ASSET' AS kind FROM assets a
+          WHERE a.supplier IS NOT NULL AND btrim(a.supplier) <> '' AND ${LIVE_ASSET} AND ${scope}
+         ${subs ? `UNION ALL
+         SELECT btrim(s.vendor), 'SUBSCRIPTION' FROM subscriptions s
+          WHERE s.vendor IS NOT NULL AND btrim(s.vendor) <> '' AND s.status IN ('ACTIVE','TRIAL')` : ''}
+       )
+       SELECT min(n.name) AS name,
+              count(*) FILTER (WHERE n.kind = 'ASSET')::int AS assets,
+              count(*) FILTER (WHERE n.kind = 'SUBSCRIPTION')::int AS subscriptions
+         FROM names n
+        WHERE NOT EXISTS (SELECT 1 FROM vendors v WHERE ${KEY('v.name')} = ${KEY('n.name')})
+        GROUP BY ${KEY('n.name')}
+        ORDER BY count(*) DESC, min(n.name)
+        LIMIT 200`,
+      values,
+    );
+    return { items: rows.map((r: any) => ({ name: r.name, assets: r.assets, subscriptions: r.subscriptions })), showsSubscriptions: subs };
+  }
+
   async detail(req: AuthRequest, id: string) {
     this.assertView(req.user);
     const vid = parse(uuid, id);
@@ -333,6 +364,10 @@ export class VendorController {
   @Get('names')
   names(@Req() req: AuthRequest) {
     return this.service.names(req);
+  }
+  @Get('unlinked')
+  unlinked(@Req() req: AuthRequest) {
+    return this.service.unlinked(req);
   }
   @Get('lookup')
   lookup(@Req() req: AuthRequest, @Query('name') name: string) {

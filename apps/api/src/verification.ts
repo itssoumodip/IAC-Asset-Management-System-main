@@ -24,15 +24,14 @@ export class VerificationService {
    * Snapshot for the verification page: cycles open and finished, results of every check in the
    * last 12 months (found / not found / wrong place), checks per month, how many live assets have
    * been checked this year or never, and the places with the most assets not checked in a year.
+   * Coverage uses the asset's own "last verified" date, the same as the Verified column in the
+   * catalog, so a photo of the asset counts as well as a stocktake.
    */
   async insights(req: AuthRequest) {
     assertCan(req.user, 'verification.perform');
     const live = `a.removed_at IS NULL AND a.status NOT IN ('Retired','Disposed','Sold','Scrapped','Lost','Stolen')`;
     const [[t], months, stale] = await Promise.all([
       this.db.query(`
-        WITH last_check AS (
-          SELECT asset_id, max(verified_at) AS at FROM verification_items
-           WHERE verification_status <> 'PENDING' GROUP BY asset_id)
         SELECT (SELECT count(*) FROM verification_cycles WHERE status = 'ACTIVE')::int AS active_cycles,
                (SELECT count(*) FROM verification_cycles WHERE status = 'COMPLETED'
                   AND completed_at >= now() - interval '12 months')::int AS completed_cycles,
@@ -40,9 +39,13 @@ export class VerificationService {
                (SELECT count(*) FROM verification_items WHERE verification_status = 'NOT_FOUND' AND verified_at >= now() - interval '12 months')::int AS not_found,
                (SELECT count(*) FROM verification_items WHERE verification_status = 'WRONG_PLACE' AND verified_at >= now() - interval '12 months')::int AS wrong_place,
                count(*)::int AS live_assets,
-               count(*) FILTER (WHERE lc.at >= now() - interval '12 months')::int AS checked_this_year,
-               count(*) FILTER (WHERE lc.at IS NULL)::int AS never_checked
-          FROM assets a LEFT JOIN last_check lc ON lc.asset_id = a.id
+               count(*) FILTER (WHERE a.last_verified_at >= now() - interval '12 months')::int AS checked_this_year,
+               count(*) FILTER (WHERE a.last_verified_at < now() - interval '12 months')::int AS checked_long_ago,
+               count(*) FILTER (WHERE a.last_verified_at IS NULL)::int AS never_checked,
+               count(*) FILTER (WHERE a.last_verified_at >= now() - interval '12 months' AND a.last_verified_how = 'PHOTO')::int AS by_photo,
+               count(*) FILTER (WHERE a.last_verified_at >= now() - interval '12 months' AND a.last_verified_how = 'CYCLE')::int AS by_cycle,
+               count(*) FILTER (WHERE a.last_verified_at >= now() - interval '12 months' AND coalesce(a.last_verified_how, 'MANUAL') = 'MANUAL')::int AS by_other
+          FROM assets a
          WHERE ${live}`),
       this.db.query(`
         WITH m AS (SELECT generate_series(date_trunc('month', now()) - interval '11 months', date_trunc('month', now()), interval '1 month') AS month)
@@ -54,13 +57,9 @@ export class VerificationService {
            AND vi.verification_status <> 'PENDING'
          GROUP BY m.month ORDER BY m.month`),
       this.db.query(`
-        WITH last_check AS (
-          SELECT asset_id, max(verified_at) AS at FROM verification_items
-           WHERE verification_status <> 'PENDING' GROUP BY asset_id)
         SELECT l.id, l.name, count(*)::int AS assets
           FROM assets a JOIN locations l ON l.id = a.location_id
-          LEFT JOIN last_check lc ON lc.asset_id = a.id
-         WHERE ${live} AND (lc.at IS NULL OR lc.at < now() - interval '12 months')
+         WHERE ${live} AND (a.last_verified_at IS NULL OR a.last_verified_at < now() - interval '12 months')
          GROUP BY l.id, l.name ORDER BY 3 DESC, 2 LIMIT 8`),
     ]);
     return {
@@ -70,6 +69,8 @@ export class VerificationService {
       liveAssets: t.live_assets,
       checkedThisYear: t.checked_this_year,
       neverChecked: t.never_checked,
+      checkedLongAgo: t.checked_long_ago,
+      checkedBy: { photo: t.by_photo, stocktake: t.by_cycle, other: t.by_other },
       months: months.map((m: any) => ({ month: m.month, found: m.found, problems: m.problems })),
       staleLocations: stale.map((r: any) => ({ locationId: r.id, name: r.name, assets: r.assets })),
     };

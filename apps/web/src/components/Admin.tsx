@@ -26,7 +26,6 @@ import {
   inputClass,
   useConfirmDialog,
   actionsClass,
-  filterBarClass,
   cx,
   tableWrapClass,
   searchFormClass,
@@ -296,37 +295,6 @@ export function UserAdmin() {
           >
             {showInvite ? 'Close' : 'Invite person'}
           </button>
-        }
-      />
-      <ExportRecords
-        name="staff-accounts"
-        columns={[
-          'id',
-          'email',
-          'pendingEmail',
-          'displayName',
-          'designation',
-          'department',
-          'roles',
-          'state',
-          'emailVerifiedAt',
-          'portalAcceptedAt',
-          'version',
-        ]}
-        load={async () =>
-          (await fetchAllPages<User>('/users')).map((user) => ({
-            id: user.id,
-            email: user.email,
-            pendingEmail: user.pendingEmail,
-            displayName: user.displayName,
-            designation: user.designation,
-            department: user.department,
-            roles: user.roles,
-            state: user.state,
-            emailVerifiedAt: user.emailVerifiedAt,
-            portalAcceptedAt: user.portalAcceptedAt,
-            version: user.version,
-          }))
         }
       />
       <ErrorNotice
@@ -710,6 +678,39 @@ export function UserAdmin() {
       ) : null}
       <Panel
         title={`Staff accounts${query.data?.pages[0]?.totalCount !== undefined ? ` · ${query.data.pages[0].totalCount}` : ''}`}
+        action={
+          <ExportRecords
+            name="staff-accounts"
+            columns={[
+              'id',
+              'email',
+              'pendingEmail',
+              'displayName',
+              'designation',
+              'department',
+              'roles',
+              'state',
+              'emailVerifiedAt',
+              'portalAcceptedAt',
+              'version',
+            ]}
+            load={async () =>
+              (await fetchAllPages<User>('/users')).map((user) => ({
+                id: user.id,
+                email: user.email,
+                pendingEmail: user.pendingEmail,
+                displayName: user.displayName,
+                designation: user.designation,
+                department: user.department,
+                roles: user.roles,
+                state: user.state,
+                emailVerifiedAt: user.emailVerifiedAt,
+                portalAcceptedAt: user.portalAcceptedAt,
+                version: user.version,
+              }))
+            }
+          />
+        }
       >
         <ErrorNotice
           error={query.error}
@@ -718,10 +719,11 @@ export function UserAdmin() {
           }}
         />
         {!query.isPending ? (
-          <div className={cx(filterBarClass, 'staff-search-bar')}>
+          <div className="mb-4 flex flex-col gap-1.5">
             <Field label="Search staff" htmlFor="staff-search">
               <input
                 id="staff-search"
+                className={inputClass}
                 type="search"
                 value={staffSearch}
                 onChange={(event) => setStaffSearch(event.target.value)}
@@ -730,7 +732,7 @@ export function UserAdmin() {
                 autoComplete="off"
               />
             </Field>
-            <p className="muted small-text staff-search-count" aria-live="polite">
+            <p className="text-xs text-gray-500" aria-live="polite">
               {query.isPlaceholderData
                 ? 'Searching...'
                 : query.data?.pages[0]?.totalCount !== undefined

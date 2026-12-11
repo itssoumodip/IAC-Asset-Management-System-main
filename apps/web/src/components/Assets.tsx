@@ -63,7 +63,6 @@ import {
   tableWrapClass,
   inputClass,
   cx,
-  linkClass,
   noticeClass,
   tableClass,
   formStackClass,
@@ -532,7 +531,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
               <span className="block font-medium text-navy-700">{asset.assetCode}</span>
               <span className="line-clamp-1 block max-w-72 text-xs text-gray-500">{asset.description}</span>
               {(asset.quantity ?? 1) > 1 ? (
-                <span className="mt-0.5 inline-block rounded-full bg-navy-50 px-2 py-0.5 text-[11px] font-medium text-navy-700">
+                <span className="mt-0.5 inline-block rounded-md bg-navy-50 px-2 py-0.5 text-[11px] font-medium text-navy-700">
                   × {asset.quantity!.toLocaleString('en-IN')} {asset.quantityUnit || 'pcs'}
                 </span>
               ) : null}
@@ -648,14 +647,14 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
               {filters.removed ? 'Viewing removed assets only · Return to active assets' : 'Show removed assets'}
             </button>
           ) : null}
-          {IMPORT_TOOLS_ENABLED && can(user, 'system.admin') && !assignmentMode ? (
+          {/* {IMPORT_TOOLS_ENABLED && can(user, 'system.admin') && !assignmentMode ? (
             <p className="text-xs text-gray-500">
               Importing an original register with permanent Asset IDs?{' '}
               <Link to="/admin/imports" className={linkClass}>
                 Use Import review
               </Link>
             </p>
-          ) : null}
+          ) : null} */}
         </div>
         {IMPORT_TOOLS_ENABLED && can(user, 'asset.import') && !assignmentMode ? (
           <div className="grid gap-3 lg:grid-cols-2">
@@ -1762,8 +1761,9 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
           : current,
     );
   }, [baseline, values.assetType, roomKept]);
-  // Quantity: Admin / Projects batches (chairs, tables, books…), or any record already above 1.
-  const showQuantity = (!!selectedTeam && selectedTeam.code !== 'IT') || Number(values.quantity ?? 1) > 1;
+  // Quantity: batches for every team (chairs and books for Admin, cables and mice for IT, kits for
+  // Projects), shown once a team is chosen, or on any record already above 1.
+  const showQuantity = !!selectedTeam || Number(values.quantity ?? 1) > 1;
   // "More details" (barcode) opens by itself only when the asset already has a barcode.
   const moreOpen = !!baseline?.barcode;
   const lockedStyle = { display: 'contents' } as const;

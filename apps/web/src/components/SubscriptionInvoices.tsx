@@ -71,6 +71,8 @@ export interface SubscriptionInvoiceList {
   /** What to prefill in Add invoice (IT team only). */
   suggestion: { periodStart: string | null; periodEnd: string | null; amount: number | null; currency: string } | null;
   canUpload: boolean;
+  /** Super Admin may delete an invoice attached by mistake. */
+  canDelete?: boolean;
   canDecide: boolean;
 }
 
@@ -145,6 +147,7 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
     queryFn: ({ signal }) => api<SubscriptionInvoiceList>(`/subscriptions/${subscriptionId}/invoices`, { signal }),
   });
   const action = useAction();
+  const [askReason, reasonDialog] = useReasonDialog();
   const [open, setOpen] = useState(false);
   const [allPeriods, setAllPeriods] = useState(false);
   const [file, setFile] = useState<File | null>(null);
@@ -198,6 +201,27 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
     }
   }
 
+  /** Super Admin override for an invoice attached by mistake; the reason is kept in the audit trail. */
+  async function remove(i: SubscriptionInvoice) {
+    const reason = await askReason({
+      title: `Delete the invoice ${i.fileName}?`,
+      message:
+        i.status === 'APPROVED'
+          ? 'It is removed from this subscription and from Finance review. A renewal date it already moved forward stays as it is.'
+          : 'It is removed from this subscription and from Finance review.',
+      label: 'Why is it being deleted?',
+      confirmLabel: 'Delete invoice',
+      danger: true,
+    });
+    if (!reason) return;
+    try {
+      await action.mutateAsync({ path: `/subscription-invoices/${i.id}`, method: 'DELETE', body: { reason } });
+      void client.invalidateQueries({ queryKey: ['subscription-invoices'] });
+    } catch {
+      /* shown below */
+    }
+  }
+
   return (
     <Panel
       title={`Invoices${items.length ? ` · ${items.length}` : ''}`}
@@ -209,6 +233,7 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
         ) : null
       }
     >
+      {reasonDialog}
       <ErrorNotice error={query.error ?? action.error} />
       <p className="mb-4 text-xs text-gray-500">Only the IT team, Finance and auditors can see invoices. The people who use this subscription cannot.</p>
 
@@ -402,6 +427,17 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
                 <a href={`/api/v1/subscription-invoices/${i.id}/file?download=1`} download={i.fileName} className={cx(buttonClass('secondary', 'sm'), 'no-underline')} aria-label={`Download ${i.fileName}`}>
                   Download
                 </a>
+                {data?.canDelete ? (
+                  <button
+                    type="button"
+                    className={cx(buttonClass('ghost', 'sm'), 'text-red-700')}
+                    disabled={action.isPending}
+                    onClick={() => void remove(i)}
+                    aria-label={`Delete ${i.fileName}`}
+                  >
+                    Delete
+                  </button>
+                ) : null}
               </span>
             </li>
           ))}

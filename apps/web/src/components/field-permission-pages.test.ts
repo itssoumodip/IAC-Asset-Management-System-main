@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Action, RoleAccessPreview } from '../types';
 import { PORTAL_PAGES } from './field-permission-catalog';
-import { RULED_PAGES, opensPage, previewUser, rolesOpening } from './field-permission-pages';
+import { RULED_PAGES, opensPage, previewUser, rolesOpening, teamsOpening } from './field-permission-pages';
 
 const preview = (roles: string[], global: Action[], teams: RoleAccessPreview['teams'] = [], teamActions: Action[] = []) =>
   previewUser({
@@ -62,6 +62,18 @@ describe('pages a role opens', () => {
     expect(rolesOpening('procurement', all)).toEqual(['PROCUREMENT']);
     expect(rolesOpening('finance', all)).toEqual(['FINANCE']);
     expect(rolesOpening('admin-teams', all)).toEqual([]);
+  });
+
+  it('names the IT team for Subscriptions, which plain team members do not open', () => {
+    const member: RoleAccessPreview = {
+      roles: ['EMPLOYEE'] as RoleAccessPreview['roles'],
+      teams: [{ teamId: 'own-team', teamCode: 'TEAM', level: 'MEMBER' }],
+      capabilities: { global: [], teams: { 'own-team': [] } },
+    };
+    const all = { TEAM_MEMBER: member };
+    expect(teamsOpening('subscriptions', all)).toEqual(['IT team']);
+    expect(teamsOpening('dashboard', all)).toEqual([]);
+    expect(teamsOpening('finance', all)).toEqual([]);
   });
 
   it('lets a Team Lead approve and see their team’s warranty cover', () => {

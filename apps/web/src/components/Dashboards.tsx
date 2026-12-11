@@ -11,7 +11,7 @@ import { OverviewDashboard, RegisterCharts } from './OverviewDashboard';
 import { SupportInsights } from './SupportInsights';
 import { AssetInsights, type InsightsVariant } from './Insights';
 import { AssetCareCard } from './AssetCare';
-import { SubscriptionsCard } from './Subscriptions';
+import { SubscriptionsCard, canViewSubscriptions } from './Subscriptions';
 import {
   AuditorDashboard,
   DashboardExtras,
@@ -184,7 +184,7 @@ export function UserDashboard() {
       return (
         <OverviewDashboard
           assetCare={<AssetCareCard />}
-          subscriptions={<SubscriptionsCard />}
+          subscriptions={canViewSubscriptions(user) ? <SubscriptionsCard /> : undefined}
           assetInsights={<AssetInsights variant="overview" pickers={false} />}
           financeDashboard={
             can(user, 'finance.dashboard_view')
@@ -221,7 +221,7 @@ export function UserDashboard() {
   if (can(user, 'report.view')) return (
     <OverviewDashboard
       assetCare={<AssetCareCard />}
-      subscriptions={<SubscriptionsCard />}
+      subscriptions={canViewSubscriptions(user) ? <SubscriptionsCard /> : undefined}
       assetInsights={<AssetInsights variant="overview" pickers={false} />}
       financeDashboard={
         can(user, 'finance.dashboard_view')

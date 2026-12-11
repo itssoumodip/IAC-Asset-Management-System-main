@@ -16,6 +16,7 @@ import {
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import { Db } from './db';
+import { configuration } from './config';
 import { camel, found, id, parse, text, uuid } from './domain-helpers';
 import { WRITE_OFF_STATUSES, assertCan } from './policy';
 import { AuthRequest, SessionGuard } from './security';
@@ -303,7 +304,8 @@ export class TransferService {
       {
         subject: `Asset ${assetCode}: team transfer ${event}`,
         text: `Asset ${assetCode} team transfer was ${event}.${note ? ` Note: ${note}` : ''}`,
-        vars: { asset_code: assetCode, event, note: note || 'none', link: `/assets?q=${encodeURIComponent(assetCode)}` },
+        // A full address, so the link opens from the email (a bare path does not).
+        vars: { asset_code: assetCode, event, note: note || 'none', link: `${configuration().origin}/transfers` },
       },
     );
   }

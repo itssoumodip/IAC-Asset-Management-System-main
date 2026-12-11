@@ -258,6 +258,32 @@ export function Inventory() {
         eyebrow="INVENTORY & STORE"
         title="Inventory"
         description="Stock levels for each product type: how many are in store, ready, assigned or elsewhere."
+        action={
+          // Which teams' stock is loaded (server side), top right like Store; the Team column filter narrows the rows.
+          defaultOwn || teamChoices.length > 1 ? (
+            <div className="w-full sm:w-56">
+              <Select
+                label="Team"
+                htmlFor="inventory-scope"
+                value={owningTeamId || (allTeams || !defaultOwn ? ALL_TEAMS : '')}
+                onChange={(value) => {
+                  const next = new URLSearchParams(params);
+                  next.delete('allTeams');
+                  next.delete('owningTeamId');
+                  if (value === ALL_TEAMS) {
+                    if (defaultOwn) next.set('allTeams', 'true');
+                  } else if (value) next.set('owningTeamId', value);
+                  setParams(next, { replace: true });
+                }}
+                options={[
+                  ...(defaultOwn ? [{ value: '', label: 'My teams' }] : []),
+                  { value: ALL_TEAMS, label: 'All teams' },
+                  ...teamChoices.map((t) => ({ value: t.id, label: t.name })),
+                ]}
+              />
+            </div>
+          ) : undefined
+        }
       />
       <ErrorNotice
         error={query.error}
@@ -395,31 +421,6 @@ export function Inventory() {
             />
           </div>
         </div>
-        {defaultOwn || teamChoices.length > 1 ? (
-          <div className="mb-4 flex flex-wrap items-end gap-3">
-            <div className="w-56">
-              <Select
-                label="Team"
-                htmlFor="inventory-scope"
-                value={owningTeamId || (allTeams || !defaultOwn ? ALL_TEAMS : '')}
-                onChange={(value) => {
-                  const next = new URLSearchParams(params);
-                  next.delete('allTeams');
-                  next.delete('owningTeamId');
-                  if (value === ALL_TEAMS) {
-                    if (defaultOwn) next.set('allTeams', 'true');
-                  } else if (value) next.set('owningTeamId', value);
-                  setParams(next, { replace: true });
-                }}
-                options={[
-                  ...(defaultOwn ? [{ value: '', label: 'My teams' }] : []),
-                  { value: ALL_TEAMS, label: 'All teams' },
-                  ...teamChoices.map((t) => ({ value: t.id, label: t.name })),
-                ]}
-              />
-            </div>
-          </div>
-        ) : null}
         <FilterChips
           groups={filterGroups}
           onRemove={(key, value) => setList(key, picked(key).filter((v) => v !== value))}

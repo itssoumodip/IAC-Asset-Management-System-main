@@ -26,7 +26,7 @@ export function Card({
     >
       {title ? (
         <header className="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-3.5">
-          <h2 className="text-sm font-semibold text-navy-900">{title}</h2>
+          <h2 className="m-0 text-sm font-semibold text-navy-900">{title}</h2>
           {action}
         </header>
       ) : null}
@@ -79,49 +79,13 @@ export function EmptyChart({ children }: { children: ReactNode }) {
   );
 }
 
-/** Collapsible table view so every chart can be read without the graphic. */
-export function TableView({ headers, rows }: { headers: string[]; rows: (string | number)[][] }) {
-  return (
-    <details className="group mt-3 text-xs">
-      <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-gray-500 select-none hover:text-navy-700 [&::-webkit-details-marker]:hidden">
-        <svg
-          viewBox="0 0 16 16"
-          className="size-3 transition-transform group-open:rotate-90"
-          aria-hidden="true"
-        >
-          <path d="m6 4 4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.6" />
-        </svg>
-        Table view
-      </summary>
-      <div className="mt-2 overflow-x-auto rounded-lg border border-gray-100">
-        <table className="w-full min-w-0 border-collapse text-left">
-          <thead className="bg-gray-50 text-gray-500">
-            <tr>
-              {headers.map((h, i) => (
-                <th key={h} className={cx('px-3 py-1.5 font-medium', i > 0 && 'text-right')}>
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, r) => (
-              <tr key={r} className="border-t border-gray-100">
-                {row.map((cell, i) => (
-                  <td
-                    key={i}
-                    className={cx('px-3 py-1.5 text-gray-700', i > 0 && 'text-right tabular-nums')}
-                  >
-                    {cell}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </details>
-  );
+/**
+ * The "Table view" toggle under each chart was removed at the users' request (it cluttered the cards).
+ * Every chart still carries its numbers in an aria-label for screen readers. Kept as a no-op so the
+ * chart components keep one call site each.
+ */
+export function TableView(_props: { headers: string[]; rows: (string | number)[][] }) {
+  return null;
 }
 
 export interface BarItem {
@@ -158,22 +122,26 @@ export function BarList({
   if (!shown.length || max === 0) return <EmptyChart>{empty}</EmptyChart>;
   return (
     <>
-      {/* One shared grid so every bar starts on the same baseline, whatever the label length. */}
-      <ul className="grid grid-cols-[fit-content(38%)_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2.5">
+      {/* One shared grid so every bar starts on the same baseline, whatever the label length.
+          In a narrow card (any narrow dashboard card, and every card on a phone) each label sits
+          above its bar instead, with the value on its right (container query below), so labels
+          are not cut off. */}
+      <div className="@container">
+      <ul className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 @sm:grid-cols-[fit-content(38%)_minmax(0,1fr)_auto] @sm:gap-y-2.5">
         {shown.map((item) => {
           const row = (
             <>
-              <span className="min-w-0 truncate text-sm text-gray-700" title={item.label}>
+              <span className="col-start-1 row-start-1 min-w-0 truncate text-sm text-gray-700 @sm:col-auto @sm:row-auto" title={item.label}>
                 {item.label}
               </span>
-              <span className="block h-4 rounded-[4px] bg-gray-50">
+              <span className="col-span-2 row-start-2 block h-2 rounded-[4px] bg-gray-50 @sm:col-span-1 @sm:row-auto @sm:h-4">
                 <span
                   data-grow="x"
-                  className="block h-4 origin-left rounded-[4px] bg-chart-1 transition-colors group-hover:bg-navy-700"
+                  className="block h-full origin-left rounded-[4px] bg-chart-1 transition-colors group-hover:bg-navy-700"
                   style={{ width: `${Math.max(1.5, (item.value / max) * 100)}%` }}
                 />
               </span>
-              <span className="flex items-baseline justify-end gap-1.5 text-sm">
+              <span className="col-start-2 row-start-1 flex items-baseline justify-end gap-1.5 text-sm @sm:col-auto @sm:row-auto">
                 <span className="font-medium text-gray-900 tabular-nums">{format(item.value)}</span>
                 {item.note ? (
                   <span className="max-w-28 truncate text-xs text-gray-500" title={item.note}>
@@ -183,11 +151,11 @@ export function BarList({
               </span>
             </>
           );
-          const rowClass = 'group col-span-3 grid grid-cols-subgrid items-center';
+          const rowClass = 'group col-span-full grid grid-cols-subgrid items-center gap-y-1.5';
           return (
             <li
               key={item.label}
-              className="col-span-3 grid grid-cols-subgrid"
+              className="col-span-full grid grid-cols-subgrid"
               title={`${item.label}: ${format(item.value)}`}
             >
               {item.to ? (
@@ -201,6 +169,7 @@ export function BarList({
           );
         })}
       </ul>
+      </div>
       <TableView
         headers={['Name', valueLabel]}
         rows={shown.map((i) => [i.label, format(i.value)])}
@@ -230,10 +199,13 @@ export function ColumnChart({
   const max = Math.max(0, ...items.map((i) => i.value));
   if (!items.length || max === 0) return <EmptyChart>{empty}</EmptyChart>;
   const linked = items.some((i) => i.to);
+  // Many columns (12 months, say) in a narrow card: tighter gaps, values only on the highlighted
+  // columns, and every other label, so nothing is cut to "J…" on a phone (container query).
+  const dense = items.length > 7;
   return (
-    <>
+    <div className="@container">
       <div
-        className="relative flex h-44 items-end gap-3 border-b border-gray-200 pt-6"
+        className={cx('relative flex h-44 items-end border-b border-gray-200 pt-6', dense ? 'gap-1 @lg:gap-3' : 'gap-3')}
         role={linked ? undefined : 'img'}
         aria-label={linked ? undefined : items.map((i) => `${i.label}: ${format(i.value)}`).join('; ')}
       >
@@ -244,10 +216,10 @@ export function ColumnChart({
             <>
             <span
               className={cx(
-                'mb-1 text-[11px] tabular-nums',
+                'mb-1 text-[11px] whitespace-nowrap tabular-nums',
                 hover === index || item.selected || index === items.length - 1
                   ? 'font-medium text-gray-700'
-                  : 'text-gray-400',
+                  : cx('text-gray-400', dense && 'hidden @lg:inline'),
               )}
             >
               {shortFormat(item.value)}
@@ -284,9 +256,18 @@ export function ColumnChart({
           );
         })}
       </div>
-      <div className="mt-1.5 flex gap-3">
-        {items.map((item) => (
-          <span key={item.label} className="flex-1 truncate text-center text-[11px] text-gray-500">
+      {/* Labels wrap (e.g. "2021-" / "22") rather than being cut off; in a dense narrow chart only
+          every other label shows, at full length. */}
+      <div className={cx('mt-1.5 flex', dense ? 'gap-1 @lg:gap-3' : 'gap-3')}>
+        {items.map((item, index) => (
+          <span
+            key={item.label}
+            className={cx(
+              'min-w-0 flex-1 text-center text-[11px] leading-tight text-gray-500',
+              dense ? cx('flex justify-center overflow-visible whitespace-nowrap', index % 2 === 1 && 'invisible @lg:visible') : 'break-words',
+            )}
+            title={item.label}
+          >
             {item.label}
           </span>
         ))}
@@ -295,16 +276,16 @@ export function ColumnChart({
         headers={[labelHeader, valueLabel]}
         rows={items.map((i) => [i.label, format(i.value)])}
       />
-    </>
+    </div>
   );
 }
 
 /*
-  Categorical slots for part-of-whole charts, in fixed order (never cycled). Validated
-  for colour-blind separation on the light chart surface (dataviz reference palette).
+  Categorical slots for part-of-whole charts, in fixed order (never cycled): the IAC brand
+  colours (navy, sky, yellow, red), then a light navy and a slate so neighbours stay apart.
   Slices beyond the slots fold into a grey "Other".
 */
-const SLICE_COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300'];
+const SLICE_COLORS = ['#333F90', '#6FC0DF', '#F0C63E', '#CC2632', '#8D95CB', '#4B5563'];
 const OTHER_COLOR = '#a8a7a1';
 
 function arc(cx: number, cy: number, r0: number, r1: number, a0: number, a1: number) {
@@ -358,10 +339,18 @@ export function DonutChart({
     return { item, index, path: sweep >= Math.PI * 2 - 0.001 ? null : arc(60, 60, 40, 56, a0, Math.max(a0 + 0.001, a1)) };
   });
   const focus = hover === null ? null : shown[hover];
+  // The total sits inside the hole (two thirds of the ring's width): longer amounts get smaller
+  // type so "₹12,34,567" never runs into the ring.
+  const centerText = format(focus ? focus.value : total);
+  const centerSize =
+    centerText.length <= 5 ? 'text-lg' : centerText.length <= 7 ? 'text-base' : centerText.length <= 10 ? 'text-sm' : 'text-xs';
   return (
     <>
-      <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center">
-        <div className="relative size-36 shrink-0">
+      {/* Side by side only when the card itself is wide enough (container query), so legend
+          labels are not cut off in narrow dashboard cards on wide screens. */}
+      <div className="@container">
+      <div className="flex flex-col items-center gap-4 @md:flex-row @md:items-center @md:gap-5">
+        <div className="relative size-32 shrink-0 @md:size-40">
           <svg
             viewBox="0 0 120 120"
             data-grow="spin"            className="size-full"
@@ -393,11 +382,11 @@ export function DonutChart({
               ),
             )}
           </svg>
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-            <span className="text-lg font-medium text-gray-900 tabular-nums">
-              {format(focus ? focus.value : total)}
+          <div className="pointer-events-none absolute inset-[18%] flex min-w-0 flex-col items-center justify-center text-center">
+            <span className={cx('max-w-full truncate leading-tight font-medium text-gray-900 tabular-nums', centerSize)}>
+              {centerText}
             </span>
-            <span className="max-w-20 truncate text-[11px] text-gray-500">
+            <span className="max-w-full truncate text-[11px] leading-tight text-gray-500">
               {focus ? `${focus.label} · ${pct(focus.value)}` : centerLabel}
             </span>
           </div>
@@ -411,7 +400,7 @@ export function DonutChart({
                   style={{ backgroundColor: color(index, item.label) }}
                   aria-hidden="true"
                 />
-                <span className="min-w-0 flex-1 truncate text-gray-700">{item.label}</span>
+                <span className="min-w-0 flex-1 leading-snug break-words text-gray-700">{item.label}</span>
                 <span className="font-medium text-gray-900 tabular-nums">{format(item.value)}</span>
                 <span className="w-10 text-right text-xs text-gray-500 tabular-nums">{pct(item.value)}</span>
               </>
@@ -435,6 +424,7 @@ export function DonutChart({
             );
           })}
         </ul>
+      </div>
       </div>
       <TableView
         headers={[labelHeader, valueLabel, 'Share']}

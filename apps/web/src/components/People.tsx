@@ -254,7 +254,8 @@ export function PeopleDirectory() {
               }}
             />
           </div>
-          <div role="tablist" aria-label="Show" className="inline-flex max-w-full flex-wrap rounded-lg border border-gray-200 bg-white p-1">
+          {/* One row; on a phone it scrolls sideways instead of wrapping into an uneven block. */}
+          <div role="tablist" aria-label="Show" className="flex w-full max-w-full gap-1 overflow-x-auto rounded-lg border border-gray-200 bg-white p-1 sm:inline-flex sm:w-auto">
             {[
               ['any', 'Holding something'],
               ['assets', 'With assets'],
@@ -268,7 +269,7 @@ export function PeopleDirectory() {
                 aria-selected={holding === value}
                 onClick={() => setHolding(value)}
                 className={cx(
-                  'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+                  'inline-flex shrink-0 items-center rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors',
                   holding === value ? 'bg-navy-700 text-white' : 'text-gray-600 hover:text-navy-700',
                 )}
               >

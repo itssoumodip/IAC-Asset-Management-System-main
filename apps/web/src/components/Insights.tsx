@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { formatInr } from '../admin-insights';
 import { BarList, Card, ColumnChart, DonutChart, StatTile } from './charts';
-import { ErrorNotice, Select } from './ui';
+import { ErrorNotice, Loading, Select } from './ui';
 import { fyText, useDashboardYear } from './dashboard-year';
 import { fyOptions } from '../admin-insights';
 
@@ -136,7 +136,9 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
   }, [staleTeam]);
   if (query.error) return <ErrorNotice error={query.error} retry={() => void query.refetch()} />;
   const d = query.data;
-  if (!d || staleTeam || (d.total === 0 && !teamId && !fy)) return null;
+  // Say it is loading instead of showing an empty tab.
+  if (!d) return <Loading label="Loading asset insights…" />;
+  if (staleTeam || (d.total === 0 && !teamId && !fy)) return null;
 
   const counts = (items: Slice[]) => items.map((s) => ({ label: s.label, value: s.count }));
   // Chart links open the asset catalog with the same team and financial year chosen.

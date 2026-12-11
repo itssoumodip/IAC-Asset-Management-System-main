@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { fyText, useDashboardYear } from './dashboard-year';
 import { api, queryString } from '../api';
 import { can, useSession } from '../session';
@@ -18,6 +18,7 @@ import { buttonClass, cx, displayDate, ErrorNotice, Loading, Select } from './ui
 import { BarList, Card, ColumnChart, DonutChart, PairedColumnChart, StatTile } from './charts';
 import { IMPORT_TOOLS_ENABLED } from './DataTransfer';
 import { useCareSummary } from './AssetCare';
+import { PageReveal } from './PageReveal';
 
 interface Summary {
   assets?: {
@@ -346,6 +347,54 @@ function FilterSelect({
   );
 }
 
+/** The dashboard's sections; one shows at a time, picked with the buttons under the title. */
+type Section = 'overview' | 'attention' | 'assets' | 'subscriptions' | 'spend' | 'tickets';
+
+/** Segmented section buttons: one row that scrolls sideways on a phone instead of wrapping. */
+export function SectionTabs<T extends string>({
+  sections,
+  value,
+  onChange,
+}: {
+  sections: { key: T; label: string; badge?: number }[];
+  value: T;
+  onChange: (key: T) => void;
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label="Dashboard sections"
+      className="-mx-1 flex max-w-full gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 sm:mx-0 sm:self-start"
+    >
+      {sections.map((s) => (
+        <button
+          key={s.key}
+          type="button"
+          role="tab"
+          aria-selected={value === s.key}
+          onClick={() => onChange(s.key)}
+          className={cx(
+            'inline-flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium whitespace-nowrap transition-colors',
+            value === s.key ? 'bg-navy-700 text-white' : 'text-gray-700 hover:bg-gray-100',
+          )}
+        >
+          {s.label}
+          {s.badge ? (
+            <span
+              className={cx(
+                'rounded-md px-1.5 py-px text-xs font-semibold tabular-nums',
+                value === s.key ? 'bg-white text-navy-700' : 'bg-red-50 text-red-700',
+              )}
+            >
+              {s.badge}
+            </span>
+          ) : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function OverviewDashboard({
   assetCare,
   subscriptions,
@@ -368,6 +417,23 @@ export function OverviewDashboard({
     if (next.fy !== fy) setFy(next.fy);
   };
   const refs = useReferences();
+  // Which section shows, kept in the address so a refresh or a shared link opens the same one.
+  const [params, setParams] = useSearchParams();
+  const sectionParam = params.get('section');
+  const section: Section =
+    sectionParam === 'attention' ||
+    sectionParam === 'assets' ||
+    sectionParam === 'spend' ||
+    sectionParam === 'tickets' ||
+    (sectionParam === 'subscriptions' && subscriptions)
+      ? sectionParam
+      : 'overview';
+  const setSection = (next: Section) => {
+    const out = new URLSearchParams(params);
+    if (next === 'overview') out.delete('section');
+    else out.set('section', next);
+    setParams(out, { replace: true });
+  };
   const summary = useQuery({
     queryKey: ['dashboard'],
     queryFn: ({ signal }) => api<Summary>('/dashboard', { signal }),
@@ -522,11 +588,6 @@ export function OverviewDashboard({
                 .map((t) => ({ value: t.id, label: t.name })),
             ]}
           />
-          {can(user, 'report.view') ? (
-            <Link to="/warranty-expiry" className={buttonClass('secondary')}>
-              Warranty &amp; AMC
-            </Link>
-          ) : null}
           {can(user, 'asset.create') ? (
             <Link to="/assets/new" className={buttonClass()}>
               Add asset
@@ -546,13 +607,37 @@ export function OverviewDashboard({
         }}
       />
 
-      {/* Same order on every dashboard: asset insights first, support tickets last. */}
-      {assetInsights ? <div className="[&>section]:mt-0">{assetInsights}</div> : null}
+      <SectionTabs
+        value={section}
+        onChange={setSection}
+        sections={[
+          { key: 'overview', label: 'Overview' },
+          { key: 'attention', label: 'Needs attention', badge: openCount || undefined },
+          { key: 'assets', label: 'Asset insights' },
+          // Subscriptions get their own tab (only for those who may view them), apart from assets.
+          ...(subscriptions ? [{ key: 'subscriptions' as const, label: 'Subscription insights' }] : []),
+          { key: 'spend', label: 'Spend insights' },
+          { key: 'tickets', label: 'Tickets' },
+        ]}
+      />
 
-      {all.isPending || exec.isPending ? (
+      {/* Switching sections replays the page's opening animation (slide up, bars grow, numbers count). */}
+      <PageReveal revealKey={section} onMount={false}>
+      <div className="flex flex-col gap-6">
+      {section === 'assets' ? (
+        assetInsights ? (
+          <div className="[&>section]:mt-0">{assetInsights}</div>
+        ) : (
+          <p className="text-sm text-gray-500">No asset insights for your role.</p>
+        )
+      ) : section === 'subscriptions' ? (
+        <div>{subscriptions}</div>
+      ) : all.isPending || exec.isPending ? (
         <Loading label="Loading dashboard…" />
       ) : (
         <>
+          {section === 'overview' ? (
+          <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
             <StatTile
               label="Total assets"
@@ -584,21 +669,8 @@ export function OverviewDashboard({
             />
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-5">
-            <Card
-              title="Needs attention"
-              className="lg:col-span-3"
-              action={
-                openCount ? (
-                  <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
-                    {openCount} open
-                  </span>
-                ) : null
-              }
-            >
-              <AttentionList items={items} />
-            </Card>
-            <Card title="Assets by status" className="lg:col-span-2">
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Card title="Assets by status">
               <DonutChart
                 valueLabel="Assets"
                 labelHeader="Status"
@@ -611,9 +683,6 @@ export function OverviewDashboard({
                 }))}
               />
             </Card>
-          </div>
-
-          <div className="grid gap-6">
             <Card title={fy ? 'Assets by team, all years' : 'Assets by team'}>
               <BarList
                 valueLabel="Assets"
@@ -627,12 +696,30 @@ export function OverviewDashboard({
               />
             </Card>
           </div>
+          </>
+          ) : null}
 
-          {assetCare ? <div>{assetCare}</div> : null}
-          {subscriptions ? <div>{subscriptions}</div> : null}
+          {section === 'attention' ? (
+            <>
+              <Card
+                title="Needs attention"
+                action={
+                  openCount ? (
+                    <span className="rounded-md bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
+                      {openCount} open
+                    </span>
+                  ) : null
+                }
+              >
+                <AttentionList items={items} />
+              </Card>
+              {assetCare ? <div>{assetCare}</div> : null}
+            </>
+          ) : null}
 
+          {section === 'spend' ? (
           <section aria-labelledby="spend-heading" className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-end justify-between gap-3 border-t border-gray-200 pt-6">
+            <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
                 <h2 id="spend-heading" className="text-base font-semibold text-navy-900">
                   Spend
@@ -738,11 +825,10 @@ export function OverviewDashboard({
             </div>
             {financeDashboard ? <div>{financeDashboard(fy ? Number(fy) : undefined)}</div> : null}
           </section>
+          ) : null}
 
+          {section === 'tickets' ? (
           <section aria-label="Support tickets" className="flex flex-col gap-4">
-            <h2 className="border-t border-gray-200 pt-6 text-base font-semibold text-navy-900">
-              Support tickets
-            </h2>
             <div className="grid gap-6 lg:grid-cols-5">
               <div className="grid gap-3 sm:grid-cols-3 lg:col-span-5">
                 <StatTile
@@ -813,8 +899,11 @@ export function OverviewDashboard({
               </Card>
             </div>
           </section>
+          ) : null}
         </>
       )}
+      </div>
+      </PageReveal>
     </div>
   );
 }

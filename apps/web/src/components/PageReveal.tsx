@@ -37,26 +37,47 @@ function firstLoads(client: ReturnType<typeof useQueryClient>) {
  * Every inline style GSAP adds is cleared afterwards, so nothing is left that could affect
  * layout or pop-overs. People who ask for reduced motion get the page without animation.
  */
-export function PageReveal({ children }: { children: ReactNode }) {
+export function PageReveal({
+  children,
+  revealKey,
+  onMount = true,
+}: {
+  children: ReactNode;
+  /**
+   * What counts as "a new page": the address path by default. A part of a page that swaps its
+   * content in place (dashboard sections) passes its own key so the swap animates too.
+   */
+  revealKey?: string;
+  /** false: no reveal when first shown (the page around it already animates), only on changes. */
+  onMount?: boolean;
+}) {
   const { pathname } = useLocation();
+  const key = revealKey ?? pathname;
   const client = useQueryClient();
   const box = useRef<HTMLDivElement>(null);
-  const [waiting, setWaiting] = useState(true);
+  // The first key is shown without a reveal when onMount is false. Keys are compared (not
+  // "first run" flags) so React's development double-run of effects changes nothing.
+  const firstKey = useRef<string | null>(key);
+  const quiet = (k: string) => !onMount && k === firstKey.current;
+  const [waiting, setWaiting] = useState(!quiet(key));
   const [showLoader, setShowLoader] = useState(false);
 
   // Hide the new page before it paints.
   useLayoutEffect(() => {
     if (!box.current) return;
+    if (quiet(key)) return;
+    firstKey.current = null; // Coming back to the first key later animates like any other.
     setWaiting(true);
     setShowLoader(false);
     gsap.killTweensOf(box.current.querySelectorAll('*'));
     gsap.set(box.current, { autoAlpha: 0 });
-  }, [pathname]);
+  }, [key]);
 
   // Wait for the page's first data, then reveal.
   useEffect(() => {
     const el = box.current;
     if (!el) return;
+    if (quiet(key)) return;
     const started = performance.now();
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
     let finishTimer: ReturnType<typeof setTimeout> | undefined;
@@ -103,7 +124,7 @@ export function PageReveal({ children }: { children: ReactNode }) {
       clearTimeout(finishTimer);
       unsubscribe();
     };
-  }, [pathname, client]);
+  }, [key, client]);
 
   return (
     <div className="relative">

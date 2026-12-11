@@ -53,7 +53,7 @@ describe('field permission catalog', () => {
     ]);
     expect(PORTAL_PAGES.map((p) => p.title)).toEqual([
       'Dashboard', 'My assets', 'My subscriptions', 'Requests', 'Support',
-      'Asset catalog', 'Subscriptions', 'People', 'Vendors', 'Approvals', 'Change approvals', 'Transfers', 'Print labels',
+      'Asset catalog', 'Subscriptions', 'People', 'Vendors', 'Approvals', 'Transfers', 'Print labels',
       'Inventory', 'Store', 'Locations',
       'Maintenance', 'Verification', 'Warranty & AMC', 'Insurance',
       'Finance review', 'Depreciation', 'Depreciation settings', 'Procurement',

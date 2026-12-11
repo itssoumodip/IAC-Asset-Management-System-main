@@ -109,9 +109,9 @@ function EmailRow({ item, open, onOpen }: { item: EmailItem; open: boolean; onOp
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-gray-900">{item.name}</span>
             {item.required ? (
-              <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600">Always on</span>
+              <span className="rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600">Always on</span>
             ) : null}
-            {edited ? <span className="rounded-full bg-navy-50 px-2 py-0.5 text-[11px] font-medium text-navy-700">Edited text</span> : null}
+            {edited ? <span className="rounded-md bg-navy-50 px-2 py-0.5 text-[11px] font-medium text-navy-700">Edited text</span> : null}
           </div>
           <p className="mt-0.5 text-sm text-gray-600">
             To: {item.to}. When: {item.when}.

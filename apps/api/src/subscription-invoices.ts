@@ -2,6 +2,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Inject,
@@ -47,6 +48,7 @@ const uploadInput = z
   });
 const decideInput = z.object({ note: text(1000).optional(), version: z.number().int().min(1) }).strict();
 const rejectInput = z.object({ note: text(1000), version: z.number().int().min(1) }).strict();
+const deleteInput = z.object({ reason: text(1000) }).strict();
 const queueQuery = z.object({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional() }).strict();
 
 const canDecide = (actor: Actor) => can(actor, 'asset.finance_edit');
@@ -115,7 +117,8 @@ const SELECT = `
 /**
  * Subscription invoices: the IT team attaches each bill to its subscription, Finance approves it
  * or sends it back with a reason. The file is stored once in invoices (and read by the same
- * invoice reader as asset invoices); nothing is deleted, so a sent-back invoice stays as history.
+ * invoice reader as asset invoices). A sent-back invoice stays as history; only a Super Admin can
+ * delete one (with a reason, kept in the audit trail).
  */
 @Injectable()
 export class SubscriptionInvoiceService {
@@ -174,6 +177,8 @@ export class SubscriptionInvoiceService {
           }
         : null,
       canUpload: canManageSubscriptions(req.user),
+      // Super Admin override (see remove()).
+      canDelete: req.user.roles.includes('SUPER_ADMIN'),
       canDecide: canDecide(req.user),
     };
   }
@@ -362,6 +367,41 @@ export class SubscriptionInvoiceService {
     });
   }
 
+  /**
+   * Super Admin override: removes an invoice attached by mistake (wrong file, duplicate). The reason
+   * and what was removed go to the audit trail. The stored file is removed too unless an asset
+   * invoice also uses it. A renewal date already moved forward by this invoice is not moved back.
+   */
+  async remove(req: AuthRequest, id: string, body: unknown) {
+    if (!req.user.roles.includes('SUPER_ADMIN')) throw new ForbiddenException('Only a Super Admin can delete an invoice');
+    const linkId = parse(uuid, id);
+    const { reason } = parse(deleteInput, body);
+    return this.db.tx(async (c) => {
+      const [before] = await this.db.query(`${SELECT} WHERE si.id = $1 FOR UPDATE OF si`, [linkId], c);
+      if (!before) throw new NotFoundException('Subscription invoice not found');
+      await this.db.query('DELETE FROM subscription_invoices WHERE id = $1', [linkId], c);
+      await this.db.query(
+        `DELETE FROM invoices WHERE id = $1
+            AND NOT EXISTS (SELECT 1 FROM subscription_invoices WHERE invoice_id = $1)
+            AND NOT EXISTS (SELECT 1 FROM invoice_assets WHERE invoice_id = $1)`,
+        [before.invoice_id],
+        c,
+      );
+      await this.db.audit(c, req.user, 'subscription', before.subscription_id, 'SUBSCRIPTION_INVOICE_DELETED', {
+        linkId,
+        reason,
+        fileName: before.original_name,
+        invoiceNumber: before.invoice_number ?? null,
+        amount: before.amount != null ? Number(before.amount) : null,
+        currency: before.currency,
+        periodStart: before.period_start,
+        periodEnd: before.period_end,
+        status: before.status,
+      });
+      return { id: linkId, deleted: true };
+    });
+  }
+
   /** The invoice file, for the subscription page and Finance. */
   async file(req: AuthRequest, id: string) {
     if (!canViewInvoices(req.user)) throw new ForbiddenException('Only the IT team, Finance and auditors can see subscription invoices');
@@ -425,6 +465,11 @@ export class SubscriptionInvoiceController {
   @Post('finance/subscription-invoices/:id/reject')
   reject(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
     return this.service.reject(req, id, body);
+  }
+
+  @Delete('subscription-invoices/:id')
+  remove(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    return this.service.remove(req, id, body);
   }
 
   @Get('subscription-invoices/:id/file')

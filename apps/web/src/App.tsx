@@ -24,7 +24,7 @@ import { Locations } from './components/Locations';
 import { Categories } from './components/Categories';
 import { MyAssets } from './components/MyAssets';
 import { Requests } from './components/Requests';
-import { Approvals } from './components/Approvals';
+import { Approvals, canOpenApprovals } from './components/Approvals';
 import { Inventory } from './components/Inventory';
 import { Empty, ErrorNotice, Field, Loading, Avatar, cx, useCardTableLabels } from './components/ui';
 import { BrandMark } from './components/BrandMark';
@@ -54,7 +54,6 @@ import { VendorDetail, VendorForm, VendorList, canManageVendors, canViewVendors 
 import { Insurance, WarrantyExpiry, canSeeInsurance, canSeeWarranty } from './components/AssetCare';
 import { Procurement } from './components/Procurement';
 import { NotificationsPage, useUnreadNotificationCount } from './components/Notifications';
-import { ChangeRequests } from './components/ChangeRequests';
 import { useAction } from './hooks';
 import { IMPORT_TOOLS_ENABLED } from './components/DataTransfer';
 import { greeting, todayLabel } from './executive';
@@ -589,18 +588,11 @@ function Shell() {
                 Vendors
               </SideLink>
             )}
-            {/* Same rule as the /approvals route and API: team leads and Super Admin. */}
-            {(can(user, 'approvals.act') || can(user, 'system.admin')) && (
+            {/* One page for every decision: requests and transfers (team leads, Super Admin) and
+                edits to protected asset fields (the role that owns the field). */}
+            {canOpenApprovals(user) && (
               <SideLink to="/approvals" icon="approvals">
                 Approvals
-              </SideLink>
-            )}
-            {/* Protected-field edits wait for the role that owns the field. */}
-            {user.roles.some((role) =>
-              ['SUPER_ADMIN', 'STORE', 'AUDITOR', 'TECHNICIAN'].includes(role),
-            ) && (
-              <SideLink to="/admin/change-requests" icon="approvals">
-                Change approvals
               </SideLink>
             )}
             {(can(user, 'asset.edit') || can(user, 'system.admin')) && (
@@ -825,13 +817,13 @@ function Shell() {
           <PageReveal>
             <Outlet />
           </PageReveal>
-          <footer className="mt-12 flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 pt-4 text-xs text-gray-400">
+          {/* <footer className="mt-12 flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 pt-4 text-xs text-gray-400">
             <span>
               <span className="font-medium text-gray-600">IAC Patrons Foundation</span> · India
               Autism Center, Kolkata
             </span>
             <span>Asset Management Platform · v0.1</span>
-          </footer>
+          </footer> */}
         </main>
       </div>
     </div>
@@ -1060,7 +1052,7 @@ export function App() {
             <Route path="/profile" element={<Profile />} />
             <Route path="/notifications" element={<NotificationsPage />} />
             {/* Store, Auditor and Technician review edits to fields they own; the API scopes by role. */}
-            <Route path="/admin/change-requests" element={<ChangeRequests />} />
+            <Route path="/admin/change-requests" element={<Navigate to="/approvals?tab=asset-edits" replace />} />
             <Route path="/install" element={<InstallAppPage />} />
             <Route element={<Guard action="announcement.send" />}>
               <Route path="/admin/announcements" element={<PushAnnouncements />} />
@@ -1161,7 +1153,7 @@ export function App() {
               <Route path="/admin/users" element={<UserAdmin />} />
               <Route path="/admin/audit" element={<AuditView />} />
             </Route>
-            <Route element={<Guard anyOf={['approvals.act', 'system.admin']} />}>
+            <Route element={<Guard allow={canOpenApprovals} />}>
               <Route path="/approvals" element={<Approvals />} />
             </Route>
             <Route element={<Guard action="asset.view_all" />}>

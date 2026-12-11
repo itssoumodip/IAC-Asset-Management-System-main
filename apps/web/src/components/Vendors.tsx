@@ -97,7 +97,7 @@ function ScorePill({ score }: { score: number | null }) {
   if (score == null) return <span className="text-gray-400">Not rated</span>;
   const tone = score >= 8 ? 'bg-sky-50 text-sky-800 ring-sky-100' : score >= 6 ? 'bg-yellow-50 text-yellow-800 ring-yellow-200' : 'bg-red-50 text-red-700 ring-red-100';
   return (
-    <span className={cx('inline-flex rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset', tone)}>
+    <span className={cx('inline-flex rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset', tone)}>
       {score.toFixed(score % 1 ? 1 : 0)} / 10
     </span>
   );
@@ -439,7 +439,70 @@ export function VendorList() {
           </Empty>
         )}
       </Panel>
+      {manage ? <UnlinkedNames /> : null}
     </>
+  );
+}
+
+/**
+ * Supplier names on assets and vendor names on subscriptions that match no vendor yet. Adding the
+ * vendor links every one of those records at once (records link by name, ignoring case, spaces
+ * and punctuation); a misspelt name is fixed on the records instead.
+ */
+function UnlinkedNames() {
+  const [open, setOpen] = useState(false);
+  const query = useQuery({
+    queryKey: ['vendors', 'unlinked'],
+    queryFn: ({ signal }) =>
+      api<{ items: { name: string; assets: number; subscriptions: number }[]; showsSubscriptions: boolean }>('/vendors/unlinked', { signal }),
+  });
+  const items = query.data?.items ?? [];
+  if (query.isPending || (!query.error && !items.length)) return null;
+  const shown = open ? items : items.slice(0, 8);
+  return (
+    <Panel
+      title={`Not linked to a vendor · ${items.length}${items.length >= 200 ? '+' : ''}`}
+      className="mt-6"
+    >
+      <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+      <p className="mb-4 text-sm text-gray-600">
+        These names are on assets{query.data?.showsSubscriptions ? ' or subscriptions' : ''} but match no vendor.
+        Add the vendor and those records link to it straight away; if the name is a misspelling of a vendor you
+        already have, correct it on the records instead.
+      </p>
+      <ul className="divide-y divide-gray-100">
+        {shown.map((n) => (
+          <li key={n.name} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <span className="min-w-0">
+              <span className="block break-words font-medium text-gray-900">{n.name}</span>
+              <span className="text-xs text-gray-500">
+                {[
+                  n.assets ? `${n.assets.toLocaleString('en-IN')} asset${n.assets === 1 ? '' : 's'}` : null,
+                  n.subscriptions ? `${n.subscriptions} subscription${n.subscriptions === 1 ? '' : 's'}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </span>
+            <span className="flex shrink-0 gap-2">
+              {n.assets ? (
+                <Link to={`/assets?q=${encodeURIComponent(n.name)}`} className={cx(buttonClass('ghost', 'sm'), 'no-underline')}>
+                  See assets
+                </Link>
+              ) : null}
+              <Link to={`/vendors/new?name=${encodeURIComponent(n.name)}`} className={cx(buttonClass('secondary', 'sm'), 'no-underline')}>
+                Add as vendor
+              </Link>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {items.length > shown.length ? (
+        <button type="button" className={cx(buttonClass('ghost', 'sm'), 'mt-2')} onClick={() => setOpen(true)}>
+          Show all {items.length}
+        </button>
+      ) : null}
+    </Panel>
   );
 }
 
@@ -484,7 +547,11 @@ export function VendorForm() {
     queryFn: ({ signal }) => api<VendorDetailData>(`/vendors/${id}`, { signal }),
     enabled: editing,
   });
-  const [form, setForm] = useState<FormState>(emptyForm);
+  const [params] = useSearchParams();
+  // "Add as vendor" from the unlinked names list opens the form with the name filled in.
+  const [form, setForm] = useState<FormState>(() =>
+    editing ? emptyForm : { ...emptyForm, name: (params.get('name') ?? '').slice(0, 150) },
+  );
   const [people, setPeople] = useState<RefPerson[]>([]);
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');

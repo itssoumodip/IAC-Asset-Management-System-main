@@ -266,7 +266,9 @@ html.installed-app body { touch-action: pan-x pan-y; }
   }
 }
 
-@media (max-width: 375px) {
+/* Only the narrowest phones get one field per line; a 375px iPhone keeps two columns, which
+   halves the height of each card in long lists. */
+@media (max-width: 340px) {
   .card-table > table > tbody > tr {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;

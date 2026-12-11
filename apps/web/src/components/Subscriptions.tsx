@@ -9,6 +9,7 @@ import type { AssignablePerson, User } from '../types';
 import { Card, ColumnChart, DonutChart, EmptyChart, StatTile } from './charts';
 import { PersonPicker } from './PersonPicker';
 import { SubscriptionInvoicesPanel } from './SubscriptionInvoices';
+import { SupplierLink, VendorSuggestions } from './Vendors';
 import { addBillingMonths } from '../subscription-dates';
 import { ColumnFilter, ColumnsMenu, FilterChips, FiltersButton, SortMenu, fromList, toList, type FilterGroup } from './ColumnFilter';
 import { useReferences } from './References';
@@ -35,7 +36,7 @@ import {
 
 /* ------------------------------------------------------------- access */
 
-const IT_TEAM_ID = '00000000-0000-4000-8000-000000000001';
+export const IT_TEAM_ID = '00000000-0000-4000-8000-000000000001';
 /** Only the IT team (any level) and Super Admin add, change or assign subscriptions. */
 export function canManageSubscriptions(user: User | undefined) {
   return !!user && (user.roles.includes('SUPER_ADMIN') || (user.teams ?? []).some((t) => t.teamId === IT_TEAM_ID));
@@ -180,7 +181,7 @@ function MoneyCell({ amount, currency, inr, sub }: { amount: number | null; curr
 
 function StatusPill({ status }: { status: Status }) {
   return (
-    <span className={cx('inline-flex rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset', STATUS_TONE[status])}>
+    <span className={cx('inline-flex rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset', STATUS_TONE[status])}>
       {STATUS_LABEL[status]}
     </span>
   );
@@ -409,8 +410,8 @@ export function SubscriptionList() {
         return sub.audience === 'PEOPLE' ? (
           <span className="text-sm text-gray-700">Named people</span>
         ) : (
-          <span className="inline-flex rounded-full bg-navy-50 px-2 py-0.5 text-xs font-medium text-navy-700 ring-1 ring-navy-100 ring-inset">
-            {sub.audience === 'ORGANISATION' ? 'Everyone' : `Dept: ${sub.department ?? '—'}`}
+          <span className="text-sm text-gray-700">
+            {sub.audience === 'ORGANISATION' ? 'Everyone' : (sub.department ?? '—')}
           </span>
         );
       case 'people':
@@ -1018,7 +1019,8 @@ export function SubscriptionForm() {
           'What it is',
           <>
             {input('name', 'Name', { required: true, maxLength: 150, placeholder: 'For example: ChatGPT Team' })}
-            {input('vendor', 'Vendor', { maxLength: 150, placeholder: 'For example: OpenAI' })}
+            {input('vendor', 'Vendor', { maxLength: 150, placeholder: 'For example: OpenAI', list: 'sub-vendor-names', autoComplete: 'off' }, 'Pick a name from the vendor list so the subscription shows on that vendor’s page.')}
+            <VendorSuggestions id="sub-vendor-names" />
             {input('website', 'Website', { maxLength: 500, placeholder: 'For example: openai.com' }, 'Used to show the vendor’s logo in the list.')}
             <Select
               label="Type"
@@ -1337,7 +1339,7 @@ function LoginPanel({ s }: { s: SubscriptionDetailData }) {
             <li key={l.id} className="py-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-medium text-gray-900">{l.label || `Login ${i + 1}`}</span>
-                <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', l.userId ? 'bg-navy-50 text-navy-700' : 'bg-gray-100 text-gray-600')}>
+                <span className={cx('rounded-md px-2 py-0.5 text-[11px] font-medium', l.userId ? 'bg-navy-50 text-navy-700' : 'bg-gray-100 text-gray-600')}>
                   {l.userId ? `Only ${l.userName ?? 'one person'}` : 'Everyone who uses it'}
                 </span>
               </div>
@@ -1516,7 +1518,8 @@ export function SubscriptionDetail() {
             <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
               {fact('Type', s.category)}
               {fact('Plan', s.plan)}
-              {fact('Vendor', s.vendor)}
+              {/* Links to the vendor page when a vendor of that name exists. */}
+              {fact('Vendor', s.vendor ? <SupplierLink supplier={s.vendor} /> : null)}
               {fact(s.audience === 'DEPARTMENT' ? 'Departments' : 'For', s.audience === 'DEPARTMENT' ? s.department ?? '—' : AUDIENCE_LABEL[s.audience])}
               {fact('Started', s.startDate ? displayDate(s.startDate) : null)}
               {fact('Billing', CYCLE_LABEL[s.billingCycle])}
@@ -1561,7 +1564,15 @@ export function SubscriptionDetail() {
               Named people below have their own seat.
             </p>
           ) : null}
-          {s.canManage && live ? (
+          {s.canManage && live && full ? (
+            // No empty form when every seat is taken: say so and point to where seats are added.
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
+              <p className="text-sm text-gray-700">All seats are in use. Remove someone below, or add seats to give access to more people.</p>
+              <Link to={`/subscriptions/${s.id}/edit`} className={buttonClass('secondary', 'sm')}>
+                Add seats
+              </Link>
+            </div>
+          ) : null}          {s.canManage && live && !full ? (
             <div className="mb-5 rounded-lg border border-gray-200 bg-gray-50 p-4">
               <div className="flex flex-col gap-3">
                 <PersonPicker
@@ -1586,7 +1597,6 @@ export function SubscriptionDetail() {
                   {action.isPending ? 'Saving…' : 'Give access'}
                 </button>
               </div>
-              {full ? <p className="mt-2 text-xs font-medium text-red-700">All seats are in use. Remove someone or add seats in Edit details.</p> : null}
             </div>
           ) : null}
           {s.people.length ? (
@@ -1653,7 +1663,8 @@ export function SubscriptionDetail() {
 /** One login of my subscription: its ID, and the password on request (the read is logged). */
 function MyLogin({ subscriptionId, login, index }: { subscriptionId: string; login: SubscriptionLogin; index: number }) {
   const [password, setPassword] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  // The server's reason, so a real cause (no access, a password saved with another key) is visible.
+  const [failed, setFailed] = useState<string | null>(null);
   return (
     <div className="mt-2 border-t border-gray-100 pt-2 text-xs text-gray-600">
       <span className="block font-medium text-gray-900">
@@ -1678,8 +1689,9 @@ function MyLogin({ subscriptionId, login, index }: { subscriptionId: string; log
               try {
                 const r = await api<{ password: string | null }>(`/subscriptions/${subscriptionId}/logins/${login.id}`);
                 setPassword(r.password ?? '—');
-              } catch {
-                setFailed(true);
+                setFailed(null);
+              } catch (error) {
+                setFailed(error instanceof Error && error.message ? error.message : 'Could not load the password.');
               }
             }}
           >
@@ -1687,7 +1699,7 @@ function MyLogin({ subscriptionId, login, index }: { subscriptionId: string; log
           </button>
         )
       ) : null}
-      {failed ? <span className="block text-red-700">Could not load the password. Ask IT.</span> : null}
+      {failed ? <span className="block text-red-700">{failed} If this keeps happening, ask IT.</span> : null}
     </div>
   );
 }
@@ -1741,7 +1753,9 @@ export function MySubscriptions({ page = false }: { page?: boolean }) {
     ) : null;
   return (
     <Panel title={page ? `${items.length} subscription${items.length === 1 ? '' : 's'}` : `Your subscriptions · ${items.length}`} className={page ? undefined : 'mt-6'}>
-      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {/* items-start: each card is as tall as its own content, so a card with logins does not leave
+          empty space in the cards beside it. */}
+      <ul className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {items.map((s) => (
           <li key={s.id} className="rounded-lg border border-gray-200 bg-white px-4 py-3">
             <div className="flex items-start justify-between gap-2">

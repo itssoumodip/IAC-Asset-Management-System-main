@@ -66,15 +66,17 @@ export function Categories() {
   const categories: Category[] = Array.isArray(data)
     ? (data as Category[])
     : ((data as { categories?: Category[] } | undefined)?.categories ?? []);
-  const chip = 'mr-1 mb-1 inline-block rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700';
+  const chip = 'mr-1 mb-1 inline-block rounded-md bg-gray-100 px-2 py-0.5 text-xs text-gray-700';
   const teams = refs.data?.teams?.filter((t) => t.active) ?? [];
 
   if (query.isPending) return <Loading label="Loading categories…" />;
   if (query.error) return <ErrorNotice error={query.error} />;
 
   async function save() {
-    if (!editing || !reason.trim() || action.isPending) return;
+    if (!editing || !reason.trim() || action.isPending || sub.isPending) return;
     try {
+      // A subcategory typed in the drawer is added by the same Save (there is no separate Add button).
+      if (subName.trim()) await addSubcategory(true);
       await action.mutateAsync({
         path: `/admin/categories/${encodeURIComponent(editing.categoryCode)}`,
         method: 'PUT',
@@ -112,7 +114,7 @@ export function Categories() {
   }
 
   /** Adds a subcategory to the category being edited (uses the drawer's reason). */
-  async function addSubcategory() {
+  async function addSubcategory(rethrow = false) {
     if (!editing || !subName.trim() || !reason.trim() || sub.isPending) return;
     try {
       await sub.mutateAsync({
@@ -124,8 +126,9 @@ export function Categories() {
       const fresh = await query.refetch();
       const list = Array.isArray(fresh.data) ? (fresh.data as Category[]) : [];
       setEditing(list.find((x) => x.categoryCode === editing.categoryCode) ?? editing);
-    } catch {
+    } catch (error) {
       /* error shown below */
+      if (rethrow) throw error;
     }
   }
 
@@ -347,7 +350,7 @@ export function Categories() {
                     {(editing.subcategories ?? []).map((sc) => (
                       <li
                         key={sc.assetTypeCode}
-                        className="inline-flex items-center gap-1 rounded-full bg-gray-100 py-0.5 pr-1 pl-2.5 text-xs text-gray-700"
+                        className="inline-flex items-center gap-1 rounded-md bg-gray-100 py-0.5 pr-1 pl-2.5 text-xs text-gray-700"
                       >
                         {sc.label ?? sc.assetTypeCode}
                         {sc.assetCount ? <span className="text-gray-400">· {sc.assetCount}</span> : null}
@@ -367,33 +370,21 @@ export function Categories() {
                       <li className="text-xs text-gray-400">No subcategories yet</li>
                     )}
                   </ul>
-                  <div className="flex flex-wrap items-end gap-2">
-                    <div className="min-w-48 flex-1">
-                      <Field label="New subcategory" htmlFor="new-subcategory">
-                        <input
-                          id="new-subcategory"
-                          className={inputClass}
-                          value={subName}
-                          onChange={(event) => setSubName(event.target.value)}
-                          maxLength={100}
-                          placeholder="For example: Tablet stand"
-                        />
-                      </Field>
-                    </div>
-                    <button
-                      type="button"
-                      className={buttonClass('secondary')}
-                      disabled={!subName.trim() || !reason.trim() || sub.isPending}
-                      onClick={() => void addSubcategory()}
-                    >
-                      {sub.isPending ? 'Adding…' : 'Add'}
-                    </button>
-                  </div>
+                  <Field label="New subcategory" htmlFor="new-subcategory">
+                    <input
+                      id="new-subcategory"
+                      className={inputClass}
+                      value={subName}
+                      onChange={(event) => setSubName(event.target.value)}
+                      maxLength={100}
+                      placeholder="For example: Tablet stand"
+                    />
+                  </Field>
                   <div className="mt-2">
                     <Checkbox label="Must be held by a person (untick for room items like furniture)" checked={subHeld} onChange={setSubHeld} />
                   </div>
                   <small className="mt-1.5 block text-xs text-gray-500">
-                    Adding or removing a subcategory uses the reason written below.
+                    A new subcategory is added when you press Save category. Adding or removing one uses the reason written below.
                   </small>
                 </div>
                 <Field label="Reason for change" htmlFor="category-reason">
@@ -496,7 +487,7 @@ export function Categories() {
                   {newSubs.map((s) => (
                     <li
                       key={s.name}
-                      className="inline-flex items-center gap-1 rounded-full bg-gray-100 py-0.5 pr-1 pl-2.5 text-xs text-gray-700"
+                      className="inline-flex items-center gap-1 rounded-md bg-gray-100 py-0.5 pr-1 pl-2.5 text-xs text-gray-700"
                     >
                       {s.name}
                       {s.requiresCustodian ? null : <span className="text-gray-400">· room item</span>}

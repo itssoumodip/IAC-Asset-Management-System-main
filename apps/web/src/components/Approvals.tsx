@@ -1,8 +1,11 @@
 import { useState } from 'react';
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAction } from '../hooks';
-import { useSession } from '../session';
+import { can, useSession } from '../session';
+import type { User } from '../types';
+import { AssetEditApprovals, canReviewAssetEdits } from './ChangeRequests';
 import { useListFilters } from './ColumnFilter';
 import {
   Badge,
@@ -17,9 +20,13 @@ import {
   buttonClass,
   tableClass,
   cx,
+  displayDate,
+  inputClass,
 } from './ui';
 
-type ApprovalTab = 'requests' | 'transfers' | 'change-requests' | 'verification';
+/** Queues read from /approvals (team leads and Super Admin). */
+type QueueTab = 'requests' | 'transfers';
+type ApprovalTab = QueueTab | 'asset-edits';
 
 type ApprovalItem = {
   id: string;
@@ -39,18 +46,33 @@ type ApprovalItem = {
 const TAB_LABELS: Record<ApprovalTab, string> = {
   requests: 'Requests',
   transfers: 'Transfers',
-  'change-requests': 'Change requests',
-  verification: 'Verification escalations',
+  'asset-edits': 'Asset edits',
 };
 
+/** Team leads and Super Admin decide item requests and team transfers. */
+export function canDecideApprovals(user: User | null | undefined) {
+  return !!user && (can(user, 'approvals.act') || can(user, 'system.admin'));
+}
+/** Anyone with at least one tab: the sidebar link, the route guard and Field permissions use this. */
+export function canOpenApprovals(user: User | null | undefined) {
+  return canDecideApprovals(user) || canReviewAssetEdits(user);
+}
+
 export function Approvals() {
-  useSession();
-  const [tab, setTab] = useState<ApprovalTab>('requests');
+  const { user } = useSession();
+  const decider = canDecideApprovals(user);
+  const reviewer = canReviewAssetEdits(user);
+  const queueTabs: QueueTab[] = decider ? ['requests', 'transfers'] : [];
+  const visibleTabs: ApprovalTab[] = [...queueTabs, ...(reviewer ? (['asset-edits'] as const) : [])];
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('tab') as ApprovalTab | null;
+  const tab: ApprovalTab = asked && visibleTabs.includes(asked) ? asked : (visibleTabs[0] ?? 'requests');
+  const setTab = (next: ApprovalTab) => setParams(next === visibleTabs[0] ? {} : { tab: next }, { replace: true });
   const [reason, setReason] = useState('');
   const [pendingId, setPendingId] = useState<string | null>(null);
   const action = useAction<{ approved: number }>();
 
-  const tabs = Object.keys(TAB_LABELS) as ApprovalTab[];
+  const tabs = queueTabs;
   const queueQueries = useQueries({
     queries: tabs.map((queueTab) => ({
       queryKey: ['approvals', queueTab],
@@ -58,10 +80,16 @@ export function Approvals() {
         api<{ items: ApprovalItem[] }>(`/approvals?tab=${queueTab}`, { signal }),
     })),
   });
-  const activeIndex = tabs.indexOf(tab);
-  const query = queueQueries[activeIndex];
+  // Shares its cache with the Asset edits tab; only used for the tab's count.
+  const edits = useQuery({
+    queryKey: ['asset-change-requests'],
+    enabled: reviewer,
+    queryFn: ({ signal }) => api<unknown[]>('/asset-change-requests', { signal }),
+  });
+  const activeIndex = tabs.indexOf(tab as QueueTab);
+  const query = activeIndex >= 0 ? queueQueries[activeIndex] : undefined;
 
-  const items = query.data?.items ?? [];
+  const items = query?.data?.items ?? [];
   const allPending = items.filter((item) => item.status === 'PENDING');
   // Column filters (before the early returns: hooks must always run in the same order).
   const list = useListFilters(allPending, [
@@ -71,8 +99,6 @@ export function Approvals() {
   ]);
   const pending = list.filtered;
 
-  if (query.isPending) return <Loading label="Loading approvals…" />;
-  if (query.error) return <ErrorNotice error={query.error} />;
 
   async function approve(item: ApprovalItem) {
     if (!item.id || action.isPending) return;
@@ -111,9 +137,8 @@ export function Approvals() {
       <PageTitle
         eyebrow="ADMINISTRATION / APPROVALS"
         title="Approvals"
-        description="Review and approve or reject pending requests, transfers, change requests and verification escalations."
+        description="Everything waiting for your decision: item requests, team transfers and edits to protected asset fields."
       />
-      <ErrorNotice error={query.error} />
       {queueQueries.map((queueQuery, index) =>
         index !== activeIndex && queueQuery.error ? (
           <ErrorNotice
@@ -123,26 +148,45 @@ export function Approvals() {
         ) : null,
       )}
       <ErrorNotice error={action.error} />
-      <nav className="approval-tabs">
-        {tabs.map((t, index) => {
-          const label = TAB_LABELS[t];
-          const count =
-            queueQueries[index].data?.items.filter((item) => item.status === 'PENDING').length ?? 0;
-          return (
-            <button
-              key={t}
-              className={`tab ${tab === t ? 'active' : ''}${count > 0 ? ' has-pending' : ''}`}
-              onClick={() => {
-                setTab(t);
-                setReason('');
-              }}
-            >
-              {label}
-              {count > 0 && <span className="tab-count">{count}</span>}
-            </button>
-          );
-        })}
-      </nav>
+      {visibleTabs.length > 1 ? (
+        <div role="tablist" aria-label="Approval queues" className="mb-5 flex gap-1 overflow-x-auto border-b border-gray-200">
+          {visibleTabs.map((t) => {
+            const index = tabs.indexOf(t as QueueTab);
+            const count =
+              t === 'asset-edits'
+                ? (edits.data?.length ?? 0)
+                : (queueQueries[index]?.data?.items.filter((item) => item.status === 'PENDING').length ?? 0);
+            return (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                aria-selected={tab === t}
+                className={cx(
+                  '-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap',
+                  tab === t ? 'border-navy-700 text-navy-700' : 'border-transparent text-gray-600 hover:text-gray-900',
+                )}
+                onClick={() => {
+                  setTab(t);
+                  setReason('');
+                }}
+              >
+                {TAB_LABELS[t]}
+                {count > 0 ? (
+                  <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[11px] leading-none font-semibold text-white">{count}</span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+      {tab === 'asset-edits' ? (
+        <AssetEditApprovals />
+      ) : !query || query.isPending ? (
+        <Loading label="Loading approvals…" />
+      ) : query.error ? (
+        <ErrorNotice error={query.error} retry={() => void query.refetch()} />
+      ) : (
       <Panel
         title={`${TAB_LABELS[tab]} (${allPending.length} pending)`}
         action={list.active ? <span className="text-sm text-gray-500">{pending.length} shown</span> : undefined}
@@ -179,7 +223,7 @@ export function Approvals() {
                       <span className="mono">{item.before}</span> →{' '}
                       <span className="mono">{item.after}</span>
                     </td>
-                    <td>{item.when}</td>
+                    <td>{displayDate(item.when, true)}</td>
                     <td>
                       <div className={actionsClass}>
                         <button
@@ -200,7 +244,7 @@ export function Approvals() {
                         </button>
                       </div>
                       {!reason.trim() && (
-                        <p className="muted small-text">Reason required to reject.</p>
+                        <p className="mt-1 text-xs text-gray-500">Type a reason below to reject.</p>
                       )}
                     </td>
                   </tr>
@@ -214,29 +258,29 @@ export function Approvals() {
           </Empty>
         )}
         {pending.length > 0 && (
-          <div className="form-actions">
-            <Field label="Reject reason" htmlFor="approval-reason">
+          <div className="mt-4 grid gap-2 border-t border-gray-100 pt-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+            <Field label="Reason (needed to reject)" htmlFor="approval-reason">
               <textarea
                 id="approval-reason"
+                className={cx(inputClass, 'h-auto py-2')}
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
                 maxLength={1000}
-                rows={3}
+                rows={2}
               />
             </Field>
-            <div className={actionsClass}>
-              <button
-                type="button"
-                className={buttonClass('secondary')}
-                disabled={action.isPending || !reason.trim()}
-                onClick={() => setReason('')}
-              >
-                Clear
-              </button>
-            </div>
+            <button
+              type="button"
+              className={buttonClass('secondary')}
+              disabled={action.isPending || !reason.trim()}
+              onClick={() => setReason('')}
+            >
+              Clear
+            </button>
           </div>
         )}
       </Panel>
+      )}
     </>
   );
 }

@@ -110,7 +110,7 @@ export function DepreciationReport({ embedded = false }: { embedded?: boolean } 
     s ? (
       <span
         className={cx(
-          'rounded-full px-2.5 py-1 text-xs font-semibold',
+          'rounded-md px-2.5 py-1 text-xs font-semibold',
           s.status[book] === 'CLOSED' ? 'bg-[#333F90] text-white' : 'bg-[#F0C63E]/40 text-gray-900',
         )}
       >
@@ -228,7 +228,7 @@ export function DepreciationReport({ embedded = false }: { embedded?: boolean } 
         />
       </div>
       <div className="flex flex-wrap gap-2">
-        <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-800">
+        <span className="rounded-md bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-800">
           {fyLabel(fy)}
         </span>
         {statusBadge('COMPANIES', 'Schedule II')}
@@ -559,8 +559,19 @@ function ScheduleDrawer({ row, onClose }: { row: FinanceAssetRow | null; onClose
             <>
               <h3 className="font-semibold">Schedule II, year by year</h3>
               <ScheduleTable rows={d.companies} />
-              {d.itBlockCode && (
-                <p className="text-gray-600">Income Tax block: {d.itBlockCode}</p>
+              <h3 className="pt-2 font-semibold">Income Tax, year by year</h3>
+              {d.itBlockCode ? (
+                <>
+                  <p className="text-xs text-gray-600">
+                    Block: {d.itBlockCode}. The Income Tax Act works out depreciation for the whole block, so these
+                    figures for one asset are a guide; the block totals are on the Income Tax tab.
+                  </p>
+                  <ScheduleTable rows={d.incomeTax} />
+                </>
+              ) : (
+                <p className="text-gray-600">
+                  This asset is not in an Income Tax block yet. Choose its block in Depreciation settings.
+                </p>
               )}
             </>
           )}
@@ -710,7 +721,7 @@ function Gaps({
   const pages = query.data ? Math.max(1, Math.ceil(query.data.total / query.data.pageSize)) : 1;
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {s.gaps.map((g) => (
           <button
             key={g.gap}
@@ -720,12 +731,12 @@ function Gaps({
               setPage(1);
             }}
             className={cx(
-              'rounded-xl border bg-white p-4 text-left',
+              'rounded-xl border bg-white p-3 text-left sm:p-4',
               selected === g.gap ? 'border-[#333F90]' : 'border-gray-200',
             )}
           >
             <span className="block text-sm text-gray-600">{GAP_LABELS[g.gap] ?? g.gap}</span>
-            <span className="block text-2xl font-bold text-gray-900">{g.count}</span>
+            <span className="block text-xl font-bold text-gray-900 sm:text-2xl">{g.count}</span>
             <span className="block text-xs text-gray-600">
               {BLOCKING.COMPANIES.includes(g.gap) || BLOCKING.INCOME_TAX.includes(g.gap)
                 ? 'Left out of the figures'
@@ -742,27 +753,42 @@ function Gaps({
           <Loading />
         ) : (
           <>
-            <ul className="divide-y divide-gray-100">
-              {query.data.items.map((r) => (
-                <li
-                  key={r.id}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
-                >
-                  <span>
-                    <Link to={`/assets/${r.id}`} className="font-semibold text-[#333F90] underline">
-                      {r.assetCode}
-                    </Link>{' '}
-                    {r.description}
-                    <span className="block text-xs text-gray-600">
-                      {r.category} · {r.teamName}
-                    </span>
-                  </span>
-                  <span className="text-xs text-gray-700">
-                    {r.gaps.map((g) => GAP_LABELS[g] ?? g).join(' · ')}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            {/* The same table (cards on a phone) as the other tabs, with a direct way to fix each asset. */}
+            <div className={tableWrapClass}>
+              <table className={tableClass}>
+                <thead>
+                  <tr>
+                    <th>Asset</th>
+                    <th>Category</th>
+                    <th>Team</th>
+                    <th>What is missing</th>
+                    <th>
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {query.data.items.map((r) => (
+                    <tr key={r.id}>
+                      <td>
+                        <Link to={`/assets/${r.id}`} className="font-medium text-navy-700 no-underline hover:underline">
+                          {r.assetCode}
+                        </Link>
+                        <span className="block text-xs text-gray-500">{r.description}</span>
+                      </td>
+                      <td>{r.category}</td>
+                      <td>{r.teamName}</td>
+                      <td>{r.gaps.map((g) => GAP_LABELS[g] ?? g).join(' · ')}</td>
+                      <td className="text-right">
+                        <Link to={`/assets/${r.id}/edit`} className={cx(buttonClass('secondary', 'sm'), 'no-underline')}>
+                          Fix
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             <div className="mt-3 flex items-center justify-between text-sm print:hidden">
               <span>{query.data.total} assets</span>
               <span className="flex gap-2">

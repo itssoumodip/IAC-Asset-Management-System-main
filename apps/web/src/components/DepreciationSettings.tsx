@@ -113,7 +113,19 @@ export function DepreciationSettings() {
   }
 
   async function deleteMethod(method: Method) {
-    if (method.active || action.isPending) return;
+    if (action.isPending) return;
+    if (method.active) {
+      // A method in use by the books must be switched off first; say so instead of a dead button.
+      const edit = await askConfirm({
+        title: `Switch off “${method.label}” first`,
+        message:
+          'Only an inactive method can be deleted, and only when no asset or schedule uses it. Open it, untick Active, save with a reason, then press Delete again.',
+        confirmLabel: 'Open it',
+        cancelLabel: 'Close',
+      });
+      if (edit) startEdit(method);
+      return;
+    }
     const sure = await askConfirm({
       title: `Permanently delete “${method.label}”?`,
       message: 'This is available only when no asset or schedule uses it.',
@@ -148,7 +160,7 @@ export function DepreciationSettings() {
           {message}
         </p>
       ) : null}
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(340px,0.8fr)]">
+      <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_minmax(340px,0.6fr)]">
         <Panel title="Asset-level calculation methods">
           <p className="mb-4 text-sm text-gray-600">
             Reusable methods assigned to individual assets. The Schedule II and Income Tax books below use separate accounting settings.
@@ -173,8 +185,8 @@ export function DepreciationSettings() {
                   {methods.map((method) => (
                     <tr key={method.code}>
                       <td>
-                        <strong>{method.label}</strong>
-                        <div className="muted small-text">{method.code}</div>
+                        <span className="block min-w-40 font-medium text-gray-900">{method.label}</span>
+                        <span className="block text-xs text-gray-500">{method.code}</span>
                       </td>
                       <td>
                         {method.calculationType === 'SLM'
@@ -193,27 +205,28 @@ export function DepreciationSettings() {
                       <td>{method.categoryLabel ?? 'All categories'}</td>
                       <td>{method.teamName ?? 'All teams'}</td>
                       <td>{method.active ? 'Active' : 'Inactive'}</td>
-                      <td className="flex gap-2">
+                      <td>
+                        <div className="flex flex-nowrap justify-end gap-2">
                         <button
                           type="button"
-                          className={buttonClass('secondary')}
+                          className={buttonClass('secondary', 'sm')}
                           onClick={() => startEdit(method)}
                         >
                           Edit
                         </button>
                         <button
                           type="button"
-                          className={buttonClass('secondary')}
-                          disabled={method.active}
+                          className={buttonClass('secondary', 'sm')}
                           title={
                             method.active
-                              ? 'Deactivate the method before deleting it'
+                              ? 'Switch the method off before deleting it'
                               : 'Delete if no assets or schedules use this method'
                           }
                           onClick={() => void deleteMethod(method)}
                         >
                           Delete
                         </button>
+                        </div>
                       </td>
                     </tr>
                   ))}

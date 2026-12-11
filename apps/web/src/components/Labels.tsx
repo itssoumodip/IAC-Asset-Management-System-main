@@ -463,19 +463,20 @@ export function LabelPrintPage() {
                 ]}
               />
             </form>
-            <div className="!min-w-0 !flex-none">
+            {/* One row of small controls; on a phone it sits under the search box instead of wrapping one by one. */}
+            <div className="flex !min-w-0 !flex-[0_0_100%] flex-wrap items-center gap-3 sm:!flex-none">
               <Checkbox
                 label="Not printed yet"
                 checked={filters.labelPrinted === 'no'}
                 onChange={(checked) => update('labelPrinted', checked ? 'no' : '')}
               />
-            </div>
-            <div className="!min-w-0 !flex-none">
+              <span className="ml-auto flex items-center gap-2">
               <ColumnsMenu columns={labelColumns} visible={columns} onChange={setColumns} defaults={defaultLabelColumns} extra={1} />
-            </div>
-            {/* Phones hide the table headers, so their filters live behind this button. */}
-            <div className="!min-w-0 !flex-none md:hidden">
-              <FiltersButton groups={groups} onApply={applyFilters} />
+              {/* Phones hide the table headers, so their filters live behind this button. */}
+              <span className="md:hidden">
+                <FiltersButton groups={groups} onApply={applyFilters} />
+              </span>
+              </span>
             </div>
           </div>
           <FilterChips
@@ -490,8 +491,8 @@ export function LabelPrintPage() {
           />
 
           {/* Selection bar: how many match, how many are picked, one click to pick them all, print. */}
-          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-navy-100 bg-navy-50/60 px-4 py-3">
-            <div className="min-w-0 flex-1 text-sm text-gray-700">
+          <div className="mb-4 grid grid-cols-2 items-center gap-2 rounded-lg border border-navy-100 bg-navy-50/60 px-4 py-3 sm:flex sm:flex-wrap sm:gap-3">
+            <div className="col-span-2 min-w-0 text-sm text-gray-700 sm:flex-1">
               <span className="font-semibold text-navy-900">{(matching ?? items.length).toLocaleString('en-IN')}</span>{' '}
               assets match ·{' '}
               <span className="font-semibold text-navy-900">{selected.size.toLocaleString('en-IN')}</span> selected
@@ -521,7 +522,7 @@ export function LabelPrintPage() {
             >
               Clear selection
             </button>
-            <button type="button" className={buttonClass('primary', 'sm')} disabled={!chosen.length} onClick={print}>
+            <button type="button" className={cx(buttonClass('primary', 'sm'), 'col-span-2')} disabled={!chosen.length} onClick={print}>
               Print {chosen.length.toLocaleString('en-IN')} label{chosen.length === 1 ? '' : 's'}
             </button>
           </div>

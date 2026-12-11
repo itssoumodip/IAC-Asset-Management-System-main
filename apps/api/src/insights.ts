@@ -40,40 +40,38 @@ export class InsightsService {
     const [row] = await this.db.query(
       `WITH base AS (
          SELECT a.*, (a.status IN ('Retired','Disposed','Sold','Scrapped','Lost','Stolen')) AS gone,
-                coalesce(a.purchase_cost, 0)::float8 AS full_cost
+                coalesce(a.purchase_cost, 0)::float8 AS cost
          FROM assets a WHERE ${scope}
        ),
-       -- One row per physical piece (61 chairs = 61 rows), each with its share of the cost, so
-       -- every count below counts pieces and every sum still adds up to the purchase cost.
-       scoped AS (
-         SELECT b.*, b.full_cost / b.pieces AS cost
-           FROM base b CROSS JOIN LATERAL generate_series(1, b.pieces) AS piece(n)
-       ), live AS (SELECT * FROM scoped WHERE NOT gone),
+       -- Counts are of physical pieces (61 chairs count 61) and sums are the purchase cost. Each
+       -- record is weighted by its pieces instead of being expanded into one row per piece, which
+       -- grew without limit with large batches and made this page slow.
+       scoped AS (SELECT * FROM base), live AS (SELECT * FROM base WHERE NOT gone),
        -- One row per record: for "what is missing" and idle stock (records to look at, not pieces).
-       live_records AS (SELECT b.*, b.full_cost AS cost FROM base b WHERE NOT gone)
+       live_records AS (SELECT * FROM live)
        SELECT
-         (SELECT count(*)::int FROM scoped) AS total,
-         (SELECT count(*)::int FROM live) AS live,
+         (SELECT coalesce(sum(pieces),0)::int FROM scoped) AS total,
+         (SELECT coalesce(sum(pieces),0)::int FROM live) AS live,
          (SELECT coalesce(sum(cost),0)::float8 FROM live) AS live_value,
          (SELECT coalesce(json_agg(x ORDER BY x.count DESC),'[]') FROM
-            (SELECT status AS label, count(*)::int AS count FROM scoped GROUP BY status) x) AS by_status,
+            (SELECT status AS label, sum(pieces)::int AS count FROM scoped GROUP BY status) x) AS by_status,
          (SELECT coalesce(json_agg(x ORDER BY x.count DESC),'[]') FROM
-            (SELECT asset_type AS label, count(*)::int AS count, sum(cost)::float8 AS value FROM live GROUP BY asset_type) x) AS by_type,
+            (SELECT asset_type AS label, sum(pieces)::int AS count, sum(cost)::float8 AS value FROM live GROUP BY asset_type) x) AS by_type,
          (SELECT coalesce(json_agg(x ORDER BY x.count DESC),'[]') FROM
-            (SELECT category AS label, count(*)::int AS count, sum(cost)::float8 AS value FROM live GROUP BY category) x) AS by_category,
+            (SELECT category AS label, sum(pieces)::int AS count, sum(cost)::float8 AS value FROM live GROUP BY category) x) AS by_category,
          (SELECT coalesce(json_agg(x ORDER BY x.count DESC),'[]') FROM
-            (SELECT l.department_id AS id, coalesce(d.name,'No department') AS label, count(*)::int AS count, sum(l.cost)::float8 AS value
+            (SELECT l.department_id AS id, coalesce(d.name,'No department') AS label, sum(l.pieces)::int AS count, sum(l.cost)::float8 AS value
              FROM live l LEFT JOIN departments d ON d.id=l.department_id GROUP BY 1, 2) x) AS by_department,
          (SELECT coalesce(json_agg(x ORDER BY x.count DESC),'[]') FROM
-            (SELECT condition AS label, count(*)::int AS count FROM live GROUP BY condition) x) AS by_condition,
+            (SELECT condition AS label, sum(pieces)::int AS count FROM live GROUP BY condition) x) AS by_condition,
          -- Where assets are: the location's id (for the catalog link) and its name with its parent.
          (SELECT coalesce(json_agg(x ORDER BY x.count DESC),'[]') FROM
             (SELECT l.location_id AS id,
                     coalesce(CASE WHEN p.name IS NOT NULL THEN p.name || ' › ' || loc.name ELSE loc.name END, 'No location') AS label,
-                    count(*)::int AS count, sum(l.cost)::float8 AS value
+                    sum(l.pieces)::int AS count, sum(l.cost)::float8 AS value
                FROM live l LEFT JOIN locations loc ON loc.id = l.location_id LEFT JOIN locations p ON p.id = loc.parent_id
               GROUP BY 1, 2) x) AS by_location,
-         -- How complete the register is (live assets missing each detail).
+         -- How complete the register is (live records missing each detail).
          (SELECT json_build_object(
             'total', count(*),
             'serial', count(*) FILTER (WHERE nullif(btrim(serial_number),'') IS NULL),
@@ -97,35 +95,35 @@ export class InsightsService {
                     LEFT JOIN (SELECT m.asset_id, max(m.occurred_at)::date AS last_moved
                                  FROM asset_movements m GROUP BY m.asset_id) lm ON lm.asset_id = st.id) i) AS idle,
          (SELECT coalesce(json_agg(x ORDER BY x.label),'[]') FROM
-            (SELECT extract(year FROM purchase_date)::int::text AS label, count(*)::int AS count, sum(cost)::float8 AS value
+            (SELECT extract(year FROM purchase_date)::int::text AS label, sum(pieces)::int AS count, sum(cost)::float8 AS value
              FROM scoped WHERE purchase_date IS NOT NULL GROUP BY 1) x) AS by_year,
          (SELECT coalesce(json_agg(x ORDER BY x.count DESC),'[]') FROM
-            (SELECT supplier AS label, count(*)::int AS count, sum(cost)::float8 AS value
-             FROM scoped WHERE nullif(btrim(supplier),'') IS NOT NULL GROUP BY supplier ORDER BY count(*) DESC LIMIT 8) x) AS by_supplier,
+            (SELECT supplier AS label, sum(pieces)::int AS count, sum(cost)::float8 AS value
+             FROM scoped WHERE nullif(btrim(supplier),'') IS NOT NULL GROUP BY supplier ORDER BY sum(pieces) DESC LIMIT 8) x) AS by_supplier,
          (SELECT json_build_object(
-            'underOne', count(*) FILTER (WHERE purchase_date > current_date - interval '1 year'),
-            'oneToThree', count(*) FILTER (WHERE purchase_date <= current_date - interval '1 year' AND purchase_date > current_date - interval '3 years'),
-            'threeToFive', count(*) FILTER (WHERE purchase_date <= current_date - interval '3 years' AND purchase_date > current_date - interval '5 years'),
-            'overFive', count(*) FILTER (WHERE purchase_date <= current_date - interval '5 years'),
-            'unknown', count(*) FILTER (WHERE purchase_date IS NULL)) FROM live) AS age,
+            'underOne', coalesce(sum(pieces) FILTER (WHERE purchase_date > current_date - interval '1 year'), 0),
+            'oneToThree', coalesce(sum(pieces) FILTER (WHERE purchase_date <= current_date - interval '1 year' AND purchase_date > current_date - interval '3 years'), 0),
+            'threeToFive', coalesce(sum(pieces) FILTER (WHERE purchase_date <= current_date - interval '3 years' AND purchase_date > current_date - interval '5 years'), 0),
+            'overFive', coalesce(sum(pieces) FILTER (WHERE purchase_date <= current_date - interval '5 years'), 0),
+            'unknown', coalesce(sum(pieces) FILTER (WHERE purchase_date IS NULL), 0)) FROM live) AS age,
          (SELECT json_build_object(
-            'expired', count(*) FILTER (WHERE warranty_expiry < current_date),
-            'within30', count(*) FILTER (WHERE warranty_expiry >= current_date AND warranty_expiry < current_date + 30),
-            'within90', count(*) FILTER (WHERE warranty_expiry >= current_date + 30 AND warranty_expiry < current_date + 90),
-            'later', count(*) FILTER (WHERE warranty_expiry >= current_date + 90),
-            'unknown', count(*) FILTER (WHERE warranty_expiry IS NULL)) FROM live) AS warranty,
+            'expired', coalesce(sum(pieces) FILTER (WHERE warranty_expiry < current_date), 0),
+            'within30', coalesce(sum(pieces) FILTER (WHERE warranty_expiry >= current_date AND warranty_expiry < current_date + 30), 0),
+            'within90', coalesce(sum(pieces) FILTER (WHERE warranty_expiry >= current_date + 30 AND warranty_expiry < current_date + 90), 0),
+            'later', coalesce(sum(pieces) FILTER (WHERE warranty_expiry >= current_date + 90), 0),
+            'unknown', coalesce(sum(pieces) FILTER (WHERE warranty_expiry IS NULL), 0)) FROM live) AS warranty,
          (SELECT json_build_object(
-            'held', count(*) FILTER (WHERE s.asset_id IS NOT NULL),
-            'unheld', count(*) FILTER (WHERE s.asset_id IS NULL))
-            FROM live l LEFT JOIN (SELECT asset_id FROM assignments WHERE ended_at IS NULL) s ON s.asset_id=l.id) AS custody,
+            'held', coalesce(sum(l.pieces) FILTER (WHERE s.asset_id IS NOT NULL), 0),
+            'unheld', coalesce(sum(l.pieces) FILTER (WHERE s.asset_id IS NULL), 0))
+            FROM live l LEFT JOIN (SELECT DISTINCT asset_id FROM assignments WHERE ended_at IS NULL) s ON s.asset_id=l.id) AS custody,
          (SELECT json_build_object(
-            'insured', count(*) FILTER (WHERE nullif(btrim(insurance_policy_number),'') IS NOT NULL AND (insurance_expiry IS NULL OR insurance_expiry >= current_date)),
-            'expiring90', count(*) FILTER (WHERE insurance_expiry >= current_date AND insurance_expiry < current_date + 90),
-            'uninsured', count(*) FILTER (WHERE nullif(btrim(insurance_policy_number),'') IS NULL OR insurance_expiry < current_date)) FROM live) AS insurance,
+            'insured', coalesce(sum(pieces) FILTER (WHERE nullif(btrim(insurance_policy_number),'') IS NOT NULL AND (insurance_expiry IS NULL OR insurance_expiry >= current_date)), 0),
+            'expiring90', coalesce(sum(pieces) FILTER (WHERE insurance_expiry >= current_date AND insurance_expiry < current_date + 90), 0),
+            'uninsured', coalesce(sum(pieces) FILTER (WHERE nullif(btrim(insurance_policy_number),'') IS NULL OR insurance_expiry < current_date), 0)) FROM live) AS insurance,
          (SELECT json_build_object(
-            'within12m', count(*) FILTER (WHERE last_audit_date >= current_date - interval '12 months'),
-            'older', count(*) FILTER (WHERE last_audit_date < current_date - interval '12 months'),
-            'never', count(*) FILTER (WHERE last_audit_date IS NULL)) FROM live) AS audit`,
+            'within12m', coalesce(sum(pieces) FILTER (WHERE last_audit_date >= current_date - interval '12 months'), 0),
+            'older', coalesce(sum(pieces) FILTER (WHERE last_audit_date < current_date - interval '12 months'), 0),
+            'never', coalesce(sum(pieces) FILTER (WHERE last_audit_date IS NULL), 0)) FROM live) AS audit`,
       values,
     );
     const stripMoney = (items: { id?: string | null; label: string; count: number; value?: number | null }[]) =>

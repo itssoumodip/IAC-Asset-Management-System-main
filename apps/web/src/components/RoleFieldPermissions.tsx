@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { useAction } from '../hooks';
 import type { RoleAccessPreview, RoleFieldResponse } from '../types';
-import { opensPage, previewUser, rolesOpening } from './field-permission-pages';
+import { opensPage, previewUser, rolesOpening, teamsOpening } from './field-permission-pages';
 import {
   ACCESS_LABELS,
   EDITABLE_ROLES,
@@ -154,44 +154,60 @@ export function RoleFieldPermissions() {
       />
       <ErrorNotice error={action.error} />
 
-      <Panel title="How this works" className="mb-6">
-        <ul className="grid gap-3 text-sm text-gray-600 md:grid-cols-3">
-          {(['hidden', 'view', 'edit'] as Access[]).map((access) => (
-            <li key={access} className="flex items-start gap-2.5">
-              <span
-                className={cx(
-                  'mt-0.5 shrink-0 rounded-md border px-2 py-0.5 text-xs font-medium',
-                  accessTone[access],
-                )}
-              >
-                {ACCESS_LABELS[access]}
-              </span>
+      {/* Short guide, folded away after the first read so the settings stay near the top. */}
+      <details open className="group mb-6 rounded-xl border border-gray-200 bg-white">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-3.5 text-sm font-semibold text-gray-900 [&::-webkit-details-marker]:hidden">
+          How this works
+          <span className="text-xs font-medium text-navy-700 group-open:hidden">Show</span>
+          <span className="hidden text-xs font-medium text-navy-700 group-open:inline">Hide</span>
+        </summary>
+        <div className="border-t border-gray-100 px-5 pt-4 pb-5">
+          <ul className="grid gap-3 sm:grid-cols-3">
+            {(['hidden', 'view', 'edit'] as Access[]).map((access) => (
+              <li key={access} className="flex flex-col gap-2 rounded-lg border border-gray-200 p-3">
+                <span
+                  className={cx(
+                    'self-start rounded-md border px-2 py-0.5 text-xs font-medium',
+                    accessTone[access],
+                  )}
+                >
+                  {ACCESS_LABELS[access]}
+                </span>
+                <span className="text-sm leading-snug text-gray-600">
+                  {access === 'hidden'
+                    ? 'The role does not see it at all.'
+                    : access === 'view'
+                      ? 'The role sees it but cannot change it.'
+                      : 'The role sees it and can change it (if it can edit that page at all).'}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <ul className="mt-4 space-y-2 text-sm leading-relaxed text-gray-600">
+            <li className="flex gap-2">
+              <span className="mt-2 size-1.5 shrink-0 rounded-sm bg-navy-500" aria-hidden="true" />
               <span>
-                {access === 'hidden'
-                  ? 'The role does not see it at all.'
-                  : access === 'view'
-                    ? 'The role sees it but cannot change it.'
-                    : 'The role sees it and can change it (if it can edit that page at all).'}
+                Which pages a role can open is fixed by the role itself. On those pages, the settings
+                here decide which pieces of information it sees or can change.
               </span>
             </li>
-          ))}
-        </ul>
-        <ul className="mt-4 list-disc space-y-1 pl-5 text-xs leading-relaxed text-gray-500">
-          <li>
-            Which pages a role can open is fixed by the role itself. On those pages, the settings
-            here decide which pieces of information it sees or can change.
-          </li>
-          <li>
-            Each piece of information is set once. Changing <em>Purchase cost</em> on one page
-            changes it on every page that shows it; the line under each name says where else.
-          </li>
-          <li>
-            Someone with several roles gets the most open choice among their roles. Nothing changes
-            until you press Save and give a reason.
-          </li>
-        </ul>
-      </Panel>
-
+            <li className="flex gap-2">
+              <span className="mt-2 size-1.5 shrink-0 rounded-sm bg-navy-500" aria-hidden="true" />
+              <span>
+                Each piece of information is set once. Changing <em>Purchase cost</em> on one page
+                changes it on every page that shows it; the line under each name says where else.
+              </span>
+            </li>
+            <li className="flex gap-2">
+              <span className="mt-2 size-1.5 shrink-0 rounded-sm bg-navy-500" aria-hidden="true" />
+              <span>
+                Someone with several roles gets the most open choice among their roles. Nothing changes
+                until you press Save and give a reason.
+              </span>
+            </li>
+          </ul>
+        </div>
+      </details>
       <div
         role="tablist"
         aria-label="How to look at the settings"
@@ -418,16 +434,17 @@ function RoleView({
                   const pending = settings.filter((s) => cellKey(role, s.key) in changed).length;
                   if (!canOpen) {
                     const by = allAccess ? rolesOpening(page.key, allAccess) : [];
+                    const teamsBy = allAccess ? teamsOpening(page.key, allAccess) : [];
                     return (
                       <li key={page.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-dashed border-gray-200 px-4 py-2.5">
                         <span className="text-sm text-gray-400">{page.title}</span>
                         <span className="text-xs text-gray-500">
                           Not in their menu ·{' '}
-                          {by.length ? (
+                          {by.length || teamsBy.length ? (
                             <>
                               opened by{' '}
                               <span className="font-medium text-gray-700">
-                                {by.map((r) => ROLE_LABELS[r] ?? r).join(', ')}
+                                {[...by.map((r) => ROLE_LABELS[r] ?? r), ...teamsBy].join(', ')}
                               </span>
                             </>
                           ) : (

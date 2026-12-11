@@ -87,7 +87,7 @@ export class ApprovalsService {
         entityType: 'request',
         entityId: row.requestId,
         entityLabel: `${row.quantity} × ${row.assetTypeCode}`,
-        action: 'Request item',
+        action: row.specification ? `Request item: ${row.specification}` : 'Request item',
         before: row.inStock > 0 ? `${row.inStock} in store` : 'Out of stock',
         after: row.neededBy ? `Needed by ${String(row.neededBy).slice(0, 10)}` : 'No date given',
         when: row.createdAt,

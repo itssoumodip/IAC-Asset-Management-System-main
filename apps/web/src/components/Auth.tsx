@@ -279,7 +279,9 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
                   />
                   <button
                     type="button"
-                    className="affix-toggle"
+                    // Sits inside the field with no background of its own, so it never shows as a
+                    // grey block over a browser-filled (blue) field or after a tap on a phone.
+                    className="absolute inset-y-0 right-0 rounded-r-lg border-0 bg-transparent px-3 text-xs font-semibold text-navy-700 hover:bg-transparent hover:underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-navy-500"
                     onClick={() => setRevealPassword((value) => !value)}
                     aria-pressed={revealPassword}
                     aria-label={revealPassword ? 'Hide password' : 'Show password'}

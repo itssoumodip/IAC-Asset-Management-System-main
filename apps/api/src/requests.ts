@@ -24,7 +24,16 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 const createInput = z
   .object({
     items: z
-      .array(z.object({ assetType: text(100), quantity: z.number().int().min(1).max(50) }).strict())
+      .array(
+        z
+          .object({
+            assetType: text(100),
+            quantity: z.number().int().min(1).max(50),
+            // What exactly is needed, e.g. "16 GB RAM, for video editing" (optional).
+            specification: text(500).nullable().optional(),
+          })
+          .strict(),
+      )
       .min(1)
       .max(20),
     neededBy: isoDate.nullable().optional(),
@@ -109,9 +118,9 @@ export class RequestsService {
       for (const item of input.items) {
         const k = known.find((x) => x.code === item.assetType)!;
         await this.db.query(
-          `INSERT INTO asset_request_items(request_id,asset_type_code,category_code,handling_team_id,quantity)
-           VALUES($1,$2,$3,$4,$5)`,
-          [request.id, k.code, k.category, k.team_id, item.quantity],
+          `INSERT INTO asset_request_items(request_id,asset_type_code,category_code,handling_team_id,quantity,specification)
+           VALUES($1,$2,$3,$4,$5,$6)`,
+          [request.id, k.code, k.category, k.team_id, item.quantity, item.specification?.trim() || null],
           c,
         );
       }
@@ -148,7 +157,7 @@ export class RequestsService {
     const rows = await this.db.query(
       `SELECT r.id,r.request_number,r.needed_by,r.remarks,r.created_at,r.cancelled_at,${STATUS_SQL} AS status,
               json_agg(json_build_object('id',i.id,'assetType',i.asset_type_code,'category',i.category_code,
-                'quantity',i.quantity,'status',i.status,'decisionNote',i.decision_note,'teamCode',t.code)
+                'quantity',i.quantity,'specification',i.specification,'status',i.status,'decisionNote',i.decision_note,'teamCode',t.code)
                 ORDER BY i.asset_type_code) AS items
          FROM asset_requests r JOIN asset_request_items i ON i.request_id=r.id
          LEFT JOIN teams t ON t.id=i.handling_team_id
@@ -167,7 +176,7 @@ export class RequestsService {
     const leadIds = (req.user.teams ?? []).filter((t) => t.level === 'LEAD').map((t) => t.teamId);
     const superAdmin = isSuper(req);
     if (!superAdmin && !teamIds.length) return { toDecide: [], toFulfil: [] };
-    const select = `SELECT i.id,i.asset_type_code,i.category_code,i.quantity,i.status,i.decision_note,
+    const select = `SELECT i.id,i.asset_type_code,i.category_code,i.quantity,i.specification,i.status,i.decision_note,
         i.handling_team_id,t.code AS team_code,r.id AS request_id,r.request_number,r.needed_by,r.remarks,
         r.created_at,u.id AS requester_id,u.display_name AS requester_name,u.email AS requester_email,
         EXISTS(SELECT 1 FROM user_photos p WHERE p.user_id=u.id) AS requester_has_photo,

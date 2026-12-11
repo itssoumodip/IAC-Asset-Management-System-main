@@ -37,6 +37,7 @@ interface RequestLine {
   assetType: string;
   category: string;
   quantity: number;
+  specification?: string | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'FULFILLED' | 'CANCELLED';
   decisionNote: string | null;
   teamCode: string | null;
@@ -54,6 +55,7 @@ interface QueueLine {
   id: string;
   assetTypeCode: string;
   quantity: number;
+  specification?: string | null;
   status: string;
   teamCode: string | null;
   requestNumber: number;
@@ -124,6 +126,8 @@ function AskForItems({ onCreated }: { onCreated: () => void }) {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [cart, setCart] = useState<Record<string, number>>({});
+  // What exactly is needed for each item, e.g. "16 GB RAM, for video editing".
+  const [specs, setSpecs] = useState<Record<string, string>>({});
   const [neededBy, setNeededBy] = useState('');
   const [remarks, setRemarks] = useState('');
   const [message, setMessage] = useState('');
@@ -144,7 +148,11 @@ function AskForItems({ onCreated }: { onCreated: () => void }) {
         path: '/requests',
         method: 'POST',
         body: {
-          items: cartLines.map(([assetType, quantity]) => ({ assetType, quantity })),
+          items: cartLines.map(([assetType, quantity]) => ({
+            assetType,
+            quantity,
+            specification: specs[assetType]?.trim() || null,
+          })),
           neededBy: neededBy || null,
           remarks: remarks.trim() || null,
         },
@@ -152,6 +160,7 @@ function AskForItems({ onCreated }: { onCreated: () => void }) {
       .catch(() => undefined);
     if (result) {
       setCart({});
+      setSpecs({});
       setNeededBy('');
       setRemarks('');
       setMessage(`Request #${result.requestNumber} sent. The team lead will review each item.`);
@@ -175,7 +184,7 @@ function AskForItems({ onCreated }: { onCreated: () => void }) {
               />
             </Field>
           </div>
-          <div className="min-w-48">
+          <div className="w-full sm:w-auto sm:min-w-48">
             <Field label="Category" htmlFor="req-category">
               <Select
                 label=""
@@ -260,21 +269,31 @@ function AskForItems({ onCreated }: { onCreated: () => void }) {
         {cartLines.length ? (
           <ul className="mt-3 divide-y divide-gray-100">
             {cartLines.map(([type, qty]) => (
-              <li key={type} className="flex items-center gap-2 py-2">
-                <span className="min-w-0 flex-1 truncate text-sm text-gray-800">{type}</span>
-                <Stepper value={qty} onChange={(n) => setCart({ ...cart, [type]: n })} />
-                <button
-                  type="button"
-                  aria-label={`Remove ${type}`}
-                  className="grid size-7 place-items-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-red-700"
-                  onClick={() => {
-                    const next = { ...cart };
-                    delete next[type];
-                    setCart(next);
-                  }}
-                >
-                  ×
-                </button>
+              <li key={type} className="py-3">
+                <div className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 text-sm font-medium break-words text-gray-800">{type}</span>
+                  <Stepper value={qty} onChange={(n) => setCart({ ...cart, [type]: n })} />
+                  <button
+                    type="button"
+                    aria-label={`Remove ${type}`}
+                    className="grid size-7 place-items-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-red-700"
+                    onClick={() => {
+                      const next = { ...cart };
+                      delete next[type];
+                      setCart(next);
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+                <input
+                  className={cx(inputClass, 'mt-2 h-9 text-sm')}
+                  aria-label={`Specification for ${type}`}
+                  value={specs[type] ?? ''}
+                  onChange={(e) => setSpecs({ ...specs, [type]: e.target.value })}
+                  maxLength={500}
+                  placeholder="Specification (optional), e.g. 16 GB RAM, for editing"
+                />
               </li>
             ))}
           </ul>
@@ -347,7 +366,8 @@ function MyRequests() {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <Badge value={statusTone[r.status]} label={statusLabel[r.status]} />
+              {/* With one item its own status says it all, so the request status is not repeated. */}
+              {r.items.length > 1 ? <Badge value={statusTone[r.status]} label={statusLabel[r.status]} /> : null}
               {r.status === 'PENDING' && r.items.every((i) => i.status === 'PENDING') ? (
                 <button
                   type="button"
@@ -377,15 +397,18 @@ function MyRequests() {
           {r.remarks ? <p className="mt-2 text-sm text-gray-600">{r.remarks}</p> : null}
           <ul className="mt-3 divide-y divide-gray-100">
             {r.items.map((i) => (
-              <li key={i.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
-                <span className="w-10 text-gray-500 tabular-nums">{i.quantity} ×</span>
-                <span className="min-w-0 flex-1 text-gray-900">
+              <li key={i.id} className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 py-3 text-sm sm:grid-cols-[2.5rem_minmax(0,1fr)_auto] sm:items-center">
+                <span className="text-gray-500 tabular-nums">{i.quantity} ×</span>
+                <span className="min-w-0 text-gray-900">
                   {i.assetType}
-                  <span className="text-xs text-gray-400"> · {i.category}</span>
+                  <span className="block text-xs text-gray-500 sm:inline"><span className="hidden sm:inline"> · </span>{i.category}</span>
+                  {i.specification ? <span className="block text-xs break-words text-gray-600">{i.specification}</span> : null}
                 </span>
-                <Badge value={statusTone[i.status]} label={statusLabel[i.status]} />
+                <span className="col-start-2 sm:col-start-auto">
+                  <Badge value={statusTone[i.status]} label={statusLabel[i.status]} />
+                </span>
                 {i.decisionNote && i.status !== 'PENDING' ? (
-                  <span className="basis-full pl-13 text-xs text-gray-500">“{i.decisionNote}”</span>
+                  <span className="col-start-2 text-xs text-gray-500 sm:col-span-2">“{i.decisionNote}”</span>
                 ) : null}
               </li>
             ))}
@@ -625,16 +648,26 @@ function TeamRequests() {
       .then(refresh, () => undefined);
   };
   const row = (line: QueueLine, actions: React.ReactNode) => (
-    <li key={line.id} className="flex flex-wrap items-center gap-3 py-3">
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-gray-900">
-          {line.quantity} × {line.assetTypeCode}
-          <span className="ml-2 text-xs font-normal text-gray-500">
+    // Item and request number on top, then who asked and the stock, then any remarks; the buttons
+    // sit on the right on wide screens and under the details on a phone.
+    <li key={line.id} className="grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <span className="text-sm font-medium text-gray-900">
+            {line.quantity} × {line.assetTypeCode}
+          </span>
+          <span className="text-xs text-gray-500">
             Request #{line.requestNumber}
             {line.neededBy ? ` · needed by ${displayDate(line.neededBy)}` : ''}
           </span>
-        </p>
-        <div className="mt-1 flex flex-wrap items-center gap-2">
+        </div>
+        {line.specification ? (
+          <p className="mt-1 text-sm break-words text-gray-700">
+            <span className="text-xs text-gray-500">Specification: </span>
+            {line.specification}
+          </p>
+        ) : null}
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
           <PersonChip
             userId={line.requesterId}
             name={line.requesterName}
@@ -642,17 +675,17 @@ function TeamRequests() {
             email={line.requesterEmail}
             size={24}
           />
-          {line.remarks ? <span className="text-xs text-gray-500">“{line.remarks}”</span> : null}
+          {line.inStock > 0 ? (
+            <Badge value="In Stock" label={`${line.inStock} in store`} />
+          ) : line.status === 'APPROVED' ? (
+            <Badge value="Out of stock" label="To buy" />
+          ) : (
+            <Badge value="Out of stock" label="Out of stock" />
+          )}
         </div>
+        {line.remarks ? <p className="mt-2 text-sm break-words text-gray-600">{line.remarks}</p> : null}
       </div>
-      {line.inStock > 0 ? (
-        <Badge value="In Stock" label={`${line.inStock} in store`} />
-      ) : line.status === 'APPROVED' ? (
-        <Badge value="Out of stock" label="To buy" />
-      ) : (
-        <Badge value="Out of stock" label="Out of stock" />
-      )}
-      <div className="flex flex-nowrap gap-2">{actions}</div>
+      <div className="flex flex-wrap items-center gap-2 sm:justify-end">{actions}</div>
     </li>
   );
   if (queue.isPending) return <Loading label="Loading team requests…" />;

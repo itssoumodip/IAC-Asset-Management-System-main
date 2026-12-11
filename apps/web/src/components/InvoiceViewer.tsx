@@ -57,7 +57,7 @@ export default function InvoiceViewer({
   return (
     <div className="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white">
       <div className="flex flex-wrap items-center gap-1 border-b border-gray-200 px-3 py-2">
-        <span className="mr-auto min-w-0 truncate text-sm font-medium text-gray-800" title={name}>
+        <span className="mr-auto min-w-0 basis-full truncate text-sm font-medium text-gray-800 sm:basis-auto" title={name}>
           {name}
         </span>
         {isPdf && pages > 1 ? (
@@ -85,7 +85,7 @@ export default function InvoiceViewer({
             </button>
           </span>
         ) : null}
-        <span className="mx-1 h-5 w-px bg-gray-200" aria-hidden="true" />
+        <span className="mx-1 hidden h-5 w-px bg-gray-200 sm:block" aria-hidden="true" />
         <button
           type="button"
           className={iconBtn}
@@ -112,15 +112,15 @@ export default function InvoiceViewer({
         >
           +
         </button>
-        <span className="mx-1 h-5 w-px bg-gray-200" aria-hidden="true" />
-        <a href={src} target="_blank" rel="noreferrer" className={buttonClass('secondary', 'sm')}>
-          Open in new tab
+        <span className="mx-1 hidden h-5 w-px bg-gray-200 sm:block" aria-hidden="true" />
+        <a href={src} target="_blank" rel="noreferrer" className={cx(buttonClass('secondary', 'sm'), 'ml-auto sm:ml-0')}>
+          Open<span className="hidden sm:inline"> in new tab</span>
         </a>
         <a href={src} download={name} className={buttonClass('ghost', 'sm')}>
           Download
         </a>
       </div>
-      <div ref={box} className="overflow-auto bg-gray-100 p-4" style={{ height }}>
+      <div ref={box} className="overflow-auto bg-gray-100 p-2 sm:p-4" style={{ height }}>
         {failed ? (
           <div className="grid h-full place-items-center text-center text-sm text-gray-500">
             <p>

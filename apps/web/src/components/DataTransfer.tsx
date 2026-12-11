@@ -1,4 +1,4 @@
-import { useLayoutEffect, useId, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { cellText, downloadTable, readTable } from '../transfer-files';
@@ -284,7 +284,7 @@ interface ExportJob {
   rowCount: number | null;
 }
 /** Large lists are built by the worker; the browser only starts the job and downloads the file. */
-function BackgroundExport({ filters }: { filters: Record<string, unknown> }) {
+function useBackgroundExport(filters: Record<string, unknown>) {
   const [jobId, setJobId] = useState<string>(),
     [error, setError] = useState<unknown>(),
     [starting, setStarting] = useState(false);
@@ -312,40 +312,37 @@ function BackgroundExport({ filters }: { filters: Record<string, unknown> }) {
   }
   const state = job.data?.state;
   const working = starting || (!!jobId && state !== 'READY' && state !== 'FAILED');
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <button
-        type="button"
-        className={buttonClass('secondary', 'sm')}
-        disabled={working}
-        onClick={() => void start()}
-      >
-        Export all (background)
-      </button>
+  const status = (
+    <>
       {working ? (
         <span role="status" className="text-xs text-gray-500">
-          {state === 'RUNNING' ? 'Building the file...' : 'Export queued...'}
+          {state === 'RUNNING' ? 'Building the file…' : 'Export queued…'}
         </span>
       ) : null}
       {state === 'READY' ? (
         <span role="status" className="text-xs text-gray-500">
           Ready ({job.data?.rowCount ?? 0} rows).{' '}
-          <a href={`/api/v1/exports/${jobId}/file`} download>
+          <a href={`/api/v1/exports/${jobId}/file`} download className="font-medium text-navy-700">
             Download CSV
           </a>{' '}
           (kept for 7 days)
         </span>
       ) : null}
       {state === 'FAILED' ? (
-        <span role="alert" className="text-xs text-gray-500">
+        <span role="alert" className="text-xs text-red-700">
           The export failed. Try again.
         </span>
       ) : null}
       <ErrorNotice error={error ?? job.error} />
-    </div>
+    </>
   );
+  return { start, working, status };
 }
 
+/**
+ * One "Export" button with a short menu (Excel, CSV and, for assets, every matching record built in
+ * the background) instead of a row of three buttons, which wrapped badly on phones.
+ */
 export function ExportRecords({
   name,
   columns,
@@ -362,9 +359,27 @@ export function ExportRecords({
 }) {
   const background = name === 'assets'; // the only kind the server can export in the background
   const [busy, setBusy] = useState(false),
-    [error, setError] = useState<unknown>();
+    [error, setError] = useState<unknown>(),
+    [open, setOpen] = useState(false);
   const lock = useRef(false);
+  const box = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  const bg = useBackgroundExport(backgroundFilters ?? {});
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !box.current?.contains(event.target as Node))
+        setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [open]);
   async function run(format: TransferFormat) {
+    setOpen(false);
     if (lock.current || disabled) return;
     lock.current = true;
     setBusy(true);
@@ -378,25 +393,67 @@ export function ExportRecords({
       setBusy(false);
     }
   }
+  const item =
+    'flex w-full flex-col items-start rounded-md px-3 py-2 text-left text-sm text-gray-800 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50';
   return (
     <div className="flex flex-wrap items-center gap-2" aria-label={`Export ${name}`}>
-      <ActionButtons
-        busy={disabled || busy}
-        run={(format) => {
-          void run(format);
-        }}
-      />
+      <div ref={box} className="relative">
+        <button
+          type="button"
+          className={buttonClass('secondary', 'sm')}
+          disabled={disabled || busy}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={menuId}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {busy ? 'Preparing…' : 'Export'}
+          <svg viewBox="0 0 16 16" className="ml-1.5 size-3.5" aria-hidden="true">
+            <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          </svg>
+        </button>
+        {open ? (
+          <div
+            id={menuId}
+            role="menu"
+            className="absolute left-0 z-30 mt-1 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-gray-200 bg-white p-1"
+          >
+            <button type="button" role="menuitem" className={item} onClick={() => void run('xlsx')}>
+              Excel (.xlsx)
+              <span className="text-xs text-gray-500">The records matching this list</span>
+            </button>
+            <button type="button" role="menuitem" className={item} onClick={() => void run('csv')}>
+              CSV (.csv)
+              <span className="text-xs text-gray-500">The same records, as plain text</span>
+            </button>
+            {background ? (
+              <button
+                type="button"
+                role="menuitem"
+                className={item}
+                disabled={bg.working}
+                onClick={() => {
+                  setOpen(false);
+                  void bg.start();
+                }}
+              >
+                Large export (CSV)
+                <span className="text-xs text-gray-500">Built in the background for very long lists</span>
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
       {busy ? (
         <span role="status" className="text-xs text-gray-500">
-          Preparing all matching records...
+          Preparing all matching records…
         </span>
       ) : null}
-      {background ? <BackgroundExport filters={backgroundFilters ?? {}} /> : null}
+      {background ? bg.status : null}
       <ErrorNotice error={error} />
     </div>
   );
 }
-
 interface Definition {
   module: string;
   label: string;

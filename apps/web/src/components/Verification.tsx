@@ -62,6 +62,8 @@ interface VerificationInsightsData {
   liveAssets: number;
   checkedThisYear: number;
   neverChecked: number;
+  checkedLongAgo?: number;
+  checkedBy?: { photo: number; stocktake: number; other: number };
   months: { month: string; found: number; problems: number }[];
   staleLocations: { locationId: string; name: string; assets: number }[];
 }
@@ -80,15 +82,30 @@ function VerificationInsights() {
   return (
     <div className="mb-6 flex flex-col gap-6">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        <StatTile label="Checked this year" value={`${coverage}%`} detail={`${n(d.checkedThisYear)} of ${n(d.liveAssets)} assets`} />
-        <StatTile label="Never checked" value={n(d.neverChecked)} detail="No physical check yet" />
+        {/* Same rule as the catalog's Verified column (a stocktake or a photo); each opens that list. */}
+        <StatTile label="Checked this year" value={`${coverage}%`} detail={`${n(d.checkedThisYear)} of ${n(d.liveAssets)} assets`} to="/assets?verified=yes" />
+        <StatTile label="Never checked" value={n(d.neverChecked)} detail="No photo or stocktake yet (in service)" to="/assets?verified=no" />
         <StatTile label="Open cycles" value={n(d.activeCycles)} detail="In progress" />
         <StatTile label="Cycles finished" value={n(d.completedCycles)} detail="Last 12 months" />
         <StatTile label="Not found" value={n(d.results.notFound)} detail="Last 12 months" />
         <StatTile label="Wrong place" value={n(d.results.wrongPlace)} detail="Last 12 months" />
       </div>
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card title="Checks per month">
+      <div className="grid gap-6 lg:grid-cols-2 2xl:grid-cols-4">
+        <Card title="How assets were verified">
+          <DonutChart
+            valueLabel="Assets"
+            labelHeader="Status"
+            centerLabel="Assets"
+            items={[
+              { label: 'Photo, last 12 months', value: d.checkedBy?.photo ?? 0, to: '/assets?verified=yes' },
+              { label: 'Stocktake, last 12 months', value: d.checkedBy?.stocktake ?? 0, to: '/assets?verified=yes' },
+              ...(d.checkedBy?.other ? [{ label: 'Other check, last 12 months', value: d.checkedBy.other, to: '/assets?verified=yes' }] : []),
+              { label: 'Checked over 12 months ago', value: d.checkedLongAgo ?? 0, to: '/assets?verified=old' },
+              { label: 'Never checked', value: d.neverChecked, to: '/assets?verified=no' },
+            ]}
+          />
+        </Card>
+        <Card title="Stocktake checks per month">
           <PairedColumnChart
             series={['Found', 'Not found or misplaced']}
             empty="No checks in the last 12 months"
@@ -101,7 +118,7 @@ function VerificationInsights() {
             }))}
           />
         </Card>
-        <Card title="Results, last 12 months">
+        <Card title="Stocktake results, last 12 months">
           <DonutChart
             valueLabel="Checks"
             labelHeader="Result"
@@ -118,7 +135,7 @@ function VerificationInsights() {
           <BarList
             valueLabel="Assets"
             empty="Every place has been checked this year"
-            items={d.staleLocations.map((l) => ({ label: l.name, value: l.assets, to: `/locations?locationId=${l.locationId}` }))}
+            items={d.staleLocations.map((l) => ({ label: l.name, value: l.assets, to: `/assets?locationId=${l.locationId}&verified=old,no` }))}
           />
         </Card>
       </div>
