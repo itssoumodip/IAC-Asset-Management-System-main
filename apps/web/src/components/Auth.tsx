@@ -65,14 +65,23 @@ export function AccessLayout({ children }: PropsWithChildren) {
   return (
     <div className="access-layout">
       <main className="access-content" id="main">
-        <div className="access-sheet sm:-ml-4">
-          <Link to="/login" className="access-brand">
-            <img className="access-logo" src="/image.png" alt="" width={64} height={64} />
-            <span className="access-brand-org">India Autism Center</span>
-            <strong className="access-brand-name">Asset workspace</strong>
+        {/* Phones: tighter padding, smaller logo and spacing so the sign-in card fits one screen. */}
+        <div className="access-sheet sm:-ml-4 max-sm:px-5 max-sm:pt-6 max-sm:pb-4">
+          <Link to="/login" className="access-brand max-sm:mb-4 max-sm:gap-0.5">
+            <img
+              className="access-logo max-sm:mb-1 max-sm:h-11 max-sm:w-11"
+              src="/image.png"
+              alt=""
+              width={64}
+              height={64}
+            />
+            <span className="access-brand-org max-sm:text-xs">India Autism Center</span>
+            <strong className="access-brand-name max-sm:text-[13px]">Asset workspace</strong>
           </Link>
           {children}
-          <p className="access-footer">IAC Asset Management · Staff access only</p>
+          <p className="access-footer max-sm:mt-3 max-sm:text-[11px]">
+            IAC Asset Management · Staff access only
+          </p>
         </div>
       </main>
       <div className="access-tagline">
@@ -199,8 +208,10 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
   return (
     <AccessLayout>
       <div className="auth-card" key={mode}>
-        <h1>{challenge ? 'One more security step' : titles[mode]}</h1>
-        <p className="muted">
+        <h1 className="max-sm:mb-1 max-sm:text-[22px]">
+          {challenge ? 'One more security step' : titles[mode]}
+        </h1>
+        <p className="muted max-sm:mb-4">
           {challenge
             ? recovery
               ? 'Enter one unused recovery code.'
@@ -227,7 +238,7 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
           </div>
         ) : null}
         {!message || !isTokenMode ? (
-          <form onSubmit={submit} className="form-stack">
+          <form onSubmit={submit} className="form-stack max-sm:gap-3">
             {(mode === 'register' || mode === 'invite') && !challenge ? (
               <Field label="Full name" htmlFor="displayName">
                 <input
@@ -345,17 +356,20 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
             ) : null}
           </form>
         ) : null}
-        <div className="auth-links">
+        {/* Phones: both links on one line instead of stacked. */}
+        <div className="auth-links max-sm:mt-3 max-sm:flex-nowrap max-sm:justify-between max-sm:text-xs">
           {mode === 'login' ? (
             <>
               <Link to="/register">Register with approved email</Link>
-              <Link to="/forgot-password">Forgot password?</Link>
+              <Link to="/forgot-password" className="shrink-0">
+                Forgot password?
+              </Link>
             </>
           ) : (
             <Link to="/login">Back to sign in</Link>
           )}
         </div>
-        <div className="auth-note">
+        <div className="auth-note max-sm:mt-3 max-sm:pt-3 max-sm:text-xs">
           Admin and IT accounts use two-step verification. Your access is managed by IAC.
         </div>
       </div>
