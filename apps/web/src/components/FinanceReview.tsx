@@ -1,5 +1,5 @@
 import { formatInr } from '../admin-insights';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
@@ -226,11 +226,18 @@ export function FinanceConversation({
     refetchInterval: 5000,
   });
   const action = useAction();
+  const client = useQueryClient();
   const [body, setBody] = useState('');
   const [showAll, setShowAll] = useState(false);
+  const list = useRef<HTMLOListElement>(null);
   const mayComment = can(user, 'asset.finance_edit') || can(user, 'asset.edit', teamId);
   const entries = comments.data?.items ?? [];
   const visibleEntries = showAll ? entries : entries.slice(-4);
+  // Keep the newest message in view when one arrives (yours or someone else's).
+  const newest = entries[entries.length - 1]?.id;
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [newest]);
 
   async function addComment(event: FormEvent) {
     event.preventDefault();
@@ -241,13 +248,17 @@ export function FinanceConversation({
         path: `/assets/${assetId}/finance-comments`,
         body: { body: message },
       })
-      .then(() => setBody(''))
+      .then(() => {
+        setBody('');
+        // Show the new comment at once instead of waiting for the next refresh.
+        void client.invalidateQueries({ queryKey: ['finance-comments', assetId] });
+      })
       .catch(() => undefined);
   }
 
   return (
     <section className="mt-5 border-t border-gray-200 pt-4" aria-label="Finance discussion">
-      <h3 className="font-medium text-gray-900">Finance discussion</h3>
+      <h3 className="m-0 font-medium text-gray-900">Finance discussion</h3>
       <ErrorNotice error={comments.error ?? action.error} />
       {comments.isPending ? (
         <Loading label="Loading discussion…" />
@@ -262,36 +273,46 @@ export function FinanceConversation({
               {showAll ? 'Show recent updates' : `Show all ${entries.length} updates`}
             </button>
           ) : null}
-          <ol className="mt-2 max-h-72 space-y-2 overflow-y-auto pr-1">
-            {visibleEntries.map((entry) =>
-              entry.entryType === 'EVENT' ? (
-                <li key={entry.id} className="flex gap-3 px-1 py-1.5">
-                  <span className="mt-1.5 size-2 shrink-0 rounded-full bg-gray-400" />
-                  <div className="min-w-0 flex-1">
-                    <div className="mb-0.5 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
-                      <span className="font-medium">Workflow update</span>
-                      <time dateTime={entry.createdAt}>{displayDate(entry.createdAt, true)}</time>
+          {/* A chat: your messages on the right, everyone else's on the left, workflow steps
+              (submitted, approved, sent back) as small centred lines between them. */}
+          <ol ref={list} className="mt-3 flex max-h-96 flex-col gap-2.5 overflow-y-auto">
+            {visibleEntries.map((entry) => {
+              if (entry.entryType === 'EVENT')
+                return (
+                  <li key={entry.id} className="flex flex-col items-center gap-0.5 px-2 py-1 text-center">
+                    <p className="m-0 text-xs text-gray-600">{entry.body}</p>
+                    <time className="text-[11px] text-gray-400" dateTime={entry.createdAt}>
+                      {displayDate(entry.createdAt, true)}
+                    </time>
+                  </li>
+                );
+              const mine = entry.authorId === user?.id;
+              return (
+                <li key={entry.id} className={cx('flex', mine ? 'justify-end' : 'justify-start')}>
+                  <div
+                    className={cx(
+                      'max-w-[85%] min-w-0 rounded-xl border px-3 py-2 sm:max-w-[75%]',
+                      mine ? 'rounded-br-sm border-navy-100 bg-navy-50' : 'rounded-bl-sm border-gray-200 bg-gray-50',
+                    )}
+                  >
+                    <div className="mb-0.5 flex flex-wrap items-baseline justify-between gap-x-3 text-xs">
+                      <strong className="font-medium text-gray-800">{mine ? 'You' : entry.authorName}</strong>
+                      <time className="text-gray-500" dateTime={entry.createdAt}>
+                        {displayDate(entry.createdAt, true)}
+                      </time>
                     </div>
-                    <p className="text-sm text-gray-700">{entry.body}</p>
+                    <p className="m-0 text-sm break-words whitespace-pre-wrap text-gray-800">{entry.body}</p>
                   </div>
                 </li>
-              ) : (
-                <li key={entry.id} className="rounded-lg bg-blue-50 p-3">
-                  <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
-                    <strong className="font-medium text-gray-800">{entry.authorName}</strong>
-                    <time dateTime={entry.createdAt}>{displayDate(entry.createdAt, true)}</time>
-                  </div>
-                  <p className="whitespace-pre-wrap text-sm text-gray-700">{entry.body}</p>
-                </li>
-              ),
-            )}
+              );
+            })}
           </ol>
         </>
       ) : (
         <p className="mt-2 text-sm text-gray-500">No discussion yet.</p>
       )}
       {mayComment ? (
-        <form className="mt-3 grid gap-2" onSubmit={addComment}>
+        <form className="mt-4 grid gap-2 border-t border-gray-100 pt-3" onSubmit={addComment}>
           <label className="text-sm text-gray-700" htmlFor={`finance-comment-${assetId}`}>
             Add a comment
           </label>
@@ -303,10 +324,10 @@ export function FinanceConversation({
             rows={3}
             placeholder="Ask a question or explain what changed…"
           />
-          <div>
+          <div className="flex justify-end">
             <button
               type="submit"
-              className={buttonClass('secondary', 'sm')}
+              className={buttonClass('primary', 'sm')}
               disabled={action.isPending || !body.trim()}
             >
               {action.isPending ? 'Sending…' : 'Send comment'}

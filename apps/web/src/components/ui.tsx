@@ -530,7 +530,7 @@ export function Checkbox({
         id={id}
         className={cx(
           'peer size-4 shrink-0 cursor-pointer appearance-none rounded-[4px] border border-gray-300 bg-white',
-          'transition-colors checked:border-navy-700 checked:bg-navy-700 hover:border-navy-400',
+          'transition-colors checked:border-navy-700 checked:bg-navy-700 hover:border-navy-300',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-200 focus-visible:ring-offset-1',
           'disabled:cursor-not-allowed disabled:opacity-50',
         )}

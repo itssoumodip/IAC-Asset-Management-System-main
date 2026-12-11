@@ -86,11 +86,11 @@ export function periodLabel(p: { start: string; end: string }, cycle: string | n
 }
 const CYCLE_TEXT: Record<string, string> = { MONTHLY: 'monthly', QUARTERLY: 'quarterly', HALF_YEARLY: 'half-yearly', YEARLY: 'yearly' };
 const PERIOD_STYLE: Record<PeriodStatus, { label: string; chip: string }> = {
-  APPROVED: { label: 'Approved', chip: 'border-sky-200 bg-sky-50 text-sky-800' },
+  APPROVED: { label: 'Approved', chip: 'border-sky-500/40 bg-sky-50 text-sky-800' },
   WAITING: { label: 'Waiting for Finance', chip: 'border-yellow-200 bg-yellow-50 text-yellow-800' },
-  SENT_BACK: { label: 'Sent back, needs a new invoice', chip: 'border-red-200 bg-red-50 text-red-700' },
+  SENT_BACK: { label: 'Sent back, needs a new invoice', chip: 'border-red-400/50 bg-red-50 text-red-700' },
   DUE: { label: 'Current period, no invoice yet', chip: 'border-navy-200 bg-white text-navy-700' },
-  MISSING: { label: 'Missing', chip: 'border-red-300 bg-red-50 text-red-700 font-semibold' },
+  MISSING: { label: 'Missing', chip: 'border-red-400 bg-red-50 text-red-700 font-semibold' },
 };
 const SHOWN_PERIODS = 12;
 
@@ -119,17 +119,17 @@ export function invoiceAmountForCoverage(planAmount: number | null, seatCount: n
 function MoneyBox({ title, rows }: { title: string; rows: Money[] }) {
   return (
     <div className="min-w-0 flex-1 rounded-lg border border-gray-200 p-3">
-      <p className="text-xs font-medium text-gray-500">{title}</p>
+      <p className="m-0 text-xs font-medium text-gray-500">{title}</p>
       {rows.length ? (
         rows.map((m) => (
-          <p key={m.currency} className="mt-1">
+          <p key={m.currency} className="m-0 mt-1">
             <strong className="text-lg font-semibold tabular-nums text-navy-900">{money(m.approved, m.currency)}</strong>
             <span className="ml-1 text-xs text-gray-500">approved</span>
             {m.waiting ? <span className="block text-xs text-yellow-800">+ {money(m.waiting, m.currency)} waiting for Finance</span> : null}
           </p>
         ))
       ) : (
-        <p className="mt-1 text-lg font-semibold text-gray-400">—</p>
+        <p className="m-0 mt-1 text-sm text-gray-500">No approved invoices yet</p>
       )}
     </div>
   );
@@ -350,7 +350,7 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
                       {canAdd ? (
                         <button
                           type="button"
-                          className={cx(cls, 'transition-colors hover:border-navy-400')}
+                          className={cx(cls, 'transition-colors hover:border-navy-300')}
                           title={`${style.label}: add the invoice for ${text}`}
                           aria-label={`${text}: ${style.label}. Add invoice`}
                           onClick={() => openForm(p)}
@@ -376,12 +376,20 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
                   {allPeriods ? 'Show recent only' : `Show all ${periods.length} periods`}
                 </button>
               ) : null}
-              <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-gray-500">
-                <span><span className="mr-1 inline-block size-2 rounded-sm bg-sky-400" aria-hidden="true" />Approved</span>
-                <span><span className="mr-1 inline-block size-2 rounded-sm bg-yellow-400" aria-hidden="true" />Waiting</span>
-                <span><span className="mr-1 inline-block size-2 rounded-sm bg-red-500" aria-hidden="true" />Missing or sent back</span>
-                <span><span className="mr-1 inline-block size-2 rounded-sm border border-navy-300 bg-white" aria-hidden="true" />Current</span>
-              </p>
+              {/* Colour key for the period chips (squares in the chips' own colours). */}
+              <ul className="m-0 mt-3 flex list-none flex-wrap items-center gap-x-4 gap-y-1.5 p-0 text-[11px] text-gray-500" aria-label="Colour key">
+                {[
+                  ['Approved', 'border-sky-500/40 bg-sky-50'],
+                  ['Waiting', 'border-yellow-200 bg-yellow-50'],
+                  ['Missing or sent back', 'border-red-400 bg-red-50'],
+                  ['Current', 'border-navy-200 bg-white'],
+                ].map(([label, swatch]) => (
+                  <li key={label} className="inline-flex items-center gap-1.5">
+                    <span className={cx('inline-block size-3 shrink-0 rounded-sm border', swatch)} aria-hidden="true" />
+                    {label}
+                  </li>
+                ))}
+              </ul>
             </>
           ) : (
             <p className="text-sm text-gray-500">The first billing period has not started yet.</p>

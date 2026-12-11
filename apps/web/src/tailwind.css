@@ -257,6 +257,15 @@ html.installed-app body { touch-action: pan-x pan-y; }
 }
 
 @media (max-width: 650px) {
+  /* Asset catalog cards: the picture leads and the text stays small beside it. The image-size
+     picker still makes pictures bigger, but never smaller than 64px on a phone. */
+  .asset-catalog-sized .asset-catalog-thumb { width: 64px; height: 64px; border-radius: 10px; }
+  .asset-catalog-sized[data-size='l'] .asset-catalog-thumb { width: 80px; height: 80px; }
+  .asset-catalog-sized[data-size='xl'] .asset-catalog-thumb { width: 96px; height: 96px; }
+  .asset-catalog-sized[data-size] > tbody > tr > td { font-size: 13px; }
+  .asset-catalog-sized td .asset-list-link .font-medium { font-size: 14px; line-height: 1.3; }
+  .asset-catalog-sized td .asset-list-link .text-xs { font-size: 12px; line-height: 1.35; }
+  .asset-catalog-sized td .asset-list-link .text-\[11px\] { font-size: 11px; }
   .card-table {
     max-width: 100%;
     overscroll-behavior-inline: contain;

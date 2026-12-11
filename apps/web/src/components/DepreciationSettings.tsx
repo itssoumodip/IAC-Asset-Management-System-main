@@ -156,7 +156,7 @@ export function DepreciationSettings() {
       />
       <ErrorNotice error={action.error ?? query.error} retry={() => void query.refetch()} />
       {message ? (
-        <p role="status" className="text-sm text-emerald-700">
+        <p role="status" className="text-sm text-navy-700">
           {message}
         </p>
       ) : null}

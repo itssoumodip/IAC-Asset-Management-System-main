@@ -84,7 +84,7 @@ export function ViewAsBanner() {
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 sm:px-6"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-yellow-200 bg-yellow-50 px-4 py-2 text-sm text-yellow-900 sm:px-6"
     >
       <span>
         Viewing the portal as <strong className="font-medium">{user.viewAs.label}</strong>. This

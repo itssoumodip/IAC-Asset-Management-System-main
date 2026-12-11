@@ -216,7 +216,7 @@ function SeatsCell({ s }: { s: Pick<Subscription, 'seatsTotal' | 'seatsUsed'> })
       <span className="mt-1 block h-1.5 rounded-full bg-gray-100">
         <span
           data-grow="x"
-          className={cx('block h-1.5 origin-left rounded-full', pct >= 100 ? 'bg-red-600' : pct >= 80 ? 'bg-yellow-500' : 'bg-navy-600')}
+          className={cx('block h-1.5 origin-left rounded-full', pct >= 100 ? 'bg-red-600' : pct >= 80 ? 'bg-yellow-500' : 'bg-navy-700')}
           style={{ width: `${pct}%` }}
         />
       </span>

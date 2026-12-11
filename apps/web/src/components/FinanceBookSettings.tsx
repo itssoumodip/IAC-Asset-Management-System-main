@@ -68,7 +68,7 @@ export function FinanceBookSettings() {
       {reasonDialog}
       <h2 className="text-lg font-bold text-gray-900">Depreciation books</h2>
       <ErrorNotice error={action.error} />
-      {message && <p role="status" className="text-sm text-emerald-700">{message}</p>}
+      {message && <p role="status" className="text-sm text-navy-700">{message}</p>}
 
       {missingOpeningBlocks.length > 0 && (
         <div className={noticeClass('warning')} role="status">
