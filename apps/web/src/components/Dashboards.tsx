@@ -4,27 +4,26 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAction } from '../hooks';
 import { can, useSession } from '../session';
-import type { Asset, Ticket } from '../types';
+import type { Asset, Ticket, User } from '../types';
 import { summaryLine } from '../executive';
 import { BarList, Card, EmptyChart, StatTile } from './charts';
 import { OverviewDashboard, RegisterCharts } from './OverviewDashboard';
 import { SupportInsights } from './SupportInsights';
 import { AssetInsights, type InsightsVariant } from './Insights';
-import { AssetCareCard } from './AssetCare';
+import { AssetCareCard, canSeeInsurance, canSeeWarranty } from './AssetCare';
 import { SubscriptionsCard, canViewSubscriptions } from './Subscriptions';
 import {
   AuditorDashboard,
-  DashboardExtras,
   DashboardSlots,
-  DashboardTop,
+  DashboardTabs,
   FinanceDashboard,
+  FinanceOverviewCard,
   InsurerDashboard,
   ProcurementDashboard,
   StoreDashboard,
 } from './RoleDashboards';
 import { Badge, ErrorNotice, Loading, buttonClass, cx, displayDate } from './ui';
 import { AssetPicture } from './AssetPicture';
-import { DepreciationSection } from './FinanceDashboard';
 
 interface Summary {
   assets?: {
@@ -79,7 +78,7 @@ function useSummary() {
   });
 }
 
-/** Title, then asset insights straight under it (the same order on every dashboard). */
+/** Title and actions; the section tabs (DashboardTabs) follow it on every dashboard. */
 function Header({ title, line, actions }: { title: string; line?: string; actions?: ReactNode }) {
   return (
     <>
@@ -90,7 +89,6 @@ function Header({ title, line, actions }: { title: string; line?: string; action
         </div>
         {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
       </header>
-      <DashboardTop />
     </>
   );
 }
@@ -149,15 +147,33 @@ function AttentionRows({
  * Each role dashboard in the same order: title, asset insights (charts over the assets that
  * person may see), the role's own panels, warranty / subscriptions, and support tickets last.
  */
-function withInsights(dashboard: ReactNode, variant: InsightsVariant, financeDashboard?: ReactNode) {
+function withInsights(dashboard: ReactNode, variant: InsightsVariant, showDepreciation = false) {
+  return (
+    <WithInsights dashboard={dashboard} variant={variant} showDepreciation={showDepreciation} />
+  );
+}
+function WithInsights({
+  dashboard,
+  variant,
+  showDepreciation,
+}: {
+  dashboard: ReactNode;
+  variant: InsightsVariant;
+  showDepreciation: boolean;
+}) {
+  const { user } = useSession();
   return (
     <DashboardSlots.Provider
       value={{
         top: <AssetInsights variant={variant} />,
+        // One tab each; left out for people who may not see them.
+        // A short summary on the Overview tab; the full report is the Depreciation page.
+        depreciation: showDepreciation ? <FinanceOverviewCard /> : undefined,
+        care: canSeeWarranty(user) || canSeeInsurance(user) ? <AssetCareCard /> : undefined,
+        subscriptions: canViewSubscriptions(user) ? <SubscriptionsCard /> : undefined,
         extras: (
           <>
-            {/* The depreciation report, for those who may see it, ahead of the other cards. */}
-            {financeDashboard}
+            {showDepreciation ? <FinanceOverviewCard /> : null}
             {/* Warranty, AMC and insurance needing attention; hides itself for people without access. */}
             <AssetCareCard />
             {/* Subscriptions for those who may view them (IT, admins, Finance, leadership, auditors). */}
@@ -168,6 +184,18 @@ function withInsights(dashboard: ReactNode, variant: InsightsVariant, financeDas
     >
       {dashboard}
     </DashboardSlots.Provider>
+  );
+}
+
+/** True when the person gets the plain employee home page (no dashboard). */
+export function employeeHome(user: User | undefined) {
+  const roles = user?.roles ?? [];
+  return (
+    !can(user, 'report.view') &&
+    !can(user, 'ticket.work') &&
+    !['FINANCE', 'STORE', 'PROCUREMENT', 'AUDITOR', 'INSURER'].some((r) =>
+      roles.includes(r as never),
+    )
   );
 }
 
@@ -187,22 +215,16 @@ export function UserDashboard() {
           subscriptions={canViewSubscriptions(user) ? <SubscriptionsCard /> : undefined}
           assetInsights={<AssetInsights variant="overview" pickers={false} />}
           financeDashboard={
-            can(user, 'finance.dashboard_view')
-              ? () => <DepreciationSection />
-              : undefined
+            can(user, 'finance.dashboard_view') ? () => <FinanceOverviewCard /> : undefined
           }
         />
       );
     if (as === 'team') return withInsights(<TeamDashboard />, 'team');
-    if (as === 'employee') return withInsights(<EmployeeDashboard />, 'employee');
-    if (as === 'finance') return withInsights(<FinanceDashboard />, 'finance', <DepreciationSection />);
+    if (as === 'employee') return <EmployeeDashboard />;
+    if (as === 'finance') return withInsights(<FinanceDashboard />, 'finance', true);
     if (as === 'store') return withInsights(<StoreDashboard />, 'store');
     if (as === 'auditor')
-      return withInsights(
-        <AuditorDashboard />,
-        'auditor',
-        can(user, 'finance.dashboard_view') ? <DepreciationSection /> : undefined,
-      );
+      return withInsights(<AuditorDashboard />, 'auditor', can(user, 'finance.dashboard_view'));
     if (as === 'insurer') return withInsights(<InsurerDashboard />, 'insurer');
     if (as === 'procurement') return withInsights(<ProcurementDashboard />, 'procurement');
   }
@@ -211,32 +233,29 @@ export function UserDashboard() {
   // Finance and Auditor can also open warranty reporting (report.view), but their dashboard
   // fits their daily work better than the organisation overview.
   const overview = roles.includes('SUPER_ADMIN') || roles.includes('EXECUTIVE');
-  if (!overview && roles.includes('FINANCE')) return withInsights(<FinanceDashboard />, 'finance', <DepreciationSection />);
+  if (!overview && roles.includes('FINANCE'))
+    return withInsights(<FinanceDashboard />, 'finance', true);
   if (!overview && roles.includes('AUDITOR') && !can(user, 'ticket.work'))
-    return withInsights(
-      <AuditorDashboard />,
-      'auditor',
-      can(user, 'finance.dashboard_view') ? <DepreciationSection /> : undefined,
+    return withInsights(<AuditorDashboard />, 'auditor', can(user, 'finance.dashboard_view'));
+  if (can(user, 'report.view'))
+    return (
+      <OverviewDashboard
+        assetCare={<AssetCareCard />}
+        subscriptions={canViewSubscriptions(user) ? <SubscriptionsCard /> : undefined}
+        assetInsights={<AssetInsights variant="overview" pickers={false} />}
+        financeDashboard={
+          can(user, 'finance.dashboard_view') ? () => <FinanceOverviewCard /> : undefined
+        }
+      />
     );
-  if (can(user, 'report.view')) return (
-    <OverviewDashboard
-      assetCare={<AssetCareCard />}
-      subscriptions={canViewSubscriptions(user) ? <SubscriptionsCard /> : undefined}
-      assetInsights={<AssetInsights variant="overview" pickers={false} />}
-      financeDashboard={
-        can(user, 'finance.dashboard_view')
-          ? () => <DepreciationSection />
-          : undefined
-      }
-    />
-  );
-  if (roles.includes('FINANCE')) return withInsights(<FinanceDashboard />, 'finance', <DepreciationSection />);
+  if (roles.includes('FINANCE')) return withInsights(<FinanceDashboard />, 'finance', true);
   if (can(user, 'ticket.work')) return withInsights(<TeamDashboard />, 'team');
   if (roles.includes('STORE')) return withInsights(<StoreDashboard />, 'store');
   if (roles.includes('PROCUREMENT')) return withInsights(<ProcurementDashboard />, 'procurement');
   if (roles.includes('AUDITOR')) return withInsights(<AuditorDashboard />, 'auditor');
   if (roles.includes('INSURER')) return withInsights(<InsurerDashboard />, 'insurer');
-  return withInsights(<EmployeeDashboard />, 'employee');
+  // Employees only hold items and raise requests: a simple home page, no dashboard or charts.
+  return <EmployeeDashboard />;
 }
 
 /** Team members and leads (IT, Admin…): their queue, their team's assets and what needs action. */
@@ -260,6 +279,20 @@ function TeamDashboard() {
     queryFn: ({ signal }) =>
       api<{ toDecide: unknown[]; toFulfil: unknown[] }>('/requests/queue', { signal }),
   });
+  // Same query (and cache) as the Asset insights tab, for every team the person can see.
+  const insights = useQuery({
+    queryKey: ['dashboard', 'insights', '', ''],
+    queryFn: ({ signal }) =>
+      api<{
+        live: number;
+        verified?: { within12m: number; never: number };
+        topHolders: { userId: string; name: string; count: number; department: string | null }[];
+      }>('/dashboard/insights', { signal }),
+    staleTime: 60_000,
+  });
+  const ins = insights.data;
+  const checkedPct =
+    ins?.verified && ins.live ? Math.round((ins.verified.within12m / ins.live) * 100) : null;
   const take = useAction();
   const open = (tickets.data?.items ?? []).filter((t) => t.status !== 'COMPLETED');
   const mine = open.filter((t) => t.ownerId === user?.id);
@@ -274,66 +307,66 @@ function TeamDashboard() {
   const teamNames = (user?.teams ?? []).map((t) => t.teamCode).join(', ');
 
   const needsAttention = (
-      <Card title="Needs attention" className="lg:col-span-2">
-        <AttentionRows
-          items={[
-            {
-              label: 'Requests waiting for your decision',
-              count: requests.data?.toDecide.length,
-              to: '/requests',
-              tone: 'warning',
-            },
-            {
-              label: 'Approved requests to hand over',
-              count: requests.data?.toFulfil.length,
-              to: '/requests',
-              tone: 'warning',
-            },
-            {
-              label: 'Tickets without an owner',
-              count: unowned.length,
-              to: '/tickets?unowned=1',
-              tone: 'warning',
-            },
-            {
-              label: 'Maintenance overdue',
-              count: mnt?.overdue,
-              to: '/maintenance',
-              tone: 'danger',
-            },
-            {
-              label: 'Assets with people who have left',
-              count: att?.leftHoldersWithAssets,
-              to: '/assets?attention=left_holder',
-              tone: 'danger',
-            },
-            {
-              label: 'Waiting for Finance review',
-              count: att?.pendingFinance,
-              to: '/assets?attention=finance_pending',
-              tone: 'neutral',
-            },
-            {
-              label: 'Warranty ending in 30 days',
-              count: att?.warrantyExpiring30,
-              to: '/warranty-expiry?show=due30',
-              tone: 'warning',
-            },
-            {
-              label: 'AMC ending in 30 days',
-              count: att?.amcExpiring30,
-              to: '/warranty-expiry?cover=amc&show=due30',
-              tone: 'warning',
-            },
-            {
-              label: 'Custody not yet confirmed',
-              count: summary.data?.assets?.pendingAcknowledgements,
-              to: '/assets?attention=unconfirmed',
-              tone: 'neutral',
-            },
-          ]}
-        />
-      </Card>
+    <Card title="Needs attention" className="lg:col-span-2">
+      <AttentionRows
+        items={[
+          {
+            label: 'Requests waiting for your decision',
+            count: requests.data?.toDecide.length,
+            to: '/requests',
+            tone: 'warning',
+          },
+          {
+            label: 'Approved requests to hand over',
+            count: requests.data?.toFulfil.length,
+            to: '/requests',
+            tone: 'warning',
+          },
+          {
+            label: 'Tickets without an owner',
+            count: unowned.length,
+            to: '/tickets?unowned=1',
+            tone: 'warning',
+          },
+          {
+            label: 'Maintenance overdue',
+            count: mnt?.overdue,
+            to: '/maintenance',
+            tone: 'danger',
+          },
+          {
+            label: 'Assets with people who have left',
+            count: att?.leftHoldersWithAssets,
+            to: '/assets?attention=left_holder',
+            tone: 'danger',
+          },
+          {
+            label: 'Waiting for Finance review',
+            count: att?.pendingFinance,
+            to: '/assets?attention=finance_pending',
+            tone: 'neutral',
+          },
+          {
+            label: 'Warranty ending in 30 days',
+            count: att?.warrantyExpiring30,
+            to: '/warranty-expiry?show=due30',
+            tone: 'warning',
+          },
+          {
+            label: 'AMC ending in 30 days',
+            count: att?.amcExpiring30,
+            to: '/warranty-expiry?cover=amc&show=due30',
+            tone: 'warning',
+          },
+          {
+            label: 'Custody not yet confirmed',
+            count: summary.data?.assets?.pendingAcknowledgements,
+            to: '/assets?attention=unconfirmed',
+            tone: 'neutral',
+          },
+        ]}
+      />
+    </Card>
   );
 
   return (
@@ -365,124 +398,192 @@ function TeamDashboard() {
       {team.isPending || tickets.isPending ? (
         <Loading label="Loading your team…" />
       ) : (
-        <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatTile
-              label="Team assets"
-              value={plain(teamAssets)}
-              detail="Owned by your team"
-              to="/assets"
-            />
-            <StatTile
-              label="Maintenance due"
-              value={plain((mnt?.overdue ?? 0) + (mnt?.dueThisWeek ?? 0))}
-              detail={mnt?.overdue ? `${mnt.overdue} overdue` : 'This week'}
-              to="/maintenance"
-            />
-            <StatTile
-              label="Open tickets"
-              value={plain(open.length)}
-              detail={`${unowned.length} without an owner`}
-              to="/tickets"
-            />
-            <StatTile
-              label="Assigned to you"
-              value={plain(mine.length)}
-              detail="Tickets you own"
-              to="/tickets"
-            />
-          </div>
-
-          <div className="grid gap-6 lg:grid-cols-5">
-            <Card title="Team assets by status" className="lg:col-span-3">
-              <BarList
-                valueLabel="Assets"
-                empty="Your team has no assets yet"
-                items={[...statusTotals.entries()].map(([status, count]) => ({
-                  label: status,
-                  value: count,
-                  note: teamAssets ? `${Math.round((count / teamAssets) * 100)}%` : undefined,
-                  to: `/assets?status=${encodeURIComponent(status)}`,
-                }))}
-              />
-            </Card>
-            {needsAttention}
-          </div>
-
-          <MaintenanceCard maintenance={maintenance.data} />
-          <RegisterCharts />
-          <DashboardExtras />
-
-          {/* Support last: the queue to work from, then the desk's charts. */}
-          <section className="flex flex-col gap-4 border-t border-gray-200 pt-6">
-            <h2 className="text-base font-semibold text-navy-900">Support desk</h2>
-            <Card
-              title="Support queue"
-              action={
-                <Link
+        <DashboardTabs
+          overview={
+            <>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <StatTile
+                  label="Team assets"
+                  value={plain(teamAssets)}
+                  detail="Owned by your team"
+                  to="/assets"
+                />
+                <StatTile
+                  label="Maintenance due"
+                  value={plain((mnt?.overdue ?? 0) + (mnt?.dueThisWeek ?? 0))}
+                  detail={mnt?.overdue ? `${mnt.overdue} overdue` : 'This week'}
+                  to="/maintenance"
+                />
+                <StatTile
+                  label="Open tickets"
+                  value={plain(open.length)}
+                  detail={`${unowned.length} without an owner`}
                   to="/tickets"
-                  className="text-xs font-medium text-navy-700 no-underline hover:underline"
+                />
+                <StatTile
+                  label="Assigned to you"
+                  value={plain(mine.length)}
+                  detail="Tickets you own"
+                  to="/tickets"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <StatTile
+                  label="Checked this year"
+                  value={checkedPct == null ? '—' : `${checkedPct}%`}
+                  detail={
+                    ins?.verified
+                      ? `${plain(ins.verified.never)} never checked`
+                      : 'Photo or stocktake'
+                  }
+                  to="/assets?verified=no"
+                />
+                <StatTile
+                  label="Held by people who left"
+                  value={plain(att?.leftHoldersWithAssets ?? 0)}
+                  detail="Assets to recover"
+                  to="/assets?attention=left_holder"
+                />
+                <StatTile
+                  label="Requests to decide"
+                  value={requests.data ? plain(requests.data.toDecide.length) : '—'}
+                  detail={
+                    requests.data
+                      ? `${plain(requests.data.toFulfil.length)} approved to hand over`
+                      : 'From your team'
+                  }
+                  to="/requests"
+                />
+                <StatTile
+                  label="Custody not confirmed"
+                  value={plain(summary.data?.assets?.pendingAcknowledgements ?? 0)}
+                  detail="Waiting for the holder"
+                  to="/assets?attention=unconfirmed"
+                />
+              </div>
+
+              <div className="grid gap-6 lg:grid-cols-5">
+                <Card title="Team assets by status" className="lg:col-span-3">
+                  <BarList
+                    valueLabel="Assets"
+                    empty="Your team has no assets yet"
+                    items={[...statusTotals.entries()].map(([status, count]) => ({
+                      label: status,
+                      value: count,
+                      note: teamAssets ? `${Math.round((count / teamAssets) * 100)}%` : undefined,
+                      to: `/assets?status=${encodeURIComponent(status)}`,
+                    }))}
+                  />
+                </Card>
+                {needsAttention}
+              </div>
+
+              <div className="grid gap-6 lg:grid-cols-2 [&>*]:h-full">
+                <MaintenanceCard maintenance={maintenance.data} />
+                <Card
+                  title="Who holds the most"
+                  action={
+                    <Link
+                      to="/people?holding=assets"
+                      className="text-xs font-medium text-navy-700 no-underline hover:underline"
+                    >
+                      View all
+                    </Link>
+                  }
                 >
-                  View all
-                </Link>
-              }
-            >
-              <ErrorNotice error={take.error} />
-              {queue.length ? (
-                <ul className="divide-y divide-gray-100">
-                  {queue.map((t) => (
-                    <li key={t.id} className="flex flex-wrap items-center gap-3 py-2.5">
-                      <div className="min-w-0 flex-1">
-                        <Link
-                          to={`/tickets/${t.id}`}
-                          className="block truncate text-sm font-medium text-gray-900 no-underline hover:text-navy-700"
-                        >
-                          {t.subject}
-                        </Link>
-                        <span className="text-xs text-gray-500">
-                          #{t.ticketNumber} · {t.createdAt ? displayDate(t.createdAt) : ''}
-                        </span>
-                      </div>
-                      <Badge
-                        value={priorityTone[t.priority] ?? t.priority}
-                        label={t.priority.toLowerCase()}
-                      />
-                      {t.ownerId ? (
-                        <span className="w-24 text-right text-xs text-gray-500">
-                          {t.ownerId === user?.id ? 'You' : 'Owned'}
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          className={cx(buttonClass('secondary', 'sm'), 'w-24')}
-                          disabled={take.isPending}
-                          onClick={() =>
-                            void take
-                              .mutateAsync({
-                                path: `/tickets/${t.id}/owner`,
-                                method: 'PATCH',
-                                body: { ownerId: user?.id },
-                                version: t.version,
-                              })
-                              .then(
-                                () => tickets.refetch(),
-                                () => undefined,
-                              )
-                          }
-                        >
-                          Take it
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <EmptyChart>No open tickets for your team</EmptyChart>
-              )}
-            </Card>
-            <SupportInsights />
-          </section>
-        </>
+                  <BarList
+                    valueLabel="Assets held"
+                    empty="Nobody holds a team asset yet"
+                    items={(ins?.topHolders ?? []).slice(0, 8).map((h) => ({
+                      label: h.name,
+                      value: h.count,
+                      note: h.department ?? undefined,
+                      to: `/assets?holderId=${h.userId}`,
+                    }))}
+                  />
+                </Card>
+              </div>
+              <RegisterCharts />
+            </>
+          }
+          sections={[
+            {
+              key: 'support',
+              label: 'Support desk',
+              badge: unowned.length || undefined,
+              // The queue to work from, then the desk's charts.
+              content: (
+                <>
+                  <Card
+                    title="Support queue"
+                    action={
+                      <Link
+                        to="/tickets"
+                        className="text-xs font-medium text-navy-700 no-underline hover:underline"
+                      >
+                        View all
+                      </Link>
+                    }
+                  >
+                    <ErrorNotice error={take.error} />
+                    {queue.length ? (
+                      <ul className="divide-y divide-gray-100">
+                        {queue.map((t) => (
+                          <li key={t.id} className="flex flex-wrap items-center gap-3 py-2.5">
+                            <div className="min-w-0 flex-1">
+                              <Link
+                                to={`/tickets/${t.id}`}
+                                className="block truncate text-sm font-medium text-gray-900 no-underline hover:text-navy-700"
+                              >
+                                {t.subject}
+                              </Link>
+                              <span className="text-xs text-gray-500">
+                                #{t.ticketNumber} · {t.createdAt ? displayDate(t.createdAt) : ''}
+                              </span>
+                            </div>
+                            <Badge
+                              value={priorityTone[t.priority] ?? t.priority}
+                              label={t.priority.toLowerCase()}
+                            />
+                            {t.ownerId ? (
+                              <span className="w-24 text-right text-xs text-gray-500">
+                                {t.ownerId === user?.id ? 'You' : 'Owned'}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className={cx(buttonClass('secondary', 'sm'), 'w-24')}
+                                disabled={take.isPending}
+                                onClick={() =>
+                                  void take
+                                    .mutateAsync({
+                                      path: `/tickets/${t.id}/owner`,
+                                      method: 'PATCH',
+                                      body: { ownerId: user?.id },
+                                      version: t.version,
+                                    })
+                                    .then(
+                                      () => tickets.refetch(),
+                                      () => undefined,
+                                    )
+                                }
+                              >
+                                Take it
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <EmptyChart>No open tickets for your team</EmptyChart>
+                    )}
+                  </Card>
+                  <SupportInsights />
+                </>
+              ),
+            },
+          ]}
+        />
       )}
     </div>
   );
@@ -491,50 +592,51 @@ function TeamDashboard() {
 /** Maintenance due soon, for the team dashboard. */
 function MaintenanceCard({ maintenance }: { maintenance?: MaintenanceSummary }) {
   return (
-      <Card
-        title="Maintenance in the next 30 days"
-        action={
-          <Link
-            to="/maintenance"
-            className="text-xs font-medium text-navy-700 no-underline hover:underline"
-          >
-            Open
-          </Link>
-        }
-      >
-        {maintenance?.items.length ? (
-          <ul className="divide-y divide-gray-100">
-            {maintenance.items.slice(0, 6).map((m) => (
-              <li key={m.id} className="flex items-center gap-3 py-2.5 text-sm">
-                <AssetPicture assetId={m.assetId} size={32} />
-                <Link
-                  to={`/assets/${m.assetId}`}
-                  className="font-medium text-navy-700 no-underline hover:underline"
-                >
-                  {m.assetCode}
-                </Link>
-                <span className="flex-1 truncate text-gray-700">{m.title}</span>
-                <span
-                  className={cx(
-                    'text-xs',
-                    m.daysUntilDue < 0 ? 'font-medium text-red-700' : 'text-gray-500',
-                  )}
-                >
-                  {m.daysUntilDue < 0
-                    ? `${-m.daysUntilDue}d overdue`
-                    : displayDate(m.nextDue)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <EmptyChart>Nothing due in the next 30 days</EmptyChart>
-        )}
-      </Card>
+    <Card
+      title="Maintenance in the next 30 days"
+      action={
+        <Link
+          to="/maintenance"
+          className="text-xs font-medium text-navy-700 no-underline hover:underline"
+        >
+          Open
+        </Link>
+      }
+    >
+      {maintenance?.items.length ? (
+        <ul className="divide-y divide-gray-100">
+          {maintenance.items.slice(0, 6).map((m) => (
+            <li key={m.id} className="flex items-center gap-3 py-2.5 text-sm">
+              <AssetPicture assetId={m.assetId} size={32} />
+              <Link
+                to={`/assets/${m.assetId}`}
+                className="font-medium text-navy-700 no-underline hover:underline"
+              >
+                {m.assetCode}
+              </Link>
+              <span className="flex-1 truncate text-gray-700">{m.title}</span>
+              <span
+                className={cx(
+                  'text-xs',
+                  m.daysUntilDue < 0 ? 'font-medium text-red-700' : 'text-gray-500',
+                )}
+              >
+                {m.daysUntilDue < 0 ? `${-m.daysUntilDue}d overdue` : displayDate(m.nextDue)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <EmptyChart>Nothing due in the next 30 days</EmptyChart>
+      )}
+    </Card>
   );
 }
 
-/** Everyone else: their equipment, anything to confirm, and their own support requests. */
+/**
+ * Everyone else (employees): not a dashboard, just what they need. Items to confirm, the
+ * equipment they hold and their own support requests, on one page with no tabs or charts.
+ */
 function EmployeeDashboard() {
   const { user } = useSession();
   const summary = useSummary();
@@ -622,7 +724,7 @@ function EmployeeDashboard() {
         />
       </div>
 
-      <div className="grid gap-6">
+      <div className="grid gap-6 lg:grid-cols-2 [&>*]:h-full">
         <Card
           title="Your equipment"
           action={
@@ -664,8 +766,6 @@ function EmployeeDashboard() {
             <EmptyChart>No equipment is assigned to you yet</EmptyChart>
           )}
         </Card>
-        <DashboardExtras />
-        {/* Support last, as on every dashboard. */}
         <Card
           title="Your support requests"
           action={

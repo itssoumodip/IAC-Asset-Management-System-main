@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { usePages } from '../hooks';
@@ -7,7 +7,14 @@ import { can, useSession } from '../session';
 import { fetchAllPages } from '../transfer-files';
 import type { User } from '../types';
 import { Card, ColumnChart, EmptyChart } from './charts';
-import { ColumnFilter, FilterChips, FiltersButton, fromList, toList, type FilterGroup } from './ColumnFilter';
+import {
+  ColumnFilter,
+  FilterChips,
+  FiltersButton,
+  fromList,
+  toList,
+  type FilterGroup,
+} from './ColumnFilter';
 import { locationLabel, referenceOptions, useReferences } from './References';
 import {
   Empty,
@@ -17,6 +24,7 @@ import {
   PageTitle,
   Panel,
   PersonChip,
+  Select,
   buttonClass,
   cx,
   displayDate,
@@ -25,6 +33,7 @@ import {
   tableWrapClass,
 } from './ui';
 import { AssetPicture } from './AssetPicture';
+import { useDashboardYear } from './dashboard-year';
 
 /*
  * Warranty, AMC and insurance registers. Built for large registers: the server counts (summary)
@@ -73,7 +82,10 @@ type Cover = 'warranty' | 'amc' | 'insurance';
 type StateCounts = Record<CoverState, number>;
 
 export interface CareSummary {
+  /** Physical pieces (61 chairs count 61), like the dashboards. */
   total: number;
+  /** Register rows (one per record); the register below lists these. */
+  records?: number;
   warranty: StateCounts | null;
   amc: StateCounts | null;
   insurance: StateCounts | null;
@@ -101,17 +113,81 @@ export function canSeeInsurance(user: User | undefined) {
   );
 }
 
-const SUMMARY_PATH = { warranty: '/reports/warranty-expiry/summary', insurance: '/insurance/summary' } as const;
+const SUMMARY_PATH = {
+  warranty: '/reports/warranty-expiry/summary',
+  insurance: '/insurance/summary',
+} as const;
 const LIST_PATH = { warranty: '/reports/warranty-expiry', insurance: '/insurance' } as const;
 
-/** Counts for one register (cached for the session's usual 20 seconds and shared by every panel). */
-export function useCareSummary(page: 'warranty' | 'insurance', enabled = true) {
+/**
+ * Counts for one register (cached for the session's usual 20 seconds and shared by every panel).
+ * `teams` (comma-separated ids) narrows every count to those teams; the team list stays whole.
+ */
+export function useCareSummary(page: 'warranty' | 'insurance', enabled = true, teams = '') {
   return useQuery({
-    queryKey: ['asset-care', 'summary', page],
-    queryFn: ({ signal }) => api<CareSummary>(SUMMARY_PATH[page], { signal }),
+    queryKey: ['asset-care', 'summary', page, teams],
+    queryFn: ({ signal }) =>
+      api<CareSummary>(
+        `${SUMMARY_PATH[page]}${teams ? `?${new URLSearchParams({ teamId: teams })}` : ''}`,
+        { signal },
+      ),
     enabled,
     retry: false,
+    // Switching team keeps the old counts on screen until the new ones arrive.
+    placeholderData: keepPreviousData,
   });
+}
+
+/**
+ * Page-level team picker. It writes the same `team` filter as the Team column funnel, so the
+ * counts, charts and register all follow it.
+ */
+function TeamPicker({
+  id,
+  teams,
+  params,
+  write,
+}: {
+  id: string;
+  teams: CareSummary['teams'];
+  params: URLSearchParams;
+  write: (changes: Record<string, string>) => void;
+}) {
+  if (teams.length < 2) return null;
+  const picked = toList(params.get('team'));
+  const value = picked.length === 1 ? picked[0]! : picked.length ? 'several' : '';
+  return (
+    <div className="w-full sm:w-64">
+      <Select
+        label="Team"
+        htmlFor={id}
+        value={value}
+        onChange={(v) => (v === 'several' ? undefined : write({ team: v }))}
+        menuAlign="end"
+        options={[
+          { value: '', label: 'All teams' },
+          ...(picked.length > 1
+            ? [{ value: 'several', label: `${picked.length} teams chosen`, disabled: true }]
+            : []),
+          ...teams.map((t) => ({ value: t.id, label: `${t.name} (${plain(t.assets)})` })),
+        ]}
+      />
+    </div>
+  );
+}
+
+/** "In your view", or the chosen team's name, plus the register rows when pieces differ. */
+function viewWord(s: CareSummary | undefined, params: URLSearchParams) {
+  const teams = s?.teams ?? [];
+  const picked = toList(params.get('team'));
+  const where = !picked.length
+    ? 'Pieces in your view'
+    : picked.length > 1
+      ? `Pieces in ${picked.length} teams`
+      : (teams.find((t) => t.id === picked[0])?.name ?? 'The chosen team');
+  return s?.records != null && s.records !== s.total
+    ? `${where} · ${plain(s.records)} records`
+    : where;
 }
 
 /* ---------------------------------------------------------------- states */
@@ -141,7 +217,11 @@ export const dotTone: Record<CoverState, string> = {
   none: 'bg-gray-300',
 };
 
-function stateOf(days: number | null | undefined, date: string | null | undefined, applies = true): CoverState {
+function stateOf(
+  days: number | null | undefined,
+  date: string | null | undefined,
+  applies = true,
+): CoverState {
   if (!applies) return 'none';
   if (!date || days == null) return 'missing';
   if (days < 0) return 'expired';
@@ -236,10 +316,15 @@ function SnapTile({
       )}
     >
       <span className="flex items-center gap-1.5 text-xs font-medium text-gray-500">
-        {state !== 'all' ? <span className={cx('size-2 rounded-full', dotTone[state])} aria-hidden="true" /> : null}
+        {state !== 'all' ? (
+          <span className={cx('size-2 rounded-full', dotTone[state])} aria-hidden="true" />
+        ) : null}
         {label}
       </span>
-      <strong data-count className="mt-1 text-2xl leading-tight font-semibold tracking-tight text-navy-900 tabular-nums">
+      <strong
+        data-count
+        className="mt-1 text-2xl leading-tight font-semibold tracking-tight text-navy-900 tabular-nums"
+      >
         {value}
       </strong>
       {detail ? <span className="mt-0.5 text-xs text-gray-500">{detail}</span> : null}
@@ -249,7 +334,11 @@ function SnapTile({
 
 function Custodian({ row }: { row: CareRow }) {
   if (!row.custodian)
-    return <span className="text-sm text-gray-400">{row.status === 'In Store' ? 'In store' : 'Not assigned'}</span>;
+    return (
+      <span className="text-sm text-gray-400">
+        {row.status === 'In Store' ? 'In store' : 'Not assigned'}
+      </span>
+    );
   const c = row.custodian;
   return (
     <div className="flex flex-col items-start gap-0.5">
@@ -273,18 +362,25 @@ function AssetCell({ row }: { row: CareRow }) {
     <div className="flex min-w-56 items-center gap-3">
       <AssetPicture assetId={row.id} />
       <div className="flex min-w-0 flex-col">
-      <Link to={`/assets/${row.id}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
-        {row.assetCode}
-      </Link>
-      <span className="truncate text-sm text-gray-900">{name}</span>
-      <span className="text-xs text-gray-500">{row.assetType || row.category}</span>
+        <Link
+          to={`/assets/${row.id}`}
+          className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline"
+        >
+          {row.assetCode}
+        </Link>
+        <span className="truncate text-sm text-gray-900">{name}</span>
+        <span className="text-xs text-gray-500">{row.assetType || row.category}</span>
       </div>
     </div>
   );
 }
 
 /** Downloads rows as a CSV file (opens in Excel). */
-function downloadCsv(name: string, headers: string[], rows: (string | number | null | undefined)[][]) {
+function downloadCsv(
+  name: string,
+  headers: string[],
+  rows: (string | number | null | undefined)[][],
+) {
   const cell = (v: string | number | null | undefined) => {
     const s = v == null ? '' : String(v);
     return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
@@ -327,7 +423,12 @@ function useRegisterFilters() {
 }
 
 /** Column filter keys in the address → the list API's parameters. */
-const CARE_FILTERS = { show: 'show', team: 'teamId', type: 'assetType', loc: 'locationId' } as const;
+const CARE_FILTERS = {
+  show: 'show',
+  team: 'teamId',
+  type: 'assetType',
+  loc: 'locationId',
+} as const;
 type CareFilterKey = keyof typeof CARE_FILTERS;
 
 /**
@@ -344,12 +445,25 @@ function useCareColumns(
   const refs = useReferences();
   const picked = (key: CareFilterKey) => toList(params.get(key));
   const groups: FilterGroup[] = [
-    { key: 'show', title: coverTitle, options: states.map((s) => ({ value: s, label: STATE_WORDS[s] })), selected: picked('show') },
-    { key: 'team', title: 'Team', options: teams.map((t) => ({ value: t.id, label: `${t.name} (${plain(t.assets)})` })), selected: picked('team') },
+    {
+      key: 'show',
+      title: coverTitle,
+      options: states.map((s) => ({ value: s, label: STATE_WORDS[s] })),
+      selected: picked('show'),
+    },
+    {
+      key: 'team',
+      title: 'Team',
+      options: teams.map((t) => ({ value: t.id, label: `${t.name} (${plain(t.assets)})` })),
+      selected: picked('team'),
+    },
     {
       key: 'type',
       title: 'Subcategory',
-      options: referenceOptions(refs.data, 'ASSET_TYPE').map((v) => ({ value: v.code, label: v.label })),
+      options: referenceOptions(refs.data, 'ASSET_TYPE').map((v) => ({
+        value: v.code,
+        label: v.label,
+      })),
       selected: picked('type'),
     },
     {
@@ -371,16 +485,26 @@ function useCareColumns(
   return {
     /** Parameters for the list API. */
     api: Object.fromEntries(
-      (Object.keys(CARE_FILTERS) as CareFilterKey[]).map((k) => [CARE_FILTERS[k], params.get(k) || undefined]),
+      (Object.keys(CARE_FILTERS) as CareFilterKey[]).map((k) => [
+        CARE_FILTERS[k],
+        params.get(k) || undefined,
+      ]),
     ) as Record<string, string | undefined>,
     active: groups.some((g) => g.selected.length),
     funnel: (key: CareFilterKey) => (
-      <ColumnFilter title={group(key).title} options={group(key).options} selected={group(key).selected} onApply={(v) => apply({ [key]: v })} />
+      <ColumnFilter
+        title={group(key).title}
+        options={group(key).options}
+        selected={group(key).selected}
+        onApply={(v) => apply({ [key]: v })}
+      />
     ),
     chips: (
       <FilterChips
         groups={groups}
-        onRemove={(key, value) => apply({ [key]: group(key as CareFilterKey).selected.filter((v) => v !== value) })}
+        onRemove={(key, value) =>
+          apply({ [key]: group(key as CareFilterKey).selected.filter((v) => v !== value) })
+        }
         onClearAll={() => write({ show: '', team: '', type: '', loc: '', q: '' })}
       />
     ),
@@ -427,8 +551,8 @@ function FilterRow({
 export function WarrantyExpiry() {
   const { user } = useSession();
   const canEdit = can(user, 'asset.edit');
-  const summary = useCareSummary('warranty');
   const { params, set, write, search, setSearch } = useRegisterFilters();
+  const summary = useCareSummary('warranty', true, params.get('team') ?? '');
   const kind: 'warranty' | 'amc' = params.get('cover') === 'amc' ? 'amc' : 'warranty';
   // One state chosen = the tile it matches is highlighted; several = chosen in the funnel.
   const showList = toList(params.get('show')) as CoverState[];
@@ -437,7 +561,9 @@ export function WarrantyExpiry() {
     params,
     write,
     summary.data?.teams ?? [],
-    kind === 'amc' ? ['expired', 'due30', 'due90', 'active', 'missing', 'none'] : ['expired', 'due30', 'due90', 'active', 'missing'],
+    kind === 'amc'
+      ? ['expired', 'due30', 'due90', 'active', 'missing', 'none']
+      : ['expired', 'due30', 'due90', 'active', 'missing'],
     kind === 'amc' ? 'AMC' : 'Warranty',
   );
   const filters = { cover: kind, ...columns.api, q: params.get('q') || undefined };
@@ -459,7 +585,18 @@ export function WarrantyExpiry() {
       const all = await fetchAllPages<CareRow>(LIST_PATH.warranty, filters);
       downloadCsv(
         kind === 'amc' ? 'amc-register' : 'warranty-register',
-        ['Asset', 'Name', 'Type', 'Team', 'Held by', 'Location', 'Warranty ends', 'Warranty status', 'AMC ends', 'AMC status'],
+        [
+          'Asset',
+          'Name',
+          'Type',
+          'Team',
+          'Held by',
+          'Location',
+          'Warranty ends',
+          'Warranty status',
+          'AMC ends',
+          'AMC status',
+        ],
         all.map((r) => [
           r.assetCode,
           [r.manufacturer, r.model].filter(Boolean).join(' ') || r.description,
@@ -480,7 +617,12 @@ export function WarrantyExpiry() {
     }
   }
 
-  const tile = (state: CoverState | 'all', label: string, value: number | undefined, detail: string) => (
+  const tile = (
+    state: CoverState | 'all',
+    label: string,
+    value: number | undefined,
+    detail: string,
+  ) => (
     <SnapTile
       label={label}
       value={plain(value)}
@@ -498,18 +640,30 @@ export function WarrantyExpiry() {
         title="Warranty & AMC"
         description="A warranty is the maker's free repair promise; an AMC (annual maintenance contract) is a paid service contract. See what has ended, what ends soon and what is missing, then open an asset to update it."
         action={
-          <button type="button" className={buttonClass('secondary')} onClick={() => void exportRows()} disabled={exporting || !rows.length}>
+          <button
+            type="button"
+            className={buttonClass('secondary')}
+            onClick={() => void exportRows()}
+            disabled={exporting || !rows.length}
+          >
             {exporting ? 'Preparing…' : 'Export CSV'}
           </button>
         }
       />
-      <ErrorNotice error={summary.error ?? list.error ?? exportError} retry={() => void summary.refetch()} />
+      <ErrorNotice
+        error={summary.error ?? list.error ?? exportError}
+        retry={() => void summary.refetch()}
+      />
       {summary.isPending ? (
         <Loading label="Loading warranty and AMC…" />
       ) : (
         <div className="flex flex-col gap-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div role="tablist" aria-label="Cover type" className="inline-flex max-w-full flex-wrap rounded-lg border border-gray-200 bg-white p-1">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label="Cover type"
+              className="inline-flex max-w-full flex-wrap rounded-lg border border-gray-200 bg-white p-1"
+            >
               {(['warranty', 'amc'] as const).map((k) => (
                 <button
                   key={k}
@@ -527,29 +681,40 @@ export function WarrantyExpiry() {
                 </button>
               ))}
             </div>
-            <p className="text-sm text-gray-500">
-              {needs
-                ? `${plural(needs, 'asset')} need${needs === 1 ? 's' : ''} attention: ${plain(counts?.expired)} ended, ${plain(counts?.due30)} ending within 30 days.`
-                : `No ${word.toLowerCase()} ends in the next 30 days.`}{' '}
-              {otherNeeds ? `${kind === 'amc' ? 'Warranty' : 'AMC'}: ${plain(otherNeeds)} need attention.` : ''}
-            </p>
+            <TeamPicker id="warranty-team" teams={s?.teams ?? []} params={params} write={write} />
           </div>
+          <p className="m-0 text-sm text-gray-500">
+            {needs
+              ? `${plural(needs, 'asset')} need${needs === 1 ? 's' : ''} attention: ${plain(counts?.expired)} ended, ${plain(counts?.due30)} ending within 30 days.`
+              : `No ${word.toLowerCase()} ends in the next 30 days.`}{' '}
+            {otherNeeds
+              ? `${kind === 'amc' ? 'Warranty' : 'AMC'}: ${plain(otherNeeds)} need attention.`
+              : ''}
+          </p>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-            {tile('all', 'All assets', s?.total, 'In your view')}
+            {tile('all', 'All assets', s?.total, viewWord(s, params))}
             {tile('expired', 'Expired', counts?.expired, `${word} has ended`)}
             {tile('due30', 'Within 30 days', counts?.due30, 'Renew or plan now')}
             {tile('due90', 'In 31–90 days', counts?.due90, 'Coming up')}
             {tile('active', 'Covered', counts?.active, 'More than 90 days left')}
             {kind === 'amc'
-              ? tile('none', 'No AMC', counts?.none, `${plain(counts?.missing)} have AMC but no date`)
+              ? tile(
+                  'none',
+                  'No AMC',
+                  counts?.none,
+                  `${plain(counts?.missing)} have AMC but no date`,
+                )
               : tile('missing', 'Not recorded', counts?.missing, 'Add the end date')}
           </div>
 
           <Card title={`${word} ending in the next 12 months`}>
             <ColumnChart
               items={(s?.months ?? []).map((m) => ({
-                label: new Date(m.month).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' }),
+                label: new Date(m.month).toLocaleDateString('en-IN', {
+                  month: 'short',
+                  year: '2-digit',
+                }),
                 value: kind === 'amc' ? m.amc : m.warranty,
               }))}
               format={(v) => plural(v, 'asset')}
@@ -601,10 +766,18 @@ export function WarrantyExpiry() {
                             <Custodian row={r} />
                           </td>
                           <td>
-                            <CoverCell state={warrantyState(r)} date={r.warrantyExpiry} days={r.warrantyDaysRemaining} />
+                            <CoverCell
+                              state={warrantyState(r)}
+                              date={r.warrantyExpiry}
+                              days={r.warrantyDaysRemaining}
+                            />
                           </td>
                           <td>
-                            <CoverCell state={amcState(r)} date={r.amcExpiry} days={r.amcDaysRemaining} />
+                            <CoverCell
+                              state={amcState(r)}
+                              date={r.amcExpiry}
+                              days={r.amcDaysRemaining}
+                            />
                           </td>
                           <td>{r.owningTeam ?? '—'}</td>
                           <td className="max-w-56 text-sm text-gray-600">{r.location ?? '—'}</td>
@@ -624,7 +797,11 @@ export function WarrantyExpiry() {
                     </tbody>
                   </table>
                 </div>
-                <LoadMore available={list.hasNextPage} loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()} />
+                <LoadMore
+                  available={list.hasNextPage}
+                  loading={list.isFetchingNextPage}
+                  onClick={() => void list.fetchNextPage()}
+                />
               </>
             ) : (
               <Empty title="Nothing matches">Try another filter or clear the search.</Empty>
@@ -640,11 +817,17 @@ export function WarrantyExpiry() {
 
 export function Insurance() {
   const { user } = useSession();
-  const summary = useCareSummary('insurance');
   const { params, set, write, search, setSearch } = useRegisterFilters();
+  const summary = useCareSummary('insurance', true, params.get('team') ?? '');
   const showList = toList(params.get('show')) as CoverState[];
   const show = showList.length === 1 ? showList[0]! : ('' as CoverState | '');
-  const columns = useCareColumns(params, write, summary.data?.teams ?? [], ['expired', 'due30', 'due90', 'active', 'missing'], 'Cover');
+  const columns = useCareColumns(
+    params,
+    write,
+    summary.data?.teams ?? [],
+    ['expired', 'due30', 'due90', 'active', 'missing'],
+    'Cover',
+  );
   const filters = { ...columns.api, q: params.get('q') || undefined };
   const list = usePages<CareRow>(LIST_PATH.insurance, filters);
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
@@ -664,7 +847,20 @@ export function Insurance() {
       const all = await fetchAllPages<CareRow>(LIST_PATH.insurance, filters);
       downloadCsv(
         'insurance-register',
-        ['Asset', 'Name', 'Type', 'Team', 'Held by', 'Location', 'Purchase date', 'Purchase cost', 'Policy number', 'Cover ends', 'Status', 'Repairs'],
+        [
+          'Asset',
+          'Name',
+          'Type',
+          'Team',
+          'Held by',
+          'Location',
+          'Purchase date',
+          'Purchase cost',
+          'Policy number',
+          'Cover ends',
+          'Status',
+          'Repairs',
+        ],
         all.map((r) => [
           r.assetCode,
           [r.manufacturer, r.model].filter(Boolean).join(' ') || r.description,
@@ -687,7 +883,12 @@ export function Insurance() {
     }
   }
 
-  const tile = (state: CoverState | 'all', label: string, value: number | undefined, detail: string) => (
+  const tile = (
+    state: CoverState | 'all',
+    label: string,
+    value: number | undefined,
+    detail: string,
+  ) => (
     <SnapTile
       label={label}
       value={plain(value)}
@@ -705,18 +906,36 @@ export function Insurance() {
         title="Insurance"
         description="Insurance pays to repair or replace an asset if it is stolen, damaged or lost. Each asset should carry its policy number and the date its cover ends, so cover can be renewed before it lapses."
         action={
-          <button type="button" className={buttonClass('secondary')} onClick={() => void exportRows()} disabled={exporting || !rows.length}>
+          <button
+            type="button"
+            className={buttonClass('secondary')}
+            onClick={() => void exportRows()}
+            disabled={exporting || !rows.length}
+          >
             {exporting ? 'Preparing…' : 'Export CSV'}
           </button>
         }
       />
-      <ErrorNotice error={summary.error ?? list.error ?? exportError} retry={() => void summary.refetch()} />
+      <ErrorNotice
+        error={summary.error ?? list.error ?? exportError}
+        retry={() => void summary.refetch()}
+      />
       {summary.isPending ? (
         <Loading label="Loading insurance…" />
       ) : (
         <div className="flex flex-col gap-6">
+          {(s?.teams.length ?? 0) > 1 ? (
+            <div className="flex justify-end">
+              <TeamPicker
+                id="insurance-team"
+                teams={s?.teams ?? []}
+                params={params}
+                write={write}
+              />
+            </div>
+          ) : null}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-            {tile('all', 'All assets', s?.total, 'In your view')}
+            {tile('all', 'All assets', s?.total, viewWord(s, params))}
             {tile('active', 'Insured', c?.active, 'More than 90 days of cover')}
             {tile('due30', 'Renew within 30 days', c?.due30, 'Cover ends soon')}
             {tile('due90', 'Renew in 31–90 days', c?.due90, 'Plan the renewal')}
@@ -735,26 +954,55 @@ export function Insurance() {
                 </div>
                 <div>
                   <dt className="text-xs text-gray-500">Without cover</dt>
-                  <dd className="mt-0.5 text-lg font-semibold text-red-700 tabular-nums">{plain(uncovered)}</dd>
+                  <dd className="mt-0.5 text-lg font-semibold text-red-700 tabular-nums">
+                    {plain(uncovered)}
+                  </dd>
                 </div>
                 {s?.value ? (
                   <>
                     <div>
                       <dt className="text-xs text-gray-500">Value insured</dt>
-                      <dd className="mt-0.5 text-lg font-semibold text-navy-900 tabular-nums">{inr(s.value.insured)}</dd>
+                      <dd className="mt-0.5 text-lg font-semibold text-navy-900 tabular-nums">
+                        {inr(s.value.insured)}
+                      </dd>
                     </div>
                     <div>
                       <dt className="text-xs text-gray-500">Value at risk (no cover)</dt>
-                      <dd className="mt-0.5 text-lg font-semibold text-red-700 tabular-nums">{inr(s.value.atRisk)}</dd>
+                      <dd className="mt-0.5 text-lg font-semibold text-red-700 tabular-nums">
+                        {inr(s.value.atRisk)}
+                      </dd>
                     </div>
                   </>
                 ) : null}
               </dl>
+              {s?.value?.total ? (
+                // Share of purchase value with live cover: the number Finance watches.
+                <div className="mt-5">
+                  <div className="flex items-baseline justify-between text-xs text-gray-500">
+                    <span>Share of value insured</span>
+                    <span className="font-medium text-gray-900 tabular-nums">
+                      {Math.round((s.value.insured / s.value.total) * 100)}%
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-red-50">
+                    <div
+                      className="h-full rounded-full bg-navy-700"
+                      style={{
+                        width: `${Math.min(100, (s.value.insured / s.value.total) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="mt-1 flex justify-between text-[11px] text-gray-500 tabular-nums">
+                    <span>{inr(s.value.insured)} insured</span>
+                    <span>of {inr(s.value.total)}</span>
+                  </div>
+                </div>
+              ) : null}
               <div className="mt-5 rounded-lg bg-gray-50 px-3 py-2.5 text-xs leading-relaxed text-gray-600">
                 <strong className="block font-semibold text-gray-800">Who looks after this</strong>
-                Finance records the policy number and cover end date on each asset (Edit asset → Insurance). Team
-                leads can see their own team’s cover here and on their dashboard, and raise a renewal with Finance
-                before it ends.
+                Finance records the policy number and cover end date on each asset (Edit asset →
+                Insurance). Team leads can see their own team’s cover here and on their dashboard,
+                and raise a renewal with Finance before it ends.
               </div>
             </Card>
             <Card title="Most valuable assets without cover" className="lg:col-span-3">
@@ -765,7 +1013,10 @@ export function Insurance() {
                   {s.biggestGaps.map((r) => (
                     <li key={r.id} className="flex items-center gap-3 py-2.5 text-sm">
                       <AssetPicture assetId={r.id} size={32} />
-                      <Link to={`/assets/${r.id}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
+                      <Link
+                        to={`/assets/${r.id}`}
+                        className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline"
+                      >
                         {r.assetCode}
                       </Link>
                       <span className="min-w-0 flex-1 truncate text-gray-700">{r.name}</span>
@@ -781,7 +1032,11 @@ export function Insurance() {
 
           <Panel
             title="Insurance register"
-            action={<span className="text-sm text-gray-500">{show ? `${STATE_WORDS[show]} · ` : ''}most urgent and valuable first</span>}
+            action={
+              <span className="text-sm text-gray-500">
+                {show ? `${STATE_WORDS[show]} · ` : ''}most urgent and valuable first
+              </span>
+            }
           >
             <FilterRow
               search={search}
@@ -821,18 +1076,25 @@ export function Insurance() {
                               state={insuranceState(r)}
                               date={r.insuranceExpiry}
                               days={r.insuranceDaysRemaining}
-                              missingLabel={r.insurancePolicyNumber ? 'End date missing' : 'Not insured'}
+                              missingLabel={
+                                r.insurancePolicyNumber ? 'End date missing' : 'Not insured'
+                              }
                             />
                           </td>
                           <td className="font-mono text-xs">{r.insurancePolicyNumber || '—'}</td>
                           {hasCost ? (
-                            <td className="text-right tabular-nums">{r.purchaseCost != null ? inr(r.purchaseCost) : '—'}</td>
+                            <td className="text-right tabular-nums">
+                              {r.purchaseCost != null ? inr(r.purchaseCost) : '—'}
+                            </td>
                           ) : null}
                           <td className="max-w-56 text-sm text-gray-600">{r.location ?? '—'}</td>
                           <td className="text-right tabular-nums">{r.repairCount}</td>
                           {canEdit ? (
                             <td>
-                              <Link to={`/assets/${r.id}/edit`} className={buttonClass('secondary', 'sm')}>
+                              <Link
+                                to={`/assets/${r.id}/edit`}
+                                className={buttonClass('secondary', 'sm')}
+                              >
                                 Update
                               </Link>
                             </td>
@@ -842,7 +1104,11 @@ export function Insurance() {
                     </tbody>
                   </table>
                 </div>
-                <LoadMore available={list.hasNextPage} loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()} />
+                <LoadMore
+                  available={list.hasNextPage}
+                  loading={list.isFetchingNextPage}
+                  onClick={() => void list.fetchNextPage()}
+                />
               </>
             ) : (
               <Empty title="Nothing matches">Try another filter or clear the search.</Empty>
@@ -856,12 +1122,25 @@ export function Insurance() {
 
 /* ------------------------------------------------------- dashboard panel */
 
-function CareRowLink({ to, state, label, count }: { to: string; state: CoverState; label: string; count: number | undefined }) {
+function CareRowLink({
+  to,
+  state,
+  label,
+  count,
+}: {
+  to: string;
+  state: CoverState;
+  label: string;
+  count: number | undefined;
+}) {
   return (
     <li>
       <Link
         to={to}
-        className={cx('flex items-center gap-3 rounded-md px-1 py-2 no-underline hover:bg-gray-50', !count && 'opacity-60')}
+        className={cx(
+          'flex items-center gap-3 rounded-md px-1 py-2 no-underline hover:bg-gray-50',
+          !count && 'opacity-60',
+        )}
       >
         <span className={cx('size-2 shrink-0 rounded-full', dotTone[state])} aria-hidden="true" />
         <span className="flex-1 truncate text-sm text-gray-800">{label}</span>
@@ -871,7 +1150,11 @@ function CareRowLink({ to, state, label, count }: { to: string; state: CoverStat
   );
 }
 
-const coverWord: Record<Cover, string> = { warranty: 'Warranty', amc: 'AMC', insurance: 'Insurance' };
+const coverWord: Record<Cover, string> = {
+  warranty: 'Warranty',
+  amc: 'AMC',
+  insurance: 'Insurance',
+};
 
 /**
  * Dashboard card: warranty, AMC and insurance numbers that need attention, each opening the
@@ -882,13 +1165,20 @@ export function AssetCareCard() {
   const { user } = useSession();
   const seeWarranty = canSeeWarranty(user);
   const seeInsurance = canSeeInsurance(user);
-  const warranty = useCareSummary('warranty', seeWarranty);
-  const insurance = useCareSummary('insurance', seeInsurance);
+  // Follows the dashboard's team picker; every link opens the register for the same team.
+  const { team } = useDashboardYear();
+  const warranty = useCareSummary('warranty', seeWarranty, team);
+  const insurance = useCareSummary('insurance', seeInsurance, team);
+  const withTeam = (path: string) =>
+    team ? `${path}${path.includes('?') ? '&' : '?'}team=${team}` : path;
   if (!seeWarranty && !seeInsurance) return null;
   const w = warranty.data?.warranty;
   const a = warranty.data?.amc;
   const i = insurance.data?.insurance;
-  const next = [...(warranty.data?.soonest ?? []), ...(insurance.data?.soonest.filter((x) => x.cover === 'insurance') ?? [])]
+  const next = [
+    ...(warranty.data?.soonest ?? []),
+    ...(insurance.data?.soonest.filter((x) => x.cover === 'insurance') ?? []),
+  ]
     .filter((x, idx, list) => list.findIndex((y) => y.id === x.id && y.cover === x.cover) === idx)
     .sort((x, y) => x.days - y.days)
     .slice(0, 5);
@@ -904,27 +1194,71 @@ export function AssetCareCard() {
       <ErrorNotice error={warranty.error ?? insurance.error} />
       <div className="grid gap-6 lg:grid-cols-3">
         {seeWarranty ? (
-          <Card title="Warranty & AMC" action={viewLink('/warranty-expiry')}>
+          <Card title="Warranty & AMC" action={viewLink(withTeam('/warranty-expiry'))}>
             {loading ? (
               <Loading />
             ) : (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
                 <div>
-                  <h3 className="mb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">Warranty</h3>
+                  <h3 className="mb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">
+                    Warranty
+                  </h3>
                   <ul>
-                    <CareRowLink to="/warranty-expiry?show=expired" state="expired" label="Expired" count={w?.expired} />
-                    <CareRowLink to="/warranty-expiry?show=due30" state="due30" label="Within 30 days" count={w?.due30} />
-                    <CareRowLink to="/warranty-expiry?show=due90" state="due90" label="In 31–90 days" count={w?.due90} />
-                    <CareRowLink to="/warranty-expiry?show=missing" state="missing" label="Not recorded" count={w?.missing} />
+                    <CareRowLink
+                      to={withTeam('/warranty-expiry?show=expired')}
+                      state="expired"
+                      label="Expired"
+                      count={w?.expired}
+                    />
+                    <CareRowLink
+                      to={withTeam('/warranty-expiry?show=due30')}
+                      state="due30"
+                      label="Within 30 days"
+                      count={w?.due30}
+                    />
+                    <CareRowLink
+                      to={withTeam('/warranty-expiry?show=due90')}
+                      state="due90"
+                      label="In 31–90 days"
+                      count={w?.due90}
+                    />
+                    <CareRowLink
+                      to={withTeam('/warranty-expiry?show=missing')}
+                      state="missing"
+                      label="Not recorded"
+                      count={w?.missing}
+                    />
                   </ul>
                 </div>
                 <div>
-                  <h3 className="mb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">AMC</h3>
+                  <h3 className="mb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">
+                    AMC
+                  </h3>
                   <ul>
-                    <CareRowLink to="/warranty-expiry?cover=amc&show=expired" state="expired" label="Expired" count={a?.expired} />
-                    <CareRowLink to="/warranty-expiry?cover=amc&show=due30" state="due30" label="Within 30 days" count={a?.due30} />
-                    <CareRowLink to="/warranty-expiry?cover=amc&show=due90" state="due90" label="In 31–90 days" count={a?.due90} />
-                    <CareRowLink to="/warranty-expiry?cover=amc&show=missing" state="missing" label="No end date" count={a?.missing} />
+                    <CareRowLink
+                      to={withTeam('/warranty-expiry?cover=amc&show=expired')}
+                      state="expired"
+                      label="Expired"
+                      count={a?.expired}
+                    />
+                    <CareRowLink
+                      to={withTeam('/warranty-expiry?cover=amc&show=due30')}
+                      state="due30"
+                      label="Within 30 days"
+                      count={a?.due30}
+                    />
+                    <CareRowLink
+                      to={withTeam('/warranty-expiry?cover=amc&show=due90')}
+                      state="due90"
+                      label="In 31–90 days"
+                      count={a?.due90}
+                    />
+                    <CareRowLink
+                      to={withTeam('/warranty-expiry?cover=amc&show=missing')}
+                      state="missing"
+                      label="No end date"
+                      count={a?.missing}
+                    />
                   </ul>
                 </div>
               </div>
@@ -932,30 +1266,67 @@ export function AssetCareCard() {
           </Card>
         ) : null}
         {seeInsurance ? (
-          <Card title="Insurance" action={viewLink('/insurance')}>
+          <Card title="Insurance" action={viewLink(withTeam('/insurance'))}>
             {loading ? (
               <Loading />
             ) : (
               <ul>
-                <CareRowLink to="/insurance?show=expired" state="expired" label="Cover expired" count={i?.expired} />
-                <CareRowLink to="/insurance?show=due30" state="due30" label="Renew within 30 days" count={i?.due30} />
-                <CareRowLink to="/insurance?show=due90" state="due90" label="Renew in 31–90 days" count={i?.due90} />
-                <CareRowLink to="/insurance?show=missing" state="missing" label="Not insured" count={i?.missing} />
-                <CareRowLink to="/insurance?show=active" state="active" label="Insured" count={i?.active} />
+                <CareRowLink
+                  to={withTeam('/insurance?show=expired')}
+                  state="expired"
+                  label="Cover expired"
+                  count={i?.expired}
+                />
+                <CareRowLink
+                  to={withTeam('/insurance?show=due30')}
+                  state="due30"
+                  label="Renew within 30 days"
+                  count={i?.due30}
+                />
+                <CareRowLink
+                  to={withTeam('/insurance?show=due90')}
+                  state="due90"
+                  label="Renew in 31–90 days"
+                  count={i?.due90}
+                />
+                <CareRowLink
+                  to={withTeam('/insurance?show=missing')}
+                  state="missing"
+                  label="Not insured"
+                  count={i?.missing}
+                />
+                <CareRowLink
+                  to={withTeam('/insurance?show=active')}
+                  state="active"
+                  label="Insured"
+                  count={i?.active}
+                />
               </ul>
             )}
           </Card>
         ) : null}
-        <Card title="Ending in the next 90 days" className={seeWarranty && seeInsurance ? '' : 'lg:col-span-2'}>
+        <Card
+          title="Ending in the next 90 days"
+          className={seeWarranty && seeInsurance ? '' : 'lg:col-span-2'}
+        >
           {loading ? (
             <Loading />
           ) : next.length ? (
             <ul className="divide-y divide-gray-100">
               {next.map((x) => (
                 <li key={`${x.id}-${x.cover}`} className="flex items-center gap-3 py-2.5 text-sm">
-                  <span className={cx('size-2 shrink-0 rounded-full', dotTone[x.days <= 30 ? 'due30' : 'due90'])} aria-hidden="true" />
+                  <span
+                    className={cx(
+                      'size-2 shrink-0 rounded-full',
+                      dotTone[x.days <= 30 ? 'due30' : 'due90'],
+                    )}
+                    aria-hidden="true"
+                  />
                   <AssetPicture assetId={x.id} size={32} />
-                  <Link to={`/assets/${x.id}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
+                  <Link
+                    to={`/assets/${x.id}`}
+                    className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline"
+                  >
                     {x.assetCode}
                   </Link>
                   <span className="flex-1 truncate text-gray-700">{coverWord[x.cover]}</span>

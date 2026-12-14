@@ -1,7 +1,14 @@
 import { ForbiddenException } from '@nestjs/common';
 import { z } from 'zod';
 import { Db } from './db';
-import { LIVE_ASSET, assetScope, filterList, isIdOrNone, locationClause, parse } from './domain-helpers';
+import {
+  LIVE_ASSET,
+  assetScope,
+  filterList,
+  isIdOrNone,
+  locationClause,
+  parse,
+} from './domain-helpers';
 import { LOCATION_PATHS_SQL } from './locations';
 import { WRITE_OFF_STATUSES, can, type Action } from './policy';
 import { assetFieldRestrictions, stripHiddenFields } from './role-field';
@@ -76,17 +83,28 @@ async function careScope(db: Db, actor: Actor, globalActions: Action[]): Promise
 
 // Column filters take one value or several, comma-separated (like the asset catalog).
 const listOf = (max: number, ok: (v: string) => boolean, message: string) =>
-  z.string().max(max).refine((v) => filterList(v).every(ok), message).optional();
+  z
+    .string()
+    .max(max)
+    .refine((v) => filterList(v).every(ok), message)
+    .optional();
 const listQuery = z
   .object({
     cover: z.enum(['warranty', 'amc', 'insurance']).optional(),
-    show: listOf(200, (v) => (COVER_STATES as readonly string[]).includes(v), 'Invalid cover state'),
+    show: listOf(
+      200,
+      (v) => (COVER_STATES as readonly string[]).includes(v),
+      'Invalid cover state',
+    ),
     teamId: listOf(3800, (v) => z.string().uuid().safeParse(v).success, 'Invalid team'),
     assetType: listOf(4000, (v) => v.length <= 100, 'Invalid subcategory'),
     locationId: listOf(3800, isIdOrNone, 'Invalid location'),
     q: z.string().trim().max(100).optional(),
     limit: z.coerce.number().int().min(1).max(100).optional(),
-    cursor: z.string().regex(/^\d{1,7}$/).optional(),
+    cursor: z
+      .string()
+      .regex(/^\d{1,7}$/)
+      .optional(),
   })
   .strict();
 
@@ -95,7 +113,13 @@ const listQuery = z
  * ended first), ending soon (soonest first), not recorded, then covered. For insurance the most
  * valuable assets come first within each group, since that is where a gap costs most.
  */
-export async function assetCarePage(db: Db, actor: Actor, globalActions: Action[], query: unknown, defaultCover: Cover) {
+export async function assetCarePage(
+  db: Db,
+  actor: Actor,
+  globalActions: Action[],
+  query: unknown,
+  defaultCover: Cover,
+) {
   const p = parse(listQuery, query ?? {});
   const cover = p.cover ?? defaultCover;
   const s = await careScope(db, actor, globalActions);
@@ -230,13 +254,35 @@ export async function assetCarePage(db: Db, actor: Actor, globalActions: Action[
  * end dates, missing details, value covered and at risk, age of the fleet and the teams in view.
  * A count built on a field the viewer may not see comes back as null.
  */
-export async function assetCareSummary(db: Db, actor: Actor, globalActions: Action[]) {
-  const s = await careScope(db, actor, globalActions);
+const summaryQuery = z
+  .object({ teamId: listOf(3800, (v) => z.string().uuid().safeParse(v).success, 'Invalid team') })
+  .strict();
+
+export async function assetCareSummary(
+  db: Db,
+  actor: Actor,
+  globalActions: Action[],
+  query: unknown = {},
+) {
+  const p = parse(summaryQuery, query ?? {});
+  const scope = await careScope(db, actor, globalActions);
+  // The team picker narrows every count; the list of teams to pick from stays whole.
+  const picked = filterList(p.teamId);
+  const s: Scope = picked.length
+    ? {
+        ...scope,
+        values: [...scope.values, picked],
+        where: `${scope.where} AND a.owning_team_id = ANY($${scope.values.length + 1}::uuid[])`,
+      }
+    : scope;
   const sees = (field: string) => !s.hidden.has(field);
   const covers = (['warranty', 'amc', 'insurance'] as const).filter((c) => sees(DATE_FIELD[c]));
   const counts = covers
     .flatMap((c) =>
-      COVER_STATES.map((st) => `count(*) FILTER (WHERE ${STATE_SQL[c]} = '${st}')::int AS ${c}_${st}`),
+      COVER_STATES.map(
+        (st) =>
+          `coalesce(sum(coalesce(a.pieces, 1)) FILTER (WHERE ${STATE_SQL[c]} = '${st}'), 0)::int AS ${c}_${st}`,
+      ),
     )
     .join(',\n');
   const base = `FROM assets a WHERE ${s.where}`;
@@ -245,19 +291,23 @@ export async function assetCareSummary(db: Db, actor: Actor, globalActions: Acti
 
   const [[totals], months, soonest, teams, gaps, repaired] = await Promise.all([
     db.query(
-      `SELECT count(*)::int AS total
+      `SELECT coalesce(sum(coalesce(a.pieces, 1)), 0)::int AS total, count(*)::int AS records
               ${counts ? `,${counts}` : ''},
               count(*) FILTER (WHERE a.purchase_date IS NULL)::int AS no_date,
               count(*) FILTER (WHERE a.location_id IS NULL)::int AS no_location,
-              ${cost ? `count(*) FILTER (WHERE a.purchase_cost IS NULL)::int AS no_cost,
+              ${
+                cost
+                  ? `count(*) FILTER (WHERE a.purchase_cost IS NULL)::int AS no_cost,
               coalesce(sum(a.purchase_cost),0)::float8 AS value_total,
-              coalesce(sum(a.purchase_cost) FILTER (WHERE ${insuredCover}),0)::float8 AS value_insured,` : ''}
-              count(*) FILTER (WHERE a.purchase_date > ${today} - 365)::int AS age_0,
-              count(*) FILTER (WHERE a.purchase_date <= ${today} - 365 AND a.purchase_date > ${today} - 730)::int AS age_1,
-              count(*) FILTER (WHERE a.purchase_date <= ${today} - 730 AND a.purchase_date > ${today} - 1095)::int AS age_2,
-              count(*) FILTER (WHERE a.purchase_date <= ${today} - 1095 AND a.purchase_date > ${today} - 1461)::int AS age_3,
-              count(*) FILTER (WHERE a.purchase_date <= ${today} - 1461 AND a.purchase_date > ${today} - 1826)::int AS age_4,
-              count(*) FILTER (WHERE a.purchase_date <= ${today} - 1826)::int AS age_5
+              coalesce(sum(a.purchase_cost) FILTER (WHERE ${insuredCover}),0)::float8 AS value_insured,`
+                  : ''
+              }
+              coalesce(sum(coalesce(a.pieces, 1)) FILTER (WHERE a.purchase_date > ${today} - 365), 0)::int AS age_0,
+              coalesce(sum(coalesce(a.pieces, 1)) FILTER (WHERE a.purchase_date <= ${today} - 365 AND a.purchase_date > ${today} - 730), 0)::int AS age_1,
+              coalesce(sum(coalesce(a.pieces, 1)) FILTER (WHERE a.purchase_date <= ${today} - 730 AND a.purchase_date > ${today} - 1095), 0)::int AS age_2,
+              coalesce(sum(coalesce(a.pieces, 1)) FILTER (WHERE a.purchase_date <= ${today} - 1095 AND a.purchase_date > ${today} - 1461), 0)::int AS age_3,
+              coalesce(sum(coalesce(a.pieces, 1)) FILTER (WHERE a.purchase_date <= ${today} - 1461 AND a.purchase_date > ${today} - 1826), 0)::int AS age_4,
+              coalesce(sum(coalesce(a.pieces, 1)) FILTER (WHERE a.purchase_date <= ${today} - 1826), 0)::int AS age_5
          ${base}`,
       s.values,
     ),
@@ -265,7 +315,7 @@ export async function assetCareSummary(db: Db, actor: Actor, globalActions: Acti
     db.query(
       `WITH m AS (SELECT generate_series(date_trunc('month', ${today}), date_trunc('month', ${today}) + interval '11 months', interval '1 month')::date AS month),
             e AS (
-              SELECT date_trunc('month', v.d)::date AS month, v.kind
+              SELECT date_trunc('month', v.d)::date AS month, v.kind, coalesce(a.pieces, 1) AS pieces
                 FROM assets a
                 CROSS JOIN LATERAL (VALUES
                   ('warranty', ${sees('warrantyExpiry') ? 'a.warranty_expiry' : 'NULL::date'}),
@@ -274,9 +324,9 @@ export async function assetCareSummary(db: Db, actor: Actor, globalActions: Acti
                 ) v(kind, d)
                WHERE ${s.where} AND v.d >= ${today} AND v.d < date_trunc('month', ${today}) + interval '12 months')
        SELECT m.month,
-              count(e.kind) FILTER (WHERE e.kind = 'warranty')::int AS warranty,
-              count(e.kind) FILTER (WHERE e.kind = 'amc')::int AS amc,
-              count(e.kind) FILTER (WHERE e.kind = 'insurance')::int AS insurance
+              coalesce(sum(e.pieces) FILTER (WHERE e.kind = 'warranty'), 0)::int AS warranty,
+              coalesce(sum(e.pieces) FILTER (WHERE e.kind = 'amc'), 0)::int AS amc,
+              coalesce(sum(e.pieces) FILTER (WHERE e.kind = 'insurance'), 0)::int AS insurance
          FROM m LEFT JOIN e ON e.month = m.month
         GROUP BY m.month ORDER BY m.month`,
       s.values,
@@ -285,7 +335,9 @@ export async function assetCareSummary(db: Db, actor: Actor, globalActions: Acti
       ? db.query(
           `SELECT * FROM (${covers
             .map(
-              (c) => `SELECT a.id, a.asset_code, '${c}' AS cover, ${DATE_COLUMN[c]} AS date, (${DATE_COLUMN[c]} - ${today}) AS days
+              (
+                c,
+              ) => `SELECT a.id, a.asset_code, '${c}' AS cover, ${DATE_COLUMN[c]} AS date, (${DATE_COLUMN[c]} - ${today}) AS days
                 ${base} ${c === 'amc' ? 'AND a.amc_applies' : ''}
                 AND ${DATE_COLUMN[c]} BETWEEN ${today} AND ${today} + 90`,
             )
@@ -295,9 +347,9 @@ export async function assetCareSummary(db: Db, actor: Actor, globalActions: Acti
       : Promise.resolve([]),
     sees('owningTeamId')
       ? db.query(
-          `SELECT t.id, t.name, count(*)::int AS assets FROM assets a JOIN teams t ON t.id = a.owning_team_id
-            WHERE ${s.where} GROUP BY t.id, t.name ORDER BY t.name`,
-          s.values,
+          `SELECT t.id, t.name, coalesce(sum(coalesce(a.pieces, 1)), 0)::int AS assets FROM assets a JOIN teams t ON t.id = a.owning_team_id
+            WHERE ${scope.where} GROUP BY t.id, t.name ORDER BY t.name`,
+          scope.values,
         )
       : Promise.resolve([]),
     cost && sees('insuranceExpiry')
@@ -321,7 +373,9 @@ export async function assetCareSummary(db: Db, actor: Actor, globalActions: Acti
       ? Object.fromEntries(COVER_STATES.map((st) => [st, totals[`${c}_${st}`] as number]))
       : null;
   return {
+    // Physical pieces (61 chairs count 61), the same rule as the dashboards; records = register rows.
     total: totals.total,
+    records: totals.records,
     warranty: state('warranty'),
     amc: state('amc'),
     insurance: state('insurance'),
@@ -357,9 +411,7 @@ export async function assetCareSummary(db: Db, actor: Actor, globalActions: Acti
       cost: Number(r.cost),
     })),
     repairedAssets: repaired[0]?.assets ?? 0,
-    ages: sees('purchaseDate')
-      ? [0, 1, 2, 3, 4, 5].map((i) => totals[`age_${i}`] as number)
-      : null,
+    ages: sees('purchaseDate') ? [0, 1, 2, 3, 4, 5].map((i) => totals[`age_${i}`] as number) : null,
     teams: teams.map((t: any) => ({ id: t.id, name: t.name, assets: t.assets })),
   };
 }

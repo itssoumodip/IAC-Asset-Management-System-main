@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAction } from '../hooks';
 import { useSession } from '../session';
@@ -66,25 +67,76 @@ interface VerificationInsightsData {
   checkedBy?: { photo: number; stocktake: number; other: number };
   months: { month: string; found: number; problems: number }[];
   staleLocations: { locationId: string; name: string; assets: number }[];
+  /** Teams to pick from (whole list, not narrowed by the pick). */
+  teams?: { id: string; name: string; assets: number }[];
 }
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Numbers and charts above the cycles: coverage, results, monthly checks, places overdue. */
 function VerificationInsights() {
+  const [params, setParams] = useSearchParams();
+  const team = UUID.test(params.get('team') ?? '') ? params.get('team')! : '';
+  const setTeam = (value: string) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value) next.set('team', value);
+        else next.delete('team');
+        return next;
+      },
+      { replace: true },
+    );
   const query = useQuery({
-    queryKey: ['verification', 'insights'],
-    queryFn: ({ signal }) => api<VerificationInsightsData>('/verification/insights', { signal }),
+    queryKey: ['verification', 'insights', team],
+    queryFn: ({ signal }) =>
+      api<VerificationInsightsData>(`/verification/insights${team ? `?teamId=${team}` : ''}`, {
+        signal,
+      }),
+    placeholderData: (previous) => previous,
   });
   const d = query.data;
   if (query.error) return <ErrorNotice error={query.error} retry={() => void query.refetch()} />;
   if (!d) return null;
+  /** A catalog link narrowed to the chosen team. */
+  const link = (path: string) => (team ? `${path}&owningTeamId=${team}` : path);
   const n = (v: number) => v.toLocaleString('en-IN');
   const coverage = d.liveAssets ? Math.round((d.checkedThisYear / d.liveAssets) * 100) : 0;
   return (
     <div className="mb-6 flex flex-col gap-6">
+      {(d.teams?.length ?? 0) > 1 ? (
+        <div className="flex justify-end">
+          <div className="w-full sm:w-64">
+            <Select
+              label="Team"
+              htmlFor="verification-team"
+              value={team}
+              onChange={setTeam}
+              menuAlign="end"
+              options={[
+                { value: '', label: 'All teams' },
+                ...(d.teams ?? []).map((t) => ({
+                  value: t.id,
+                  label: `${t.name} (${n(t.assets)})`,
+                })),
+              ]}
+            />
+          </div>
+        </div>
+      ) : null}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {/* Same rule as the catalog's Verified column (a stocktake or a photo); each opens that list. */}
-        <StatTile label="Checked this year" value={`${coverage}%`} detail={`${n(d.checkedThisYear)} of ${n(d.liveAssets)} assets`} to="/assets?verified=yes" />
-        <StatTile label="Never checked" value={n(d.neverChecked)} detail="No photo or stocktake yet (in service)" to="/assets?verified=no" />
+        <StatTile
+          label="Checked this year"
+          value={`${coverage}%`}
+          detail={`${n(d.checkedThisYear)} of ${n(d.liveAssets)} assets`}
+          to={link('/assets?verified=yes')}
+        />
+        <StatTile
+          label="Never checked"
+          value={n(d.neverChecked)}
+          detail="No photo or stocktake yet (in service)"
+          to={link('/assets?verified=no')}
+        />
         <StatTile label="Open cycles" value={n(d.activeCycles)} detail="In progress" />
         <StatTile label="Cycles finished" value={n(d.completedCycles)} detail="Last 12 months" />
         <StatTile label="Not found" value={n(d.results.notFound)} detail="Last 12 months" />
@@ -97,11 +149,31 @@ function VerificationInsights() {
             labelHeader="Status"
             centerLabel="Assets"
             items={[
-              { label: 'Photo, last 12 months', value: d.checkedBy?.photo ?? 0, to: '/assets?verified=yes' },
-              { label: 'Stocktake, last 12 months', value: d.checkedBy?.stocktake ?? 0, to: '/assets?verified=yes' },
-              ...(d.checkedBy?.other ? [{ label: 'Other check, last 12 months', value: d.checkedBy.other, to: '/assets?verified=yes' }] : []),
-              { label: 'Checked over 12 months ago', value: d.checkedLongAgo ?? 0, to: '/assets?verified=old' },
-              { label: 'Never checked', value: d.neverChecked, to: '/assets?verified=no' },
+              {
+                label: 'Photo, last 12 months',
+                value: d.checkedBy?.photo ?? 0,
+                to: link('/assets?verified=yes'),
+              },
+              {
+                label: 'Stocktake, last 12 months',
+                value: d.checkedBy?.stocktake ?? 0,
+                to: link('/assets?verified=yes'),
+              },
+              ...(d.checkedBy?.other
+                ? [
+                    {
+                      label: 'Other check, last 12 months',
+                      value: d.checkedBy.other,
+                      to: link('/assets?verified=yes'),
+                    },
+                  ]
+                : []),
+              {
+                label: 'Checked over 12 months ago',
+                value: d.checkedLongAgo ?? 0,
+                to: link('/assets?verified=old'),
+              },
+              { label: 'Never checked', value: d.neverChecked, to: link('/assets?verified=no') },
             ]}
           />
         </Card>
@@ -109,7 +181,9 @@ function VerificationInsights() {
           <PairedColumnChart
             series={['Found', 'Not found or misplaced']}
             empty="No checks in the last 12 months"
-            xLabel={(key) => new Date(key).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}
+            xLabel={(key) =>
+              new Date(key).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+            }
             points={d.months.map((m) => ({
               key: m.month,
               label: new Date(m.month).toLocaleDateString('en-IN', { month: 'short' }),
@@ -135,7 +209,11 @@ function VerificationInsights() {
           <BarList
             valueLabel="Assets"
             empty="Every place has been checked this year"
-            items={d.staleLocations.map((l) => ({ label: l.name, value: l.assets, to: `/assets?locationId=${l.locationId}&verified=old,no` }))}
+            items={d.staleLocations.map((l) => ({
+              label: l.name,
+              value: l.assets,
+              to: link(`/assets?locationId=${l.locationId}&verified=old,no`),
+            }))}
           />
         </Card>
       </div>
@@ -229,8 +307,15 @@ export function Verification() {
   ) {
     const asset = items.find((item) => item.assetId === assetId);
     const reason = await askReason({
-      title: status === 'FOUND' ? 'Mark as found' : status === 'NOT_FOUND' ? 'Mark as not found' : 'Mark as in the wrong place',
-      message: asset ? `${asset.assetCode}${asset.assetDescription ? ` · ${asset.assetDescription}` : ''}` : undefined,
+      title:
+        status === 'FOUND'
+          ? 'Mark as found'
+          : status === 'NOT_FOUND'
+            ? 'Mark as not found'
+            : 'Mark as in the wrong place',
+      message: asset
+        ? `${asset.assetCode}${asset.assetDescription ? ` · ${asset.assetDescription}` : ''}`
+        : undefined,
       initial: status === 'FOUND' ? 'Seen at the location during the check' : '',
       confirmLabel: 'Save',
     });
@@ -255,7 +340,8 @@ export function Verification() {
   async function completeCycle(cycleId: string) {
     const sure = await askConfirm({
       title: 'Complete this verification cycle?',
-      message: 'Every asset in the cycle must have a result (found, not found or wrong place) first.',
+      message:
+        'Every asset in the cycle must have a result (found, not found or wrong place) first.',
       confirmLabel: 'Complete cycle',
     });
     if (!sure) return;
@@ -352,7 +438,11 @@ export function Verification() {
             </table>
           </div>
         ) : (
-          <Empty title={cycleFilters.active ? 'Nothing matches these filters' : 'No verification cycles yet'} />
+          <Empty
+            title={
+              cycleFilters.active ? 'Nothing matches these filters' : 'No verification cycles yet'
+            }
+          />
         )}
         <div className="form-grid" style={{ marginTop: 20 }}>
           <Select
@@ -509,7 +599,11 @@ export function Verification() {
               </table>
             </div>
           ) : (
-            <Empty title={itemFilters.active ? 'Nothing matches these filters' : 'No items in this cycle'} />
+            <Empty
+              title={
+                itemFilters.active ? 'Nothing matches these filters' : 'No items in this cycle'
+              }
+            />
           )}
           <div className="form-actions" style={{ marginTop: 12 }}>
             <button

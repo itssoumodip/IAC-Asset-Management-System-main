@@ -49,7 +49,10 @@ export function StatTile({
   const body = (
     <>
       <span className="text-xs font-medium text-gray-500">{label}</span>
-      <strong data-count className="mt-1 text-2xl leading-tight font-semibold tracking-tight text-navy-900 tabular-nums">
+      <strong
+        data-count
+        className="mt-1 text-2xl leading-tight font-semibold tracking-tight text-navy-900 tabular-nums"
+      >
         {value}
       </strong>
       {detail ? <span className="mt-0.5 text-xs text-gray-500">{detail}</span> : null}
@@ -127,48 +130,53 @@ export function BarList({
           above its bar instead, with the value on its right (container query below), so labels
           are not cut off. */}
       <div className="@container">
-      <ul className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 @sm:grid-cols-[fit-content(38%)_minmax(0,1fr)_auto] @sm:gap-y-2.5">
-        {shown.map((item) => {
-          const row = (
-            <>
-              <span className="col-start-1 row-start-1 min-w-0 truncate text-sm text-gray-700 @sm:col-auto @sm:row-auto" title={item.label}>
-                {item.label}
-              </span>
-              <span className="col-span-2 row-start-2 block h-2 rounded-[4px] bg-gray-50 @sm:col-span-1 @sm:row-auto @sm:h-4">
+        <ul className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 @sm:grid-cols-[fit-content(38%)_minmax(0,1fr)_auto] @sm:gap-y-2.5">
+          {shown.map((item) => {
+            const row = (
+              <>
                 <span
-                  data-grow="x"
-                  className="block h-full origin-left rounded-[4px] bg-chart-1 transition-colors group-hover:bg-navy-700"
-                  style={{ width: `${Math.max(1.5, (item.value / max) * 100)}%` }}
-                />
-              </span>
-              <span className="col-start-2 row-start-1 flex items-baseline justify-end gap-1.5 text-sm @sm:col-auto @sm:row-auto">
-                <span className="font-medium text-gray-900 tabular-nums">{format(item.value)}</span>
-                {item.note ? (
-                  <span className="max-w-28 truncate text-xs text-gray-500" title={item.note}>
-                    {item.note}
+                  className="col-start-1 row-start-1 min-w-0 truncate text-sm text-gray-700 @sm:col-auto @sm:row-auto"
+                  title={item.label}
+                >
+                  {item.label}
+                </span>
+                <span className="col-span-2 row-start-2 block h-2 rounded-[4px] bg-gray-50 @sm:col-span-1 @sm:row-auto @sm:h-4">
+                  <span
+                    data-grow="x"
+                    className="block h-full origin-left rounded-[4px] bg-chart-1 transition-colors group-hover:bg-navy-700"
+                    style={{ width: `${Math.max(1.5, (item.value / max) * 100)}%` }}
+                  />
+                </span>
+                <span className="col-start-2 row-start-1 flex items-baseline justify-end gap-1.5 text-sm @sm:col-auto @sm:row-auto">
+                  <span className="font-medium text-gray-900 tabular-nums">
+                    {format(item.value)}
                   </span>
-                ) : null}
-              </span>
-            </>
-          );
-          const rowClass = 'group col-span-full grid grid-cols-subgrid items-center gap-y-1.5';
-          return (
-            <li
-              key={item.label}
-              className="col-span-full grid grid-cols-subgrid"
-              title={`${item.label}: ${format(item.value)}`}
-            >
-              {item.to ? (
-                <Link to={item.to} className={cx(rowClass, 'rounded-md no-underline')}>
-                  {row}
-                </Link>
-              ) : (
-                <div className={rowClass}>{row}</div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                  {item.note ? (
+                    <span className="max-w-28 truncate text-xs text-gray-500" title={item.note}>
+                      {item.note}
+                    </span>
+                  ) : null}
+                </span>
+              </>
+            );
+            const rowClass = 'group col-span-full grid grid-cols-subgrid items-center gap-y-1.5';
+            return (
+              <li
+                key={item.label}
+                className="col-span-full grid grid-cols-subgrid"
+                title={`${item.label}: ${format(item.value)}`}
+              >
+                {item.to ? (
+                  <Link to={item.to} className={cx(rowClass, 'rounded-md no-underline')}>
+                    {row}
+                  </Link>
+                ) : (
+                  <div className={rowClass}>{row}</div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       </div>
       <TableView
         headers={['Name', valueLabel]}
@@ -205,38 +213,47 @@ export function ColumnChart({
   return (
     <div className="@container">
       <div
-        className={cx('relative flex h-44 items-end border-b border-gray-200 pt-6', dense ? 'gap-1 @lg:gap-3' : 'gap-3')}
+        className={cx(
+          'relative flex h-44 items-end border-b border-gray-200 pt-6',
+          dense ? 'gap-1 @lg:gap-3' : 'gap-3',
+        )}
         role={linked ? undefined : 'img'}
-        aria-label={linked ? undefined : items.map((i) => `${i.label}: ${format(i.value)}`).join('; ')}
+        aria-label={
+          linked ? undefined : items.map((i) => `${i.label}: ${format(i.value)}`).join('; ')
+        }
       >
         {items.map((item, index) => {
-          const columnClass = 'relative flex h-full flex-1 flex-col items-center justify-end no-underline';
-          const hoverProps = { onMouseEnter: () => setHover(index), onMouseLeave: () => setHover(null) };
+          const columnClass =
+            'relative flex h-full flex-1 flex-col items-center justify-end no-underline';
+          const hoverProps = {
+            onMouseEnter: () => setHover(index),
+            onMouseLeave: () => setHover(null),
+          };
           const body = (
             <>
-            <span
-              className={cx(
-                'mb-1 text-[11px] whitespace-nowrap tabular-nums',
-                hover === index || item.selected || index === items.length - 1
-                  ? 'font-medium text-gray-700'
-                  : cx('text-gray-400', dense && 'hidden @lg:inline'),
-              )}
-            >
-              {shortFormat(item.value)}
-            </span>
-            <span
-              className={cx(
-                'w-full max-w-12 origin-bottom rounded-t-[4px] transition-colors',
-                hover === index || item.selected ? 'bg-navy-700' : 'bg-chart-1',
-              )}
-              data-grow="y"
-              style={{ height: `${Math.max(2, (item.value / max) * 100)}%` }}
-            />
-            {hover === index && item.detail ? (
-              <span className="pointer-events-none absolute -top-2 z-10 -translate-y-full rounded-md bg-navy-950 px-2 py-1 text-[11px] whitespace-nowrap text-white">
-                {item.detail}
+              <span
+                className={cx(
+                  'mb-1 text-[11px] whitespace-nowrap tabular-nums',
+                  hover === index || item.selected || index === items.length - 1
+                    ? 'font-medium text-gray-700'
+                    : cx('text-gray-400', dense && 'hidden @lg:inline'),
+                )}
+              >
+                {shortFormat(item.value)}
               </span>
-            ) : null}
+              <span
+                className={cx(
+                  'w-full max-w-12 origin-bottom rounded-t-[4px] transition-colors',
+                  hover === index || item.selected ? 'bg-navy-700' : 'bg-chart-1',
+                )}
+                data-grow="y"
+                style={{ height: `${Math.max(2, (item.value / max) * 100)}%` }}
+              />
+              {hover === index && item.detail ? (
+                <span className="pointer-events-none absolute -top-2 z-10 -translate-y-full rounded-md bg-navy-950 px-2 py-1 text-[11px] whitespace-nowrap text-white">
+                  {item.detail}
+                </span>
+              ) : null}
             </>
           );
           return item.to ? (
@@ -264,7 +281,12 @@ export function ColumnChart({
             key={item.label}
             className={cx(
               'min-w-0 flex-1 text-center text-[11px] leading-tight text-gray-500',
-              dense ? cx('flex justify-center overflow-visible whitespace-nowrap', index % 2 === 1 && 'invisible @lg:visible') : 'break-words',
+              dense
+                ? cx(
+                    'flex justify-center overflow-visible whitespace-nowrap',
+                    index % 2 === 1 && 'invisible @lg:visible',
+                  )
+                : 'break-words',
             )}
             title={item.label}
           >
@@ -279,6 +301,9 @@ export function ColumnChart({
     </div>
   );
 }
+
+/** Scrolls inside a card without showing a scrollbar (wheel, trackpad and touch still work). */
+export const quietScroll = 'overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
 
 /*
   Categorical slots for part-of-whole charts, in fixed order (never cycled): the IAC brand
@@ -302,8 +327,14 @@ export function DonutChart({
   valueLabel = 'Value',
   labelHeader = 'Name',
   centerLabel = 'Total',
+  listAll = false,
 }: {
   items: { label: string; value: number; to?: string }[];
+  /**
+   * Name every item in the legend: the ones past the colour slots share the grey slice but are
+   * listed one by one, with no "Other" row.
+   */
+  listAll?: boolean;
   format?: (value: number) => string;
   empty?: string;
   valueLabel?: string;
@@ -315,19 +346,31 @@ export function DonutChart({
   const total = positive.reduce((sum, i) => sum + i.value, 0);
   if (!total) return <EmptyChart>{empty}</EmptyChart>;
   // Keep the given order; fold anything past the colour slots into Other.
-  const shown = positive.length > SLICE_COLORS.length
-    ? [
-        ...positive.slice(0, SLICE_COLORS.length - 1),
-        {
-          label: 'Other',
-          value: positive.slice(SLICE_COLORS.length - 1).reduce((s, i) => s + i.value, 0),
-        },
-      ]
-    : positive;
-  const color = (index: number, label: string) =>
-    label === 'Other' && index === shown.length - 1 && positive.length > SLICE_COLORS.length
+  const shown =
+    positive.length > SLICE_COLORS.length
+      ? [
+          ...positive.slice(0, SLICE_COLORS.length - 1),
+          {
+            label: 'Other',
+            value: positive.slice(SLICE_COLORS.length - 1).reduce((s, i) => s + i.value, 0),
+          },
+        ]
+      : positive;
+  // The last slice is the grey fold whenever there are more items than colour slots.
+  const color = (index: number, _label?: string) =>
+    index === shown.length - 1 && positive.length > SLICE_COLORS.length
       ? OTHER_COLOR
       : SLICE_COLORS[index];
+  const folded = listAll && positive.length > SLICE_COLORS.length;
+  // Legend rows, each pointing at the slice it is part of (folded ones point at the grey slice).
+  const legend = folded
+    ? [
+        ...shown.slice(0, -1).map((item, index) => ({ item, index })),
+        ...positive
+          .slice(SLICE_COLORS.length - 1)
+          .map((item) => ({ item, index: shown.length - 1 })),
+      ]
+    : shown.map((item, index) => ({ item, index }));
   const pct = (v: number) => `${Math.round((v / total) * 100)}%`;
   const gap = shown.length > 1 ? 0.035 : 0; // ~2px surface gap at this size
   let angle = 0;
@@ -336,99 +379,130 @@ export function DonutChart({
     const a0 = angle + gap / 2;
     const a1 = angle + sweep - gap / 2;
     angle += sweep;
-    return { item, index, path: sweep >= Math.PI * 2 - 0.001 ? null : arc(60, 60, 40, 56, a0, Math.max(a0 + 0.001, a1)) };
+    return {
+      item,
+      index,
+      path: sweep >= Math.PI * 2 - 0.001 ? null : arc(60, 60, 40, 56, a0, Math.max(a0 + 0.001, a1)),
+    };
   });
   const focus = hover === null ? null : shown[hover];
   // The total sits inside the hole (two thirds of the ring's width): longer amounts get smaller
   // type so "₹12,34,567" never runs into the ring.
   const centerText = format(focus ? focus.value : total);
   const centerSize =
-    centerText.length <= 5 ? 'text-lg' : centerText.length <= 7 ? 'text-base' : centerText.length <= 10 ? 'text-sm' : 'text-xs';
+    centerText.length <= 5
+      ? 'text-lg'
+      : centerText.length <= 7
+        ? 'text-base'
+        : centerText.length <= 10
+          ? 'text-sm'
+          : 'text-xs';
   return (
     <>
       {/* Side by side only when the card itself is wide enough (container query), so legend
           labels are not cut off in narrow dashboard cards on wide screens. */}
       <div className="@container">
-      <div className="flex flex-col items-center gap-4 @md:flex-row @md:items-center @md:gap-5">
-        <div className="relative size-32 shrink-0 @md:size-40">
-          <svg
-            viewBox="0 0 120 120"
-            data-grow="spin"            className="size-full"
-            role="img"
-            aria-label={shown.map((i) => `${i.label}: ${format(i.value)} (${pct(i.value)})`).join('; ')}
-          >
-            {slices.map(({ item, index, path }) =>
-              path ? (
-                <path
-                  key={item.label}
-                  d={path}
-                  fill={color(index, item.label)}
-                  opacity={hover === null || hover === index ? 1 : 0.35}
-                  onMouseEnter={() => setHover(index)}
-                  onMouseLeave={() => setHover(null)}
-                />
-              ) : (
-                <circle
-                  key={item.label}
-                  cx="60"
-                  cy="60"
-                  r="48"
-                  fill="none"
-                  stroke={color(index, item.label)}
-                  strokeWidth="16"
-                  onMouseEnter={() => setHover(index)}
-                  onMouseLeave={() => setHover(null)}
-                />
-              ),
-            )}
-          </svg>
-          <div className="pointer-events-none absolute inset-[18%] flex min-w-0 flex-col items-center justify-center text-center">
-            <span className={cx('max-w-full truncate leading-tight font-medium text-gray-900 tabular-nums', centerSize)}>
-              {centerText}
-            </span>
-            <span className="max-w-full truncate text-[11px] leading-tight text-gray-500">
-              {focus ? `${focus.label} · ${pct(focus.value)}` : centerLabel}
-            </span>
-          </div>
-        </div>
-        <ul className="w-full min-w-0 flex-1 space-y-1.5 text-sm">
-          {shown.map((item, index) => {
-            const row = (
-              <>
-                <span
-                  className="size-2.5 shrink-0 rounded-sm"
-                  style={{ backgroundColor: color(index, item.label) }}
-                  aria-hidden="true"
-                />
-                <span className="min-w-0 flex-1 leading-snug break-words text-gray-700">{item.label}</span>
-                <span className="font-medium text-gray-900 tabular-nums">{format(item.value)}</span>
-                <span className="w-10 text-right text-xs text-gray-500 tabular-nums">{pct(item.value)}</span>
-              </>
-            );
-            const to = (item as { to?: string }).to;
-            return (
-              <li
-                key={item.label}
-                onMouseEnter={() => setHover(index)}
-                onMouseLeave={() => setHover(null)}
-                className={cx('rounded-md px-1.5 py-0.5', hover === index && 'bg-gray-50')}
-              >
-                {to ? (
-                  <Link to={to} className="flex items-center gap-2 no-underline">
-                    {row}
-                  </Link>
+        <div className="flex flex-col items-center gap-4 @md:flex-row @md:items-center @md:gap-5">
+          <div className="relative size-32 shrink-0 @md:size-40">
+            <svg
+              viewBox="0 0 120 120"
+              data-grow="spin"
+              className="size-full"
+              role="img"
+              aria-label={shown
+                .map((i) => `${i.label}: ${format(i.value)} (${pct(i.value)})`)
+                .join('; ')}
+            >
+              {slices.map(({ item, index, path }) =>
+                path ? (
+                  <path
+                    key={item.label}
+                    d={path}
+                    fill={color(index, item.label)}
+                    opacity={hover === null || hover === index ? 1 : 0.35}
+                    onMouseEnter={() => setHover(index)}
+                    onMouseLeave={() => setHover(null)}
+                  />
                 ) : (
-                  <span className="flex items-center gap-2">{row}</span>
+                  <circle
+                    key={item.label}
+                    cx="60"
+                    cy="60"
+                    r="48"
+                    fill="none"
+                    stroke={color(index, item.label)}
+                    strokeWidth="16"
+                    onMouseEnter={() => setHover(index)}
+                    onMouseLeave={() => setHover(null)}
+                  />
+                ),
+              )}
+            </svg>
+            <div className="pointer-events-none absolute inset-[18%] flex min-w-0 flex-col items-center justify-center text-center">
+              <span
+                className={cx(
+                  'max-w-full truncate leading-tight font-medium text-gray-900 tabular-nums',
+                  centerSize,
                 )}
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+              >
+                {centerText}
+              </span>
+              <span className="max-w-full truncate text-[11px] leading-tight text-gray-500">
+                {focus ? `${focus.label} · ${pct(focus.value)}` : centerLabel}
+              </span>
+            </div>
+          </div>
+          <ul
+            className={cx(
+              'w-full min-w-0 flex-1 space-y-1.5 text-sm',
+              // A long legend scrolls inside the card at about the ring's height (six rows), so the
+              // card stays the same height as its neighbours instead of growing with every place.
+              folded && cx('max-h-44', quietScroll),
+            )}
+          >
+            {legend.map(({ item, index }) => {
+              const row = (
+                <>
+                  <span
+                    className="size-2.5 shrink-0 rounded-sm"
+                    style={{ backgroundColor: color(index, item.label) }}
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1 leading-snug break-words text-gray-700">
+                    {item.label}
+                  </span>
+                  <span className="font-medium text-gray-900 tabular-nums">
+                    {format(item.value)}
+                  </span>
+                  <span className="w-10 text-right text-xs text-gray-500 tabular-nums">
+                    {pct(item.value)}
+                  </span>
+                </>
+              );
+              const to = (item as { to?: string }).to;
+              return (
+                <li
+                  key={item.label}
+                  onMouseEnter={() => setHover(index)}
+                  onMouseLeave={() => setHover(null)}
+                  className={cx('rounded-md px-1.5 py-0.5', hover === index && 'bg-gray-50')}
+                >
+                  {to ? (
+                    <Link to={to} className="flex items-center gap-2 no-underline">
+                      {row}
+                    </Link>
+                  ) : (
+                    <span className="flex items-center gap-2">{row}</span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       </div>
       <TableView
         headers={[labelHeader, valueLabel, 'Share']}
-        rows={shown.map((i) => [i.label, format(i.value), pct(i.value)])}
+        rows={legend.map(({ item: i }) => [i.label, format(i.value), pct(i.value)])}
       />
     </>
   );
@@ -479,7 +553,11 @@ export function PairedColumnChart({
           style={{ width: axisWidth }}
         >
           {tickLabels.map(({ value, label }) => (
-            <span key={value} className="absolute right-0 -translate-y-1/2" style={{ top: top(value) }}>
+            <span
+              key={value}
+              className="absolute right-0 -translate-y-1/2"
+              style={{ top: top(value) }}
+            >
               {label}
             </span>
           ))}

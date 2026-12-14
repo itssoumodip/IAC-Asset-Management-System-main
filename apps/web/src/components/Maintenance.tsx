@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAction } from '../hooks';
 import { can, useSession } from '../session';
@@ -48,7 +48,10 @@ interface Schedule {
 interface MaintenanceResponse {
   items: Schedule[];
   summary: { overdue: number; dueThisWeek: number; active: number; doneThisMonth: number };
+  /** Teams with schedules in your view, for the team picker. */
+  teams?: { id: string; name: string; schedules: number }[];
 }
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type View = 'upcoming' | 'overdue' | 'all';
 const views: { key: View; label: string }[] = [
   { key: 'upcoming', label: 'Due in 30 days' },
@@ -431,10 +434,14 @@ interface MaintenanceInsightsData {
 const weekLabel = (iso: string) => displayDate(iso).replace(/,?\s*\d{4}$/, '');
 
 /** Charts under the numbers: work done, work coming, where schedules sit and who carries them. */
-function MaintenanceInsights() {
+function MaintenanceInsights({ team }: { team: string }) {
   const query = useQuery({
-    queryKey: ['maintenance', 'insights'],
-    queryFn: ({ signal }) => api<MaintenanceInsightsData>('/maintenance/insights', { signal }),
+    queryKey: ['maintenance', 'insights', team],
+    queryFn: ({ signal }) =>
+      api<MaintenanceInsightsData>(`/maintenance/insights${team ? `?teamId=${team}` : ''}`, {
+        signal,
+      }),
+    placeholderData: (previous) => previous,
   });
   const d = query.data;
   if (query.error) return <ErrorNotice error={query.error} retry={() => void query.refetch()} />;
@@ -454,7 +461,12 @@ function MaintenanceInsights() {
           series={['On time', 'Late']}
           empty="No services recorded in the last 12 weeks"
           xLabel={(key) => `Week of ${displayDate(key)}`}
-          points={d.done.map((w) => ({ key: w.weekStart, label: weekLabel(w.weekStart), a: w.onTime, b: w.late }))}
+          points={d.done.map((w) => ({
+            key: w.weekStart,
+            label: weekLabel(w.weekStart),
+            a: w.onTime,
+            b: w.late,
+          }))}
         />
       </Card>
       <Card title="Coming due, next 8 weeks">
@@ -464,21 +476,33 @@ function MaintenanceInsights() {
           empty="Nothing falls due in the next 8 weeks"
           format={(n) => `${n} due`}
           shortFormat={(n) => String(n)}
-          items={d.upcoming.map((w) => ({ label: weekLabel(w.weekStart), value: w.due, detail: `Week of ${displayDate(w.weekStart)}: ${w.due} due` }))}
+          items={d.upcoming.map((w) => ({
+            label: weekLabel(w.weekStart),
+            value: w.due,
+            detail: `Week of ${displayDate(w.weekStart)}: ${w.due} due`,
+          }))}
         />
       </Card>
       <Card title="Schedules by asset type">
         <BarList
           valueLabel="Schedules"
           empty="No active schedules"
-          items={d.byType.map((r) => ({ label: r.label, value: r.value, note: r.overdue ? `${r.overdue} overdue` : undefined }))}
+          items={d.byType.map((r) => ({
+            label: r.label,
+            value: r.value,
+            note: r.overdue ? `${r.overdue} overdue` : undefined,
+          }))}
         />
       </Card>
       <Card title="Open work by person (next 30 days)">
         <BarList
           valueLabel="Tasks"
           empty="Nothing due in the next 30 days"
-          items={d.byPerson.map((r) => ({ label: r.label, value: r.value, note: r.overdue ? `${r.overdue} overdue` : undefined }))}
+          items={d.byPerson.map((r) => ({
+            label: r.label,
+            value: r.value,
+            note: r.overdue ? `${r.overdue} overdue` : undefined,
+          }))}
         />
       </Card>
     </div>
@@ -488,13 +512,28 @@ function MaintenanceInsights() {
 export function Maintenance() {
   const { user } = useSession();
   const [view, setView] = useState<View>('upcoming');
+  const [params, setParams] = useSearchParams();
+  const team = UUID.test(params.get('team') ?? '') ? params.get('team')! : '';
+  const setTeam = (value: string) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value) next.set('team', value);
+        else next.delete('team');
+        return next;
+      },
+      { replace: true },
+    );
   const [creating, setCreating] = useState(false);
   const [completing, setCompleting] = useState<Schedule | null>(null);
   const stop = useAction();
   const [askReason, reasonDialog] = useReasonDialog();
   const query = useQuery({
-    queryKey: ['maintenance', view],
-    queryFn: ({ signal }) => api<MaintenanceResponse>(`/maintenance?view=${view}`, { signal }),
+    queryKey: ['maintenance', view, team],
+    queryFn: ({ signal }) =>
+      api<MaintenanceResponse>(`/maintenance?view=${view}${team ? `&teamId=${team}` : ''}`, {
+        signal,
+      }),
     enabled: can(user, 'ticket.work'),
     placeholderData: (previous) => previous,
   });
@@ -528,6 +567,26 @@ export function Maintenance() {
         }
       />
       <ErrorNotice error={query.error ?? stop.error} retry={refresh} />
+      {(query.data?.teams?.length ?? 0) > 1 || team ? (
+        <div className="mb-4 flex justify-end">
+          <div className="w-full sm:w-64">
+            <Select
+              label="Team"
+              htmlFor="maintenance-team"
+              value={team}
+              onChange={setTeam}
+              menuAlign="end"
+              options={[
+                { value: '', label: 'All teams' },
+                ...(query.data?.teams ?? []).map((t) => ({
+                  value: t.id,
+                  label: `${t.name} (${t.schedules})`,
+                })),
+              ]}
+            />
+          </div>
+        </div>
+      ) : null}
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="Overdue" value={summary?.overdue ?? '—'} detail="Past their due date" />
         <StatTile label="Due this week" value={summary?.dueThisWeek ?? '—'} detail="Next 7 days" />
@@ -542,7 +601,7 @@ export function Maintenance() {
           detail="Completed services"
         />
       </div>
-      <MaintenanceInsights />
+      <MaintenanceInsights team={team} />
       <Panel>
         <div className="mb-4 flex flex-wrap gap-2" role="tablist">
           {views.map((v) => (
@@ -583,18 +642,18 @@ export function Maintenance() {
                   <tr key={s.id}>
                     <td>
                       <div className="flex items-center gap-3">
-                      <AssetPicture assetId={s.assetId} />
-                      <div className="min-w-0">
-                      <Link
-                        to={`/assets/${s.assetId}`}
-                        className="font-medium text-navy-700 no-underline hover:underline"
-                      >
-                        {s.assetCode}
-                      </Link>
-                      <span className="block max-w-56 truncate text-xs text-gray-500">
-                        {s.assetDescription}
-                      </span>
-                      </div>
+                        <AssetPicture assetId={s.assetId} />
+                        <div className="min-w-0">
+                          <Link
+                            to={`/assets/${s.assetId}`}
+                            className="font-medium text-navy-700 no-underline hover:underline"
+                          >
+                            {s.assetCode}
+                          </Link>
+                          <span className="block max-w-56 truncate text-xs text-gray-500">
+                            {s.assetDescription}
+                          </span>
+                        </div>
                       </div>
                     </td>
                     <td className="text-gray-900">{s.title}</td>

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Query,
   Inject,
   Injectable,
   Param,
@@ -27,40 +28,64 @@ export class VerificationService {
    * Coverage uses the asset's own "last verified" date, the same as the Verified column in the
    * catalog, so a photo of the asset counts as well as a stocktake.
    */
-  async insights(req: AuthRequest) {
+  async insights(req: AuthRequest, raw: unknown = {}) {
     assertCan(req.user, 'verification.perform');
+    // Optional owning team: narrows the asset counts and the check results (cycles are by place).
+    const { teamId } = parse(
+      z.object({ teamId: z.string().uuid().optional() }).strict(),
+      raw ?? {},
+    );
+    const values = teamId ? [teamId] : [];
+    const teamOf = (alias: string) => (teamId ? ` AND ${alias}.owning_team_id = $1` : '');
+    const itemTeam = teamId
+      ? ` AND EXISTS (SELECT 1 FROM assets ia WHERE ia.id = vi.asset_id AND ia.owning_team_id = $1)`
+      : '';
     const live = `a.removed_at IS NULL AND a.status NOT IN ('Retired','Disposed','Sold','Scrapped','Lost','Stolen')`;
-    const [[t], months, stale] = await Promise.all([
-      this.db.query(`
+    const [[t], months, stale, teams] = await Promise.all([
+      this.db.query(
+        `
         SELECT (SELECT count(*) FROM verification_cycles WHERE status = 'ACTIVE')::int AS active_cycles,
                (SELECT count(*) FROM verification_cycles WHERE status = 'COMPLETED'
                   AND completed_at >= now() - interval '12 months')::int AS completed_cycles,
-               (SELECT count(*) FROM verification_items WHERE verification_status = 'FOUND' AND verified_at >= now() - interval '12 months')::int AS found,
-               (SELECT count(*) FROM verification_items WHERE verification_status = 'NOT_FOUND' AND verified_at >= now() - interval '12 months')::int AS not_found,
-               (SELECT count(*) FROM verification_items WHERE verification_status = 'WRONG_PLACE' AND verified_at >= now() - interval '12 months')::int AS wrong_place,
-               count(*)::int AS live_assets,
-               count(*) FILTER (WHERE a.last_verified_at >= now() - interval '12 months')::int AS checked_this_year,
-               count(*) FILTER (WHERE a.last_verified_at < now() - interval '12 months')::int AS checked_long_ago,
-               count(*) FILTER (WHERE a.last_verified_at IS NULL)::int AS never_checked,
-               count(*) FILTER (WHERE a.last_verified_at >= now() - interval '12 months' AND a.last_verified_how = 'PHOTO')::int AS by_photo,
-               count(*) FILTER (WHERE a.last_verified_at >= now() - interval '12 months' AND a.last_verified_how = 'CYCLE')::int AS by_cycle,
-               count(*) FILTER (WHERE a.last_verified_at >= now() - interval '12 months' AND coalesce(a.last_verified_how, 'MANUAL') = 'MANUAL')::int AS by_other
+               (SELECT count(*) FROM verification_items vi WHERE verification_status = 'FOUND' AND verified_at >= now() - interval '12 months'${itemTeam})::int AS found,
+               (SELECT count(*) FROM verification_items vi WHERE verification_status = 'NOT_FOUND' AND verified_at >= now() - interval '12 months'${itemTeam})::int AS not_found,
+               (SELECT count(*) FROM verification_items vi WHERE verification_status = 'WRONG_PLACE' AND verified_at >= now() - interval '12 months'${itemTeam})::int AS wrong_place,
+               coalesce(sum(coalesce(a.pieces, 1)), 0)::int AS live_assets,
+               coalesce(sum(coalesce(a.pieces, 1)) FILTER (WHERE a.last_verified_at >= now() - interval '12 months'), 0)::int AS checked_this_year,
+               coalesce(sum(coalesce(a.pieces, 1)) FILTER (WHERE a.last_verified_at < now() - interval '12 months'), 0)::int AS checked_long_ago,
+               coalesce(sum(coalesce(a.pieces, 1)) FILTER (WHERE a.last_verified_at IS NULL), 0)::int AS never_checked,
+               coalesce(sum(coalesce(a.pieces, 1)) FILTER (WHERE a.last_verified_at >= now() - interval '12 months' AND a.last_verified_how = 'PHOTO'), 0)::int AS by_photo,
+               coalesce(sum(coalesce(a.pieces, 1)) FILTER (WHERE a.last_verified_at >= now() - interval '12 months' AND a.last_verified_how = 'CYCLE'), 0)::int AS by_cycle,
+               coalesce(sum(coalesce(a.pieces, 1)) FILTER (WHERE a.last_verified_at >= now() - interval '12 months' AND coalesce(a.last_verified_how, 'MANUAL') = 'MANUAL'), 0)::int AS by_other
           FROM assets a
-         WHERE ${live}`),
-      this.db.query(`
+         WHERE ${live}${teamOf('a')}`,
+        values,
+      ),
+      this.db.query(
+        `
         WITH m AS (SELECT generate_series(date_trunc('month', now()) - interval '11 months', date_trunc('month', now()), interval '1 month') AS month)
         SELECT m.month,
                count(vi.id) FILTER (WHERE vi.verification_status = 'FOUND')::int AS found,
                count(vi.id) FILTER (WHERE vi.verification_status IN ('NOT_FOUND','WRONG_PLACE'))::int AS problems
           FROM m LEFT JOIN verification_items vi
             ON vi.verified_at >= m.month AND vi.verified_at < m.month + interval '1 month'
-           AND vi.verification_status <> 'PENDING'
-         GROUP BY m.month ORDER BY m.month`),
-      this.db.query(`
-        SELECT l.id, l.name, count(*)::int AS assets
+           AND vi.verification_status <> 'PENDING'${itemTeam}
+         GROUP BY m.month ORDER BY m.month`,
+        values,
+      ),
+      this.db.query(
+        `
+        SELECT l.id, l.name, coalesce(sum(coalesce(a.pieces, 1)), 0)::int AS assets
           FROM assets a JOIN locations l ON l.id = a.location_id
-         WHERE ${live} AND (a.last_verified_at IS NULL OR a.last_verified_at < now() - interval '12 months')
-         GROUP BY l.id, l.name ORDER BY 3 DESC, 2 LIMIT 8`),
+         WHERE ${live}${teamOf('a')} AND (a.last_verified_at IS NULL OR a.last_verified_at < now() - interval '12 months')
+         GROUP BY l.id, l.name ORDER BY 3 DESC, 2 LIMIT 8`,
+        values,
+      ),
+      // Teams to pick from (not narrowed by the pick).
+      this.db.query(`
+        SELECT t.id, t.name, coalesce(sum(coalesce(a.pieces, 1)), 0)::int AS assets
+          FROM assets a JOIN teams t ON t.id = a.owning_team_id
+         WHERE ${live} GROUP BY t.id, t.name ORDER BY t.name`),
     ]);
     return {
       activeCycles: t.active_cycles,
@@ -73,6 +98,7 @@ export class VerificationService {
       checkedBy: { photo: t.by_photo, stocktake: t.by_cycle, other: t.by_other },
       months: months.map((m: any) => ({ month: m.month, found: m.found, problems: m.problems })),
       staleLocations: stale.map((r: any) => ({ locationId: r.id, name: r.name, assets: r.assets })),
+      teams: teams.map((r: any) => ({ id: r.id, name: r.name, assets: r.assets })),
     };
   }
 
@@ -320,8 +346,8 @@ export class VerificationController {
   constructor(@Inject(VerificationService) private readonly service: VerificationService) {}
 
   @Get('insights')
-  insights(@Req() req: AuthRequest) {
-    return this.service.insights(req);
+  insights(@Req() req: AuthRequest, @Query() q: unknown) {
+    return this.service.insights(req, q);
   }
 
   @Get('cycles')

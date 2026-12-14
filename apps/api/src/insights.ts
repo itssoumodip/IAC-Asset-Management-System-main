@@ -1,4 +1,13 @@
-import { BadRequestException, Controller, Get, Inject, Injectable, Query, Req, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Inject,
+  Injectable,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { Db } from './db';
 import { assetScope, financialYearClause } from './domain-helpers';
 import { can } from './policy';
@@ -123,10 +132,16 @@ export class InsightsService {
          (SELECT json_build_object(
             'within12m', coalesce(sum(pieces) FILTER (WHERE last_audit_date >= current_date - interval '12 months'), 0),
             'older', coalesce(sum(pieces) FILTER (WHERE last_audit_date < current_date - interval '12 months'), 0),
-            'never', coalesce(sum(pieces) FILTER (WHERE last_audit_date IS NULL), 0)) FROM live) AS audit`,
+            'never', coalesce(sum(pieces) FILTER (WHERE last_audit_date IS NULL), 0)) FROM live) AS audit,
+         -- Checked by a photo or a stocktake (the catalog's Verified column), for the team dashboard.
+         (SELECT json_build_object(
+            'within12m', coalesce(sum(pieces) FILTER (WHERE last_verified_at >= now() - interval '12 months'), 0),
+            'never', coalesce(sum(pieces) FILTER (WHERE last_verified_at IS NULL), 0)) FROM live) AS verified`,
       values,
     );
-    const stripMoney = (items: { id?: string | null; label: string; count: number; value?: number | null }[]) =>
+    const stripMoney = (
+      items: { id?: string | null; label: string; count: number; value?: number | null }[],
+    ) =>
       items.map((item) =>
         money
           ? { ...item, value: item.value ?? 0 }
@@ -138,7 +153,9 @@ export class InsightsService {
     // assets yet are listed too, with 0.
     const teamValues: unknown[] = [];
     const visible = scopeFor(req, teamValues);
-    const wholeRegister = req.user.roles.some((r) => ['SUPER_ADMIN', 'FINANCE', 'EXECUTIVE'].includes(r));
+    const wholeRegister = req.user.roles.some((r) =>
+      ['SUPER_ADMIN', 'FINANCE', 'EXECUTIVE'].includes(r),
+    );
     teamValues.push((req.user.teams ?? []).map((t) => t.teamId));
     const mine = teamValues.length;
     const teams = await this.db.query(
@@ -176,6 +193,7 @@ export class InsightsService {
       custody: row.custody,
       insurance: row.insurance,
       audit: row.audit,
+      verified: row.verified,
     };
   }
 

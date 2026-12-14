@@ -16,8 +16,8 @@ export class ReportsService {
   }
 
   /** Warranty and AMC counts for the page and the dashboards (worked out in the database). */
-  async warrantySummary(req: AuthRequest) {
-    return assetCareSummary(this.db, req.user, ['report.view']);
+  async warrantySummary(req: AuthRequest, query: unknown) {
+    return assetCareSummary(this.db, req.user, ['report.view'], query);
   }
 
   async ticketResponseTimes(req: AuthRequest) {
@@ -73,8 +73,8 @@ export class ReportsController {
   constructor(@Inject(ReportsService) private readonly service: ReportsService) {}
 
   @Get('warranty-expiry/summary')
-  warrantySummary(@Req() req: AuthRequest) {
-    return this.service.warrantySummary(req);
+  warrantySummary(@Req() req: AuthRequest, @Query() query: unknown) {
+    return this.service.warrantySummary(req, query);
   }
 
   @Get('warranty-expiry')

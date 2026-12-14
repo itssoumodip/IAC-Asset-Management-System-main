@@ -1,10 +1,9 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { formatInr } from '../admin-insights';
-import { BarList, Card, ColumnChart, DonutChart, StatTile } from './charts';
-import { ErrorNotice, Loading, Select } from './ui';
+import { BarList, Card, ColumnChart, DonutChart, StatTile, quietScroll } from './charts';
+import { ErrorNotice, Loading, Select, cx } from './ui';
 import { fyText, useDashboardYear } from './dashboard-year';
 import { fyOptions } from '../admin-insights';
 
@@ -34,11 +33,26 @@ interface InsightsData {
   byDepartment: (Slice & { id?: string | null })[];
   byCondition: Slice[];
   byLocation: (Slice & { id?: string | null })[];
-  completeness: { total: number; serial: number; model: number; brand: number; cost: number; purchaseDate: number; warranty: number; location: number };
+  completeness: {
+    total: number;
+    serial: number;
+    model: number;
+    brand: number;
+    cost: number;
+    purchaseDate: number;
+    warranty: number;
+    location: number;
+  };
   idle: { under30: number; to90: number; to180: number; over180: number };
   byYear: Slice[];
   bySupplier: Slice[];
-  age: { underOne: number; oneToThree: number; threeToFive: number; overFive: number; unknown: number };
+  age: {
+    underOne: number;
+    oneToThree: number;
+    threeToFive: number;
+    overFive: number;
+    unknown: number;
+  };
   warranty: { expired: number; within30: number; within90: number; later: number; unknown: number };
   custody: { held: number; unheld: number };
   insurance: { insured: number; expiring90: number; uninsured: number };
@@ -47,14 +61,7 @@ interface InsightsData {
 
 /** Which charts each role sees, closest to their daily work first. */
 export type InsightsVariant =
-  | 'overview'
-  | 'finance'
-  | 'store'
-  | 'auditor'
-  | 'insurer'
-  | 'procurement'
-  | 'team'
-  | 'employee';
+  'overview' | 'finance' | 'store' | 'auditor' | 'insurer' | 'procurement' | 'team' | 'employee';
 
 type ChartKey =
   | 'holders'
@@ -77,13 +84,46 @@ type ChartKey =
 
 // Even counts so the two-column grid has no empty half-rows.
 const CHARTS: Record<InsightsVariant, ChartKey[]> = {
-  overview: ['department', 'holders', 'category', 'type', 'location', 'status', 'completeness', 'idle', 'year', 'warranty', 'age', 'custody'],
+  overview: [
+    'department',
+    'holders',
+    'category',
+    'type',
+    'location',
+    'status',
+    'completeness',
+    'idle',
+    'year',
+    'warranty',
+    'age',
+    'custody',
+  ],
   finance: ['valueDepartment', 'year', 'supplier', 'age', 'type', 'completeness'],
   store: ['custody', 'idle', 'status', 'condition', 'location', 'type', 'department', 'holders'],
-  auditor: ['audit', 'completeness', 'department', 'location', 'condition', 'holders', 'status', 'custody'],
+  auditor: [
+    'audit',
+    'completeness',
+    'department',
+    'location',
+    'condition',
+    'holders',
+    'status',
+    'custody',
+  ],
   insurer: ['insurance', 'warranty', 'department', 'type', 'age', 'condition'],
   procurement: ['year', 'supplier', 'age', 'type', 'warranty', 'department'],
-  team: ['department', 'holders', 'category', 'type', 'location', 'status', 'completeness', 'idle', 'warranty', 'condition'],
+  team: [
+    'department',
+    'holders',
+    'category',
+    'type',
+    'location',
+    'status',
+    'completeness',
+    'idle',
+    'warranty',
+    'condition',
+  ],
   employee: ['type', 'warranty'],
 };
 
@@ -92,7 +132,36 @@ const shortInr = (n: number) =>
   n >= 1e7 ? `₹${(n / 1e7).toFixed(1)}Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)}L` : formatInr(n);
 /** Bar lists that show every row (no "Other"); long ones scroll inside the card. */
 const ALL_ROWS = Number.POSITIVE_INFINITY;
-const scrollBox = 'max-h-80 overflow-y-auto pr-1';
+/**
+ * Every department (or place) with its own bar, largest first, "No department" included as a
+ * row like the others; no "Other". About ten rows show, the rest scroll (no visible scrollbar),
+ * so the card stays as tall as its neighbour.
+ */
+function GroupBars({
+  rows,
+  noneLabel,
+  link,
+}: {
+  rows: { id?: string | null; label: string; count: number }[];
+  noneLabel: string;
+  link: (id: string) => string;
+}) {
+  const sorted = [...rows].sort((a, b) => b.count - a.count);
+  return (
+    <div className={cx('max-h-[17.5rem]', quietScroll)}>
+      <BarList
+        items={sorted.map((r) => ({
+          label: r.id ? r.label : noneLabel,
+          value: r.count,
+          to: link(r.id ?? 'none'),
+        }))}
+        limit={ALL_ROWS}
+        valueLabel="Assets"
+        empty="No assets yet"
+      />
+    </div>
+  );
+}
 export function useHolders() {
   return useQuery({
     queryKey: ['dashboard', 'holders'],
@@ -104,7 +173,8 @@ export function useHolders() {
 export function useBrands() {
   return useQuery({
     queryKey: ['dashboard', 'brands'],
-    queryFn: ({ signal }) => api<{ items: { name: string; count: number }[] }>('/dashboard/brands', { signal }),
+    queryFn: ({ signal }) =>
+      api<{ items: { name: string; count: number }[] }>('/dashboard/brands', { signal }),
     staleTime: 60_000,
   });
 }
@@ -114,7 +184,13 @@ export function useBrands() {
  * Financial year and team are page-wide (in the address). `pickers={false}` when the page already
  * has the master year / team picker (the Overview), so they are not shown twice.
  */
-export function AssetInsights({ variant, pickers = true }: { variant: InsightsVariant; pickers?: boolean }) {
+export function AssetInsights({
+  variant,
+  pickers = true,
+}: {
+  variant: InsightsVariant;
+  pickers?: boolean;
+}) {
   // '' = all years / every team the viewer can see; shared through the address with the whole page.
   const { fy, setFy, team: teamId, setTeam: chooseTeam } = useDashboardYear();
   const query = useQuery({
@@ -157,7 +233,11 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
           <Card
             key={key}
             title="Who holds the most"
-            action={<span className="text-xs text-gray-500">{plain(d.multiHolders)} hold more than one</span>}
+            action={
+              <span className="text-xs text-gray-500">
+                {plain(d.multiHolders)} hold more than one
+              </span>
+            }
           >
             {/* The top 10 people, each with their own bar (no "Other"); everyone is on People. */}
             <BarList
@@ -171,44 +251,51 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
               valueLabel="Assets held"
               empty="Nobody holds an asset yet"
             />
-            <Link to="/people?holding=assets" className="mt-3 inline-block text-xs text-navy-700 no-underline hover:underline">
-              See everyone who holds assets →
-            </Link>
           </Card>
         );
       case 'department':
         return (
-          <Card key={key} title="Assets by department" action={<span className="text-xs text-gray-500">{plain(d.byDepartment.length)} departments</span>}>
-            {/* Every department, largest first; each row opens its assets. */}
-            <div className={scrollBox}>
-              <BarList
-                items={d.byDepartment.map((s) => ({
-                  label: s.label,
-                  value: s.count,
-                  note: d.money ? shortInr(s.value ?? 0) : undefined,
-                  to: assetsLink('departmentId', s.id ?? 'none'),
-                }))}
-                limit={ALL_ROWS}
-                valueLabel="Assets"
-              />
-            </div>
+          <Card
+            key={key}
+            title="Assets by department"
+            action={
+              <span className="text-xs text-gray-500">
+                {plain(d.byDepartment.length)} departments
+              </span>
+            }
+          >
+            <GroupBars
+              rows={d.byDepartment}
+              noneLabel="No department"
+              link={(id) => assetsLink('departmentId', id)}
+            />
           </Card>
         );
       case 'location':
         return (
-          <Card key={key} title="By location" action={<span className="text-xs text-gray-500">{plain(d.byLocation.length)} places</span>}>
-            <div className={scrollBox}>
-              <BarList
-                items={d.byLocation.map((s) => ({
+          <Card
+            key={key}
+            title="By location"
+            action={
+              <span className="text-xs text-gray-500">{plain(d.byLocation.length)} places</span>
+            }
+          >
+            {/* Pie: the biggest places in colour, the smaller ones share one grey slice but
+                each is still listed by name; every row opens its assets. */}
+            <DonutChart
+              items={[...d.byLocation]
+                .sort((a, b) => b.count - a.count)
+                .map((s) => ({
                   label: s.label,
                   value: s.count,
-                  note: d.money ? shortInr(s.value ?? 0) : undefined,
                   to: assetsLink('locationId', s.id ?? 'none'),
                 }))}
-                limit={ALL_ROWS}
-                valueLabel="Assets"
-              />
-            </div>
+              valueLabel="Assets"
+              labelHeader="Location"
+              centerLabel="Assets"
+              empty="No assets yet"
+              listAll
+            />
           </Card>
         );
       case 'completeness': {
@@ -221,12 +308,24 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
           ['Location', c.location, 'locationId', 'none'],
           ['Warranty date', c.warranty, 'warrantyExpiry', '__blank__'],
           ['Purchase date', c.purchaseDate, 'purchaseDate', '__blank__'],
-          ...(d.money ? ([['Purchase cost', c.cost, 'purchaseCost', '__blank__']] as [string, number, string, string][]) : []),
+          ...(d.money
+            ? ([['Purchase cost', c.cost, 'purchaseCost', '__blank__']] as [
+                string,
+                number,
+                string,
+                string,
+              ][])
+            : []),
         ];
         const filled = rows.reduce((sum, [, missing]) => sum + (c.total - missing), 0);
-        const score = c.total && rows.length ? Math.round((filled / (c.total * rows.length)) * 100) : 100;
+        const score =
+          c.total && rows.length ? Math.round((filled / (c.total * rows.length)) * 100) : 100;
         return (
-          <Card key={key} title="Data completeness" action={<span className="text-xs text-gray-500">{score}% filled in</span>}>
+          <Card
+            key={key}
+            title="Data completeness"
+            action={<span className="text-xs text-gray-500">{score}% filled in</span>}
+          >
             <BarList
               items={rows.map(([label, missing, param, blank]) => ({
                 label,
@@ -243,7 +342,13 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
       }
       case 'idle':
         return (
-          <Card key={key} title="Sitting in store" action={<span className="text-xs text-gray-500">Unassigned, by time since last moved</span>}>
+          <Card
+            key={key}
+            title="Sitting in store"
+            action={
+              <span className="text-xs text-gray-500">Unassigned, by time since last moved</span>
+            }
+          >
             <ColumnChart
               items={[
                 { label: 'Under 30 days', value: d.idle.under30 },
@@ -263,7 +368,11 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
           <Card key={key} title={d.money ? 'Purchase value by department' : 'Assets by department'}>
             <BarList
               items={d.byDepartment
-                .map((s) => ({ label: s.label, value: d.money ? (s.value ?? 0) : s.count, note: `${plain(s.count)} assets` }))
+                .map((s) => ({
+                  label: s.label,
+                  value: d.money ? (s.value ?? 0) : s.count,
+                  note: `${plain(s.count)} assets`,
+                }))
                 .sort((a, b) => b.value - a.value)}
               format={d.money ? formatInr : plain}
               valueLabel={d.money ? 'Purchase value' : 'Assets'}
@@ -273,7 +382,7 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
       case 'category':
         return (
           <Card key={key} title="By category">
-            <div className="max-h-80 overflow-y-auto pr-1">
+            <div className={cx('max-h-80', quietScroll)}>
               <BarList
                 items={d.byCategory.map((s) => ({
                   label: s.label,
@@ -291,7 +400,7 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
         return (
           <Card key={key} title="By subcategory">
             {/* Every subcategory (there are dozens, too many for a donut); the list scrolls. */}
-            <div className="max-h-80 overflow-y-auto pr-1">
+            <div className={cx('max-h-80', quietScroll)}>
               <BarList
                 items={counts(d.byType).map((s, _, all) => ({
                   ...s,
@@ -307,13 +416,23 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
       case 'status':
         return (
           <Card key={key} title="By status">
-            <DonutChart items={counts(d.byStatus).map((s) => ({ ...s, to: assetsLink('status', s.label) }))} valueLabel="Assets" labelHeader="Status" centerLabel="Assets" />
+            <DonutChart
+              items={counts(d.byStatus).map((s) => ({ ...s, to: assetsLink('status', s.label) }))}
+              valueLabel="Assets"
+              labelHeader="Status"
+              centerLabel="Assets"
+            />
           </Card>
         );
       case 'condition':
         return (
           <Card key={key} title="By condition">
-            <DonutChart items={counts(d.byCondition)} valueLabel="Assets" labelHeader="Condition" centerLabel="Assets" />
+            <DonutChart
+              items={counts(d.byCondition)}
+              valueLabel="Assets"
+              labelHeader="Condition"
+              centerLabel="Assets"
+            />
           </Card>
         );
       case 'year':
@@ -373,7 +492,9 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
                 { label: 'Covered beyond 90 days', value: d.warranty.later },
                 { label: 'Not recorded', value: d.warranty.unknown },
               ]}
-              valueLabel="Assets" labelHeader="Warranty" centerLabel="Assets"
+              valueLabel="Assets"
+              labelHeader="Warranty"
+              centerLabel="Assets"
             />
           </Card>
         );
@@ -382,10 +503,16 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
           <Card key={key} title="Held by someone">
             <DonutChart
               items={[
-                { label: 'Held by a person', value: d.custody.held, to: assetsLink('status', 'In Use') },
+                {
+                  label: 'Held by a person',
+                  value: d.custody.held,
+                  to: assetsLink('status', 'In Use'),
+                },
                 { label: 'Not held', value: d.custody.unheld },
               ]}
-              valueLabel="Assets" labelHeader="Custody" centerLabel="Assets"
+              valueLabel="Assets"
+              labelHeader="Custody"
+              centerLabel="Assets"
             />
           </Card>
         );
@@ -398,7 +525,9 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
                 { label: 'Expiring in 90 days', value: d.insurance.expiring90 },
                 { label: 'Not insured', value: d.insurance.uninsured },
               ]}
-              valueLabel="Assets" labelHeader="Insurance" centerLabel="Assets"
+              valueLabel="Assets"
+              labelHeader="Insurance"
+              centerLabel="Assets"
             />
           </Card>
         );
@@ -411,7 +540,9 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
                 { label: 'Audited over a year ago', value: d.audit.older },
                 { label: 'Never audited', value: d.audit.never },
               ]}
-              valueLabel="Assets" labelHeader="Audit" centerLabel="Assets"
+              valueLabel="Assets"
+              labelHeader="Audit"
+              centerLabel="Assets"
             />
           </Card>
         );
@@ -429,36 +560,41 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
           </span>
         </div>
         {pickers ? (
-        <div className="flex flex-wrap items-end gap-3">
-        <div className="w-44">
-          <Select
-            label="Financial year"
-            htmlFor="insights-fy"
-            value={fy}
-            onChange={setFy}
-            options={[{ value: '', label: 'All years' }, ...fyOptions(new Date())]}
-          />
-        </div>
-        {d.teams.length > 1 ? (
-          <div className="w-56">
-            <Select
-              label="Team"
-              htmlFor="insights-team"
-              value={teamId}
-              onChange={chooseTeam}
-              options={[
-                { value: '', label: 'All teams' },
-                ...d.teams.map((t) => ({ value: t.id, label: `${t.name} (${plain(t.count)})` })),
-              ]}
-            />
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-44">
+              <Select
+                label="Financial year"
+                htmlFor="insights-fy"
+                value={fy}
+                onChange={setFy}
+                options={[{ value: '', label: 'All years' }, ...fyOptions(new Date())]}
+              />
+            </div>
+            {d.teams.length > 1 ? (
+              <div className="w-56">
+                <Select
+                  label="Team"
+                  htmlFor="insights-team"
+                  value={teamId}
+                  onChange={chooseTeam}
+                  options={[
+                    { value: '', label: 'All teams' },
+                    ...d.teams.map((t) => ({
+                      value: t.id,
+                      label: `${t.name} (${plain(t.count)})`,
+                    })),
+                  ]}
+                />
+              </div>
+            ) : null}
           </div>
-        ) : null}
-        </div>
         ) : null}
       </div>
       {d.total === 0 ? (
         <p className="mb-4 text-sm text-gray-500">
-          {fy ? `No assets bought in ${fyText(fy)}${teamName ? ' for this team' : ''}.` : 'This team has no assets yet.'}
+          {fy
+            ? `No assets bought in ${fyText(fy)}${teamName ? ' for this team' : ''}.`
+            : 'This team has no assets yet.'}
         </p>
       ) : null}
       {variant !== 'employee' ? (
@@ -470,8 +606,20 @@ export function AssetInsights({ variant, pickers = true }: { variant: InsightsVa
             detail={`${plain(d.total)} ${fy ? `bought in ${fyText(fy)}` : 'on the register'}, ${plain(d.total - d.live)} sold, disposed or lost`}
             to={allLink}
           />
-          <StatTile label="Held by people" value={plain(d.custody.held)} detail={d.multiHolders === 1 ? '1 person holds more than one' : `${plain(d.multiHolders)} people hold more than one`} />
-          <StatTile label="Warranty ending in 90 days" value={plain(d.warranty.within30 + d.warranty.within90)} detail={`${plain(d.warranty.expired)} already expired`} />
+          <StatTile
+            label="Held by people"
+            value={plain(d.custody.held)}
+            detail={
+              d.multiHolders === 1
+                ? '1 person holds more than one'
+                : `${plain(d.multiHolders)} people hold more than one`
+            }
+          />
+          <StatTile
+            label="Warranty ending in 90 days"
+            value={plain(d.warranty.within30 + d.warranty.within90)}
+            detail={`${plain(d.warranty.expired)} already expired`}
+          />
           <StatTile
             label={d.money ? 'Purchase cost of assets in service' : 'Departments'}
             value={d.money ? formatInr(d.liveValue ?? 0) : plain(d.byDepartment.length)}

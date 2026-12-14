@@ -1,17 +1,24 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { formatInr } from '../admin-insights';
 import { useSession } from '../session';
 import type { Asset } from '../types';
 import { summaryLine } from '../executive';
-import { inrShort } from './OverviewDashboard';
+import { SectionTabs, inrShort } from './OverviewDashboard';
+import { PageReveal } from './PageReveal';
 import { BarList, Card, EmptyChart, StatTile } from './charts';
 import { Badge, ErrorNotice, Loading, buttonClass, displayDate } from './ui';
 import { AssetPicture } from './AssetPicture';
 import { useCareSummary } from './AssetCare';
-import { currentFy, depreciationHref, financeQuery, fyLabel, type FinanceSummary } from '../finance-dashboard';
+import {
+  currentFy,
+  depreciationHref,
+  financeQuery,
+  fyLabel,
+  type FinanceSummary,
+} from '../finance-dashboard';
 
 /*
   Dashboards for the global roles that are not Super Admin / Executive / team members:
@@ -31,7 +38,87 @@ const viewLink = (to: string, label = 'Open') => (
  * panels, then warranty / subscriptions (`extras`), and support tickets last.
  * UserDashboard fills these; each dashboard places them.
  */
-export const DashboardSlots = createContext<{ top?: ReactNode; extras?: ReactNode }>({});
+export const DashboardSlots = createContext<{
+  top?: ReactNode;
+  extras?: ReactNode;
+  /** A short depreciation summary, shown on the Overview tab (the full report is its own page). */
+  depreciation?: ReactNode;
+  /** Warranty / insurance and subscriptions: a tab each (left out when the person has no access). */
+  care?: ReactNode;
+  subscriptions?: ReactNode;
+}>({});
+
+export type DashboardSection = { key: string; label: string; badge?: number; content: ReactNode };
+
+/**
+ * The dashboard's sections as tabs under the title, one shown at a time (as on the Super Admin
+ * dashboard): the role's own work first, then Asset insights, the role's other sections, and
+ * Depreciation, Warranty & insurance and Subscriptions for people who may see them. The choice
+ * is kept in the address (?section=), so a link or a reload opens the same tab.
+ */
+export function DashboardTabs({
+  overview,
+  overviewLabel = 'Overview',
+  overviewBadge,
+  footer,
+  sections = [],
+}: {
+  overview: ReactNode;
+  overviewLabel?: string;
+  overviewBadge?: number;
+  /** Shown last on the Overview tab (e.g. the person's own equipment). */
+  footer?: ReactNode;
+  sections?: DashboardSection[];
+}) {
+  const slots = useContext(DashboardSlots);
+  const [params, setParams] = useSearchParams();
+  const overviewContent = (
+    <>
+      {overview}
+      {slots.depreciation}
+      {footer}
+    </>
+  );
+  const all: DashboardSection[] = [
+    { key: 'overview', label: overviewLabel, badge: overviewBadge, content: overviewContent },
+    ...(slots.top
+      ? [
+          {
+            key: 'assets',
+            label: 'Asset insights',
+            content: <div className="[&>section]:mt-0">{slots.top}</div>,
+          },
+        ]
+      : []),
+    ...sections,
+
+    ...(slots.care ? [{ key: 'care', label: 'Warranty & insurance', content: slots.care }] : []),
+    ...(slots.subscriptions
+      ? [{ key: 'subscriptions', label: 'Subscriptions', content: slots.subscriptions }]
+      : []),
+  ];
+  const current = all.find((s) => s.key === params.get('section')) ?? all[0]!;
+  const choose = (key: string) => {
+    const out = new URLSearchParams(params);
+    if (key === 'overview') out.delete('section');
+    else out.set('section', key);
+    setParams(out, { replace: true });
+  };
+  if (all.length === 1) return <div className="flex flex-col gap-6">{overviewContent}</div>;
+  return (
+    <>
+      <SectionTabs
+        sections={all.map(({ key, label, badge }) => ({ key, label, badge }))}
+        value={current.key}
+        onChange={choose}
+      />
+      {/* Switching tabs replays the page's opening animation. */}
+      <PageReveal revealKey={current.key} onMount={false}>
+        <div className="flex flex-col gap-6">{current.content}</div>
+      </PageReveal>
+    </>
+  );
+}
 export function DashboardTop() {
   const { top } = useContext(DashboardSlots);
   return top ? <div className="[&>section]:mt-0">{top}</div> : null;
@@ -61,10 +148,7 @@ function Shell({
         </div>
         {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
       </header>
-      <DashboardTop />
-      {children}
-      <DashboardExtras />
-      <MyItemsStrip />
+      <DashboardTabs overview={children} footer={<MyItemsStrip />} />
     </div>
   );
 }
@@ -139,6 +223,7 @@ interface FinanceQueueSummary {
   rejected: number;
   blockers: { noCost: number; noInvoice: number; readingInvoice: number; manualEntry: number };
   pendingValue: number;
+  approvedValueThisYear?: number;
   oldestWaitDays: number | null;
 }
 
@@ -176,6 +261,8 @@ export function FinanceDashboard() {
         signal,
       }),
   });
+  // Cover gap in money terms: Finance records the policies.
+  const insurance = useCareSummary('insurance').data;
   const waiting = pending.data?.items ?? [];
   const missingCost =
     queueSummary.data?.blockers.noCost ?? waiting.filter((i) => i.missingCost).length;
@@ -209,16 +296,6 @@ export function FinanceDashboard() {
         { label: 'without a cost', count: missingCost },
         { label: 'sent back to teams', count: rejectedAssets },
       ])}
-      actions={
-        <>
-          <Link to={depreciationHref()} className={buttonClass('secondary')}>
-            Depreciation report
-          </Link>
-          <Link to="/finance" className={buttonClass()}>
-            Review queue
-          </Link>
-        </>
-      }
     >
       <ErrorNotice
         error={
@@ -266,6 +343,41 @@ export function FinanceDashboard() {
               value={subscriptionInvoices.data ? plain(pendingSubscriptionCount) : '—'}
               detail="Approval needed"
               to="/finance"
+            />
+          </div>
+          {/* Money this year and the cover gap: the figures Finance reports upward. */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatTile
+              label={`Approved in ${fyLabel(fy)}`}
+              value={inrShort(queueSummary.data?.approvedValueThisYear ?? 0)}
+              detail="Asset value Finance accepted"
+              to="/finance"
+            />
+            <StatTile
+              label={`Bought in ${fyLabel(fy)}`}
+              value={books.data ? inrShort(books.data.incomeTax.additions) : '—'}
+              detail="Additions in the tax book"
+              to={depreciationHref({ fy, tab: 'incomeTax' })}
+            />
+            <StatTile
+              label="Longest wait"
+              value={
+                queueSummary.data?.oldestWaitDays == null
+                  ? '—'
+                  : `${Math.round(queueSummary.data.oldestWaitDays)} days`
+              }
+              detail="Oldest asset waiting for review"
+              to="/finance"
+            />
+            <StatTile
+              label="Value not insured"
+              value={insurance?.value ? inrShort(insurance.value.atRisk) : '—'}
+              detail={
+                insurance?.insurance
+                  ? `${plain(insurance.insurance.missing + insurance.insurance.expired)} assets without cover`
+                  : 'Purchase cost without live cover'
+              }
+              to="/insurance?show=missing,expired"
             />
           </div>
           <Card title="Finance attention" action={viewLink('/finance', 'Open review queue')}>
@@ -382,7 +494,7 @@ export function FinanceOverviewCard({ fy: selectedFy }: { fy?: number } = {}) {
   const s = books.data;
   return (
     <Card
-      title={`Finance · ${fyLabel(fy)}`}
+      title={`Depreciation · ${fyLabel(fy)}`}
       action={viewLink(depreciationHref({ fy }), 'Open depreciation')}
     >
       {books.isError ? (
@@ -396,21 +508,25 @@ export function FinanceOverviewCard({ fy: selectedFy }: { fy?: number } = {}) {
               label="Schedule II book value"
               value={financeMoney(s.companies.bookValue)}
               detail={`${plain(s.companies.assets)} assets counted`}
+              to={depreciationHref({ fy, tab: 'companies' })}
             />
             <StatTile
               label="Schedule II depreciation"
               value={financeMoney(s.companies.charge)}
-              detail="Selected financial year"
+              detail="This financial year"
+              to={depreciationHref({ fy, tab: 'companies' })}
             />
             <StatTile
               label="Income Tax closing WDV"
               value={financeMoney(s.incomeTax.bookValue)}
-              detail="Block basis; asset values are illustrative"
+              detail="Block of assets"
+              to={depreciationHref({ fy, tab: 'incomeTax' })}
             />
             <StatTile
-              label="Cost excluded for data gaps"
+              label="Left out: missing data"
               value={financeMoney(s.notIncluded.COMPANIES.cost)}
-              detail={`${plain(s.notIncluded.COMPANIES.count)} assets`}
+              detail={`${plain(s.notIncluded.COMPANIES.count)} assets to fix`}
+              to={depreciationHref({ fy, tab: 'gaps' })}
             />
           </div>
         </>
@@ -455,6 +571,25 @@ export function StoreDashboard() {
         signal,
       }),
   });
+  // Movement figures: issued this month, stock idle 180+ days, in repair.
+  const storeSummary = useQuery({
+    queryKey: ['store-dash', 'summary'],
+    queryFn: ({ signal }) =>
+      api<{ underRepair: number; issuedThisMonth?: number; idleOver180?: number }>(
+        '/store/summary',
+        {
+          signal,
+        },
+      ),
+  });
+  // Approved requests the store hands over (the request queue; '—' where it is not available).
+  const handOver = useQuery({
+    queryKey: ['request-queue'],
+    queryFn: ({ signal }) =>
+      api<{ toDecide: unknown[]; toFulfil: unknown[] }>('/requests/queue', { signal }),
+    retry: false,
+  });
+  const ss = storeSummary.data;
   const items = stores.data?.items ?? [];
   const inStore = items.reduce((s, l) => s + l.inStoreCount, 0);
   const value = items.reduce((s, l) => s + l.purchaseValue, 0);
@@ -501,6 +636,32 @@ export function StoreDashboard() {
               to="/locations"
             />
             <StatTile label="Value in store" value={inrShort(value)} detail="Purchase cost" />
+          </div>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatTile
+              label="Issued this month"
+              value={ss?.issuedThisMonth == null ? '—' : plain(ss.issuedThisMonth)}
+              detail="From the store to people"
+              to="/store"
+            />
+            <StatTile
+              label="Approved to hand over"
+              value={handOver.data ? plain(handOver.data.toFulfil.length) : '—'}
+              detail="Requests waiting for an item"
+              to="/requests"
+            />
+            <StatTile
+              label="Idle over 180 days"
+              value={ss?.idleOver180 == null ? '—' : plain(ss.idleOver180)}
+              detail="In store, not moved in six months"
+              to="/assets?status=In%20Store"
+            />
+            <StatTile
+              label="Under repair"
+              value={ss ? plain(ss.underRepair) : '—'}
+              detail="Out of service for now"
+              to="/assets?status=Under%20Repair"
+            />
           </div>
           <div className="grid gap-6 lg:grid-cols-2">
             <Card title="Items per store" action={viewLink('/store')}>
@@ -557,6 +718,19 @@ export function AuditorDashboard() {
     queryKey: ['verification-cycles'],
     queryFn: ({ signal }) => api<{ items: Cycle[] }>('/verification/cycles', { signal }),
   });
+  // Coverage across the whole register (a photo or a stocktake in the last 12 months).
+  const cover = useQuery({
+    queryKey: ['verification', 'insights', ''],
+    queryFn: ({ signal }) =>
+      api<{
+        liveAssets: number;
+        checkedThisYear: number;
+        neverChecked: number;
+        staleLocations: { locationId: string; name: string; assets: number }[];
+      }>('/verification/insights', { signal }),
+  });
+  const v = cover.data;
+  const coverage = v?.liveAssets ? Math.round((v.checkedThisYear / v.liveAssets) * 100) : null;
   const all = cycles.data?.items ?? [];
   const open = all.filter((c) => c.status !== 'COMPLETED');
   const sum = (k: keyof Cycle) => open.reduce((s, c) => s + Number(c[k] ?? 0), 0);
@@ -575,12 +749,28 @@ export function AuditorDashboard() {
         </Link>
       }
     >
-      <ErrorNotice error={cycles.error} />
+      <ErrorNotice error={cycles.error ?? cover.error} />
       {cycles.isPending ? (
         <Loading label="Loading verification…" />
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+            <StatTile
+              label="Checked this year"
+              value={coverage == null ? '—' : `${coverage}%`}
+              detail={
+                v
+                  ? `${plain(v.checkedThisYear)} of ${plain(v.liveAssets)} assets`
+                  : 'Photo or stocktake'
+              }
+              to="/assets?verified=yes"
+            />
+            <StatTile
+              label="Never checked"
+              value={v ? plain(v.neverChecked) : '—'}
+              detail="No photo or stocktake yet"
+              to="/assets?verified=no"
+            />
             <StatTile
               label="To verify"
               value={plain(Math.max(0, toVerify))}
@@ -606,42 +796,56 @@ export function AuditorDashboard() {
               to="/verification"
             />
           </div>
-          <Card title="Verification cycles" action={viewLink('/verification')}>
-            {all.length ? (
-              <ul className="divide-y divide-gray-100">
-                {all.slice(0, 8).map((c) => {
-                  const done = c.verifiedItems + c.notFoundItems + c.wrongPlaceItems;
-                  const pct = c.totalItems ? Math.round((done / c.totalItems) * 100) : 0;
-                  return (
-                    <li key={c.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
-                      <div className="min-w-0 flex-1">
-                        <span className="font-medium text-gray-900">{c.locationName}</span>
-                        <span className="text-xs text-gray-500">
-                          {' '}
-                          · {c.cycleId} · started {displayDate(c.startedAt)}
+          <div className="grid gap-6 lg:grid-cols-2 [&>*]:h-full">
+            <Card title="Verification cycles" action={viewLink('/verification')}>
+              {all.length ? (
+                <ul className="divide-y divide-gray-100">
+                  {all.slice(0, 8).map((c) => {
+                    const done = c.verifiedItems + c.notFoundItems + c.wrongPlaceItems;
+                    const pct = c.totalItems ? Math.round((done / c.totalItems) * 100) : 0;
+                    return (
+                      <li key={c.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
+                        <div className="min-w-0 flex-1">
+                          <span className="font-medium text-gray-900">{c.locationName}</span>
+                          <span className="text-xs text-gray-500">
+                            {' '}
+                            · {c.cycleId} · started {displayDate(c.startedAt)}
+                          </span>
+                          <span className="mt-1.5 block h-2.5 rounded-[4px] bg-gray-100">
+                            <span
+                              className="block h-2.5 rounded-[4px] bg-chart-1"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </span>
+                        </div>
+                        <span className="w-20 text-right text-xs text-gray-500 tabular-nums">
+                          {done}/{c.totalItems}
                         </span>
-                        <span className="mt-1.5 block h-2.5 rounded-[4px] bg-gray-100">
-                          <span
-                            className="block h-2.5 rounded-[4px] bg-chart-1"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </span>
-                      </div>
-                      <span className="w-20 text-right text-xs text-gray-500 tabular-nums">
-                        {done}/{c.totalItems}
-                      </span>
-                      <Badge
-                        value={c.status === 'COMPLETED' ? 'COMPLETED' : 'IN_PROGRESS'}
-                        label={c.status.toLowerCase().replace('_', ' ')}
-                      />
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <EmptyChart>No verification cycles yet</EmptyChart>
-            )}
-          </Card>
+                        <Badge
+                          value={c.status === 'COMPLETED' ? 'COMPLETED' : 'IN_PROGRESS'}
+                          label={c.status.toLowerCase().replace('_', ' ')}
+                        />
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <EmptyChart>No verification cycles yet</EmptyChart>
+              )}
+            </Card>
+            {/* Where to plan the next stocktake: places with the most assets not checked in a year. */}
+            <Card title="Places not checked in a year" action={viewLink('/verification')}>
+              <BarList
+                valueLabel="Assets"
+                empty="Every place has been checked this year"
+                items={(v?.staleLocations ?? []).map((l) => ({
+                  label: l.name,
+                  value: l.assets,
+                  to: `/assets?locationId=${l.locationId}&verified=old,no`,
+                }))}
+              />
+            </Card>
+          </div>
         </>
       )}
     </Shell>
@@ -746,6 +950,35 @@ export function InsurerDashboard() {
               />
             </Card>
           </div>
+          {/* What to renew first: policies ending soonest (within 90 days). */}
+          <Card
+            title="Cover ending in the next 90 days"
+            action={viewLink('/insurance?show=due30,due90')}
+          >
+            {s?.soonest.filter((x) => x.cover === 'insurance').length ? (
+              <ul className="divide-y divide-gray-100">
+                {s.soonest
+                  .filter((x) => x.cover === 'insurance')
+                  .map((x) => (
+                    <li key={x.id} className="flex items-center gap-3 py-2.5 text-sm">
+                      <AssetPicture assetId={x.id} size={32} />
+                      <Link
+                        to={`/assets/${x.id}`}
+                        className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline"
+                      >
+                        {x.assetCode}
+                      </Link>
+                      <span className="flex-1" />
+                      <span className="text-xs whitespace-nowrap text-gray-500">
+                        {x.days === 0 ? 'Today' : `${x.days} days · ${displayDate(x.date)}`}
+                      </span>
+                    </li>
+                  ))}
+              </ul>
+            ) : (
+              <EmptyChart>No cover ends in the next 90 days</EmptyChart>
+            )}
+          </Card>
         </>
       )}
     </Shell>
@@ -791,6 +1024,22 @@ export function ProcurementDashboard() {
     (p) => new Date(p.purchaseDate) >= monthStart,
   );
   const spentThisMonth = thisMonth.reduce((s, p) => s + Number(p.amount || 0), 0);
+  // This financial year (1 April onwards): spend per supplier.
+  const fyStart = new Date(currentFy(new Date()), 3, 1);
+  const vendors = new Map<string, { spend: number; count: number }>();
+  for (const p of purchases.data?.items ?? []) {
+    if (new Date(p.purchaseDate) < fyStart) continue;
+    const name = p.supplier?.trim() || 'No supplier';
+    const v = vendors.get(name) ?? { spend: 0, count: 0 };
+    vendors.set(name, { spend: v.spend + Number(p.amount || 0), count: v.count + 1 });
+  }
+  const spentThisFy = [...vendors.values()].reduce((s, v) => s + v.spend, 0);
+  // How long the oldest approved line has been waiting to be bought.
+  const oldestWait = lines.length
+    ? Math.max(
+        ...lines.map((l) => Math.floor((Date.now() - new Date(l.decidedAt).getTime()) / 864e5)),
+      )
+    : null;
   return (
     <Shell
       title="Procurement"
@@ -825,9 +1074,40 @@ export function ProcurementDashboard() {
               to="/procurement"
             />
             <StatTile
-              label="All purchases"
-              value={plain(purchases.data?.items.length ?? 0)}
-              detail="On record"
+              label={`Spent in ${fyLabel(currentFy(new Date()))}`}
+              value={inrShort(spentThisFy)}
+              detail={`${plain(vendors.size)} suppliers · ${plain(purchases.data?.items.length ?? 0)} purchases on record`}
+              to="/procurement"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatTile
+              label="Waiting longest"
+              value={oldestWait == null ? '—' : `${plain(oldestWait)} days`}
+              detail="Oldest approved line not bought"
+            />
+            <StatTile
+              label="Units to buy"
+              value={plain(units)}
+              detail={`Across ${plain(lines.length)} approved lines`}
+            />
+            <StatTile
+              label="Average purchase"
+              value={thisMonth.length ? inrShort(spentThisMonth / thisMonth.length) : '—'}
+              detail="This month"
+              to="/procurement"
+            />
+            <StatTile
+              label="Biggest supplier"
+              value={
+                vendors.size
+                  ? inrShort(Math.max(...[...vendors.values()].map((v) => v.spend)))
+                  : '—'
+              }
+              detail={
+                [...vendors.entries()].sort((a, b) => b[1].spend - a[1].spend)[0]?.[0] ??
+                'No purchases this year'
+              }
               to="/procurement"
             />
           </div>
@@ -884,6 +1164,23 @@ export function ProcurementDashboard() {
               )}
             </Card>
           </div>
+          <Card
+            title={`Spend by supplier, ${fyLabel(currentFy(new Date()))}`}
+            action={viewLink('/procurement')}
+          >
+            <BarList
+              valueLabel="Spend"
+              format={inrShort}
+              empty="No purchases this financial year"
+              items={[...vendors.entries()]
+                .sort((a, b) => b[1].spend - a[1].spend)
+                .map(([name, v]) => ({
+                  label: name,
+                  value: v.spend,
+                  note: `${v.count} purchase${v.count === 1 ? '' : 's'}`,
+                }))}
+            />
+          </Card>
         </>
       )}
     </Shell>

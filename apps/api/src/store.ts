@@ -76,17 +76,19 @@ export class StoreService {
       ORDER BY l.code
     `);
 
-    return { items: rows.map((r: any) => ({
-      id: r.id,
-      code: r.code,
-      name: r.name,
-      level: r.level,
-      parentId: r.parent_id,
-      assetCount: r.asset_count,
-      inStoreCount: r.in_store_count,
-      assignedCount: r.assigned_count,
-      purchaseValue: Number(r.purchase_value || 0),
-    })) };
+    return {
+      items: rows.map((r: any) => ({
+        id: r.id,
+        code: r.code,
+        name: r.name,
+        level: r.level,
+        parentId: r.parent_id,
+        assetCount: r.asset_count,
+        inStoreCount: r.in_store_count,
+        assignedCount: r.assigned_count,
+        purchaseValue: Number(r.purchase_value || 0),
+      })),
+    };
   }
 
   async receive(req: AuthRequest, body: unknown) {
@@ -102,17 +104,19 @@ export class StoreService {
       );
 
       if (asset.status !== 'In Store' && asset.status !== 'Ready to Assign') {
-        throw new UnprocessableEntityException('Asset must be In Store or Ready to Assign to receive');
+        throw new UnprocessableEntityException(
+          'Asset must be In Store or Ready to Assign to receive',
+        );
       }
 
       const [updated] = await this.db.query(
-        'UPDATE assets SET location_id=$1, status=\'In Store\', department_id=NULL, version=version+1, updated_at=now() WHERE id=$2 RETURNING id, asset_code, location_id',
+        "UPDATE assets SET location_id=$1, status='In Store', department_id=NULL, version=version+1, updated_at=now() WHERE id=$2 RETURNING id, asset_code, location_id",
         [locationId, assetId],
         c,
       );
 
       await this.db.query(
-        'INSERT INTO asset_movements(asset_id,kind,from_location_id,to_location_id,reason,actor_id) VALUES($1,\'RELOCATE\',$2,$3,$4,$5)',
+        "INSERT INTO asset_movements(asset_id,kind,from_location_id,to_location_id,reason,actor_id) VALUES($1,'RELOCATE',$2,$3,$4,$5)",
         [assetId, asset.location_id, locationId, reason, req.user.id],
         c,
       );
@@ -139,7 +143,9 @@ export class StoreService {
       );
 
       if (asset.status !== 'In Store' && asset.status !== 'Ready to Assign') {
-        throw new UnprocessableEntityException('Asset must be In Store or Ready to Assign to issue');
+        throw new UnprocessableEntityException(
+          'Asset must be In Store or Ready to Assign to issue',
+        );
       }
 
       // Same eligibility rule as assigning from the asset page (includes directory-only people).
@@ -148,7 +154,7 @@ export class StoreService {
       });
 
       await this.db.query(
-        'UPDATE assets SET status=\'Assigned\', version=version+1, updated_at=now() WHERE id=$1 RETURNING *',
+        "UPDATE assets SET status='Assigned', version=version+1, updated_at=now() WHERE id=$1 RETURNING *",
         [assetId],
         c,
       );
@@ -160,7 +166,7 @@ export class StoreService {
       );
 
       await this.db.query(
-        'INSERT INTO asset_movements(asset_id,kind,from_assignment_id,to_assignment_id,reason,actor_id) VALUES($1,\'ASSIGN\',NULL,$2,$3,$4)',
+        "INSERT INTO asset_movements(asset_id,kind,from_assignment_id,to_assignment_id,reason,actor_id) VALUES($1,'ASSIGN',NULL,$2,$3,$4)",
         [assetId, assignment.id, reason, req.user.id],
         c,
       );
@@ -190,20 +196,22 @@ export class StoreService {
       ORDER BY a.assigned_at DESC
     `);
 
-    return { items: rows.map((r: any) => ({
-      id: r.id,
-      assetId: r.asset_id,
-      assetCode: r.asset_code,
-      description: r.description,
-      status: r.status,
-      userId: r.user_id,
-      userName: r.user_name,
-      userEmail: r.user_email,
-      userDesignation: r.user_designation,
-      userLeft: r.user_left,
-      userHasPhoto: r.user_has_photo,
-      assignedAt: r.assigned_at,
-    })) };
+    return {
+      items: rows.map((r: any) => ({
+        id: r.id,
+        assetId: r.asset_id,
+        assetCode: r.asset_code,
+        description: r.description,
+        status: r.status,
+        userId: r.user_id,
+        userName: r.user_name,
+        userEmail: r.user_email,
+        userDesignation: r.user_designation,
+        userLeft: r.user_left,
+        userHasPhoto: r.user_has_photo,
+        assignedAt: r.assigned_at,
+      })),
+    };
   }
 
   /** Closes custody like returnAsset (same locks, movement, events, kit cascade) and applies the inspected condition. */
@@ -264,7 +272,12 @@ export class StoreService {
         'assets',
         asset.id,
         // Returned: it no longer belongs to the holder's department.
-        { status: outcome.status, condition: outcome.condition, locationId: data.locationId, departmentId: null },
+        {
+          status: outcome.status,
+          condition: outcome.condition,
+          locationId: data.locationId,
+          departmentId: null,
+        },
         c,
       );
       await this.db.query(
@@ -304,7 +317,11 @@ export class StoreService {
         {
           subject: `Asset ${asset.asset_code} returned`,
           text: 'Your custody record was closed. Sign in to review your assigned assets.',
-          vars: { asset_code: asset.asset_code, asset_description: asset.description ?? '', link: '/my-assets' },
+          vars: {
+            asset_code: asset.asset_code,
+            asset_description: asset.description ?? '',
+            link: '/my-assets',
+          },
         },
       );
       return {
@@ -328,23 +345,33 @@ export class StoreService {
     const team = storeTeam(teamId);
     const values = team ? [team] : [];
     const live = `a.removed_at IS NULL${team ? ' AND a.owning_team_id=$1' : ''}`;
-    const [[counts], byType, byCondition, weeks] = await Promise.all([
-      this.db.query(`
+    const [[counts], byType, byCondition, weeks, [extra]] = await Promise.all([
+      this.db.query(
+        `
         SELECT coalesce(sum(a.pieces) FILTER (WHERE a.status IN ('In Store','Ready to Assign')),0)::int AS ready,
                coalesce(sum(a.pieces) FILTER (WHERE a.status = 'Under Repair'),0)::int AS repair,
                coalesce(sum(a.pieces) FILTER (WHERE EXISTS(SELECT 1 FROM assignments g WHERE g.asset_id=a.id AND g.ended_at IS NULL)),0)::int AS with_staff,
                coalesce(sum(a.purchase_cost) FILTER (WHERE a.status IN ('In Store','Ready to Assign')),0)::float8 AS store_value,
                coalesce(sum(a.pieces),0)::int AS total
-          FROM assets a WHERE ${live}`, values),
-      this.db.query(`
+          FROM assets a WHERE ${live}`,
+        values,
+      ),
+      this.db.query(
+        `
         SELECT coalesce(nullif(a.asset_type,''),'Unspecified') AS label, sum(a.pieces)::int AS value
           FROM assets a WHERE ${live} AND a.status IN ('In Store','Ready to Assign')
-         GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 12`, values),
-      this.db.query(`
+         GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 12`,
+        values,
+      ),
+      this.db.query(
+        `
         SELECT coalesce(a.condition,'Unknown') AS label, sum(a.pieces)::int AS value
           FROM assets a WHERE ${live} AND a.status IN ('In Store','Ready to Assign','Under Repair')
-         GROUP BY 1 ORDER BY 2 DESC`, values),
-      this.db.query(`
+         GROUP BY 1 ORDER BY 2 DESC`,
+        values,
+      ),
+      this.db.query(
+        `
         WITH w AS (
           SELECT generate_series(date_trunc('week', now() AT TIME ZONE 'Asia/Kolkata') - interval '7 weeks',
                                  date_trunc('week', now() AT TIME ZONE 'Asia/Kolkata'), interval '1 week') AS week_start)
@@ -357,7 +384,25 @@ export class StoreService {
            AND e.occurred_at AT TIME ZONE 'Asia/Kolkata' >= w.week_start
            AND e.occurred_at AT TIME ZONE 'Asia/Kolkata' < w.week_start + interval '1 week'
            ${team ? 'AND EXISTS (SELECT 1 FROM assets ta WHERE ta.id = e.entity_id AND ta.owning_team_id = $1)' : ''}
-         GROUP BY w.week_start ORDER BY w.week_start`, values),
+         GROUP BY w.week_start ORDER BY w.week_start`,
+        values,
+      ),
+      // Issued since the 1st of this month, and store stock that has not moved in 180 days
+      // (last movement, or when it was added if it never moved).
+      this.db.query(
+        `
+        SELECT (SELECT count(*)::int FROM audit_events e
+                 WHERE e.entity_type = 'asset' AND e.action = 'ASSET_ISSUED'
+                   AND e.occurred_at >= date_trunc('month', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata'
+                   ${team ? 'AND EXISTS (SELECT 1 FROM assets ta WHERE ta.id = e.entity_id AND ta.owning_team_id = $1)' : ''}) AS issued_month,
+               (SELECT coalesce(sum(a.pieces),0)::int
+                  FROM assets a
+                  LEFT JOIN (SELECT m.asset_id, max(m.occurred_at) AS last_moved FROM asset_movements m GROUP BY m.asset_id) lm
+                    ON lm.asset_id = a.id
+                 WHERE ${live} AND a.status IN ('In Store','Ready to Assign')
+                   AND coalesce(lm.last_moved, a.created_at) < now() - interval '180 days') AS idle_180`,
+        values,
+      ),
     ]);
     const sum = (key: 'received' | 'issued', last: number) =>
       weeks.slice(-last).reduce((s: number, w: any) => s + w[key], 0);
@@ -371,16 +416,23 @@ export class StoreService {
       totalAssets: counts.total,
       receivedLast4Weeks: sum('received', 4),
       issuedLast4Weeks: sum('issued', 4),
+      issuedThisMonth: extra.issued_month,
+      idleOver180: extra.idle_180,
       byType,
       byCondition,
-      weeks: weeks.map((w: any) => ({ weekStart: w.week_start, received: w.received, issued: w.issued })),
+      weeks: weeks.map((w: any) => ({
+        weekStart: w.week_start,
+        received: w.received,
+        issued: w.issued,
+      })),
     };
   }
 
   async listActivity(req: AuthRequest, teamId?: string) {
     assertCan(req.user, 'store.operations');
     const team = storeTeam(teamId);
-    const rows = await this.db.query(`
+    const rows = await this.db.query(
+      `
       SELECT e.id, e.occurred_at, e.action, ast.asset_code,
         u.display_name AS actor_name, l.code AS location_code, l.name AS location_name
       FROM audit_events e
@@ -392,16 +444,20 @@ export class StoreService {
         ${team ? 'AND ast.owning_team_id = $1' : ''}
       ORDER BY e.occurred_at DESC, e.id DESC
       LIMIT 20
-    `, team ? [team] : []);
+    `,
+      team ? [team] : [],
+    );
 
-    return { items: rows.map((r: any) => ({
-      id: r.id,
-      occurredAt: r.occurred_at,
-      action: r.action,
-      assetCode: r.asset_code,
-      actorName: r.actor_name,
-      locationName: r.location_name || r.location_code || null,
-    })) };
+    return {
+      items: rows.map((r: any) => ({
+        id: r.id,
+        occurredAt: r.occurred_at,
+        action: r.action,
+        assetCode: r.asset_code,
+        actorName: r.actor_name,
+        locationName: r.location_name || r.location_code || null,
+      })),
+    };
   }
 }
 

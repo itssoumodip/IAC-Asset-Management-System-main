@@ -1699,7 +1699,12 @@ function MyLogin({ subscriptionId, login, index }: { subscriptionId: string; log
           </button>
         )
       ) : null}
-      {failed ? <span className="block text-red-700">{failed} If this keeps happening, ask IT.</span> : null}
+      {failed ? (
+        <span className="mt-1 block text-red-700">
+          {/\.\s*$/.test(failed) ? failed : `${failed}.`}
+          {/\bIT\b/.test(failed) ? null : ' If this keeps happening, ask IT.'}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -1758,14 +1763,18 @@ export function MySubscriptions({ page = false }: { page?: boolean }) {
       <ul className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {items.map((s) => (
           <li key={s.id} className="rounded-lg border border-gray-200 bg-white px-4 py-3">
-            <div className="flex items-start justify-between gap-2">
-              <span className="flex min-w-0 items-center gap-2">
-                {page ? <SubscriptionLogo s={{ id: s.id, name: s.name, logoVersion: s.logoVersion ?? null }} size={28} /> : null}
-                <Link to={`/subscriptions/${s.id}`} className="font-medium text-gray-900 no-underline hover:text-navy-700 hover:underline">
-                  {s.name}
-                </Link>
-              </span>
-              <StatusPill status={s.status} />
+            {/* Logo beside the name and the line under it, on My assets and on My subscriptions. */}
+            <div className="flex items-start gap-3">
+              <SubscriptionLogo s={{ id: s.id, name: s.name, logoVersion: s.logoVersion ?? null }} size={40} />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start justify-between gap-2">
+                  <Link to={`/subscriptions/${s.id}`} className="min-w-0 truncate font-medium text-gray-900 no-underline hover:text-navy-700 hover:underline">
+                    {s.name}
+                  </Link>
+                  <StatusPill status={s.status} />
+                </div>
+                <span className="block text-xs text-gray-500">{[s.vendor, s.plan, s.category].filter(Boolean).join(' · ')}</span>
+              </div>
             </div>
             {page && (s.renewalDate || s.accountEmail || s.responsible) ? (
               <dl className="mt-2 grid gap-0.5 text-xs text-gray-600">
@@ -1789,8 +1798,7 @@ export function MySubscriptions({ page = false }: { page?: boolean }) {
                 ) : null}
               </dl>
             ) : null}
-            <span className="block text-xs text-gray-500">{[s.vendor, s.plan, s.category].filter(Boolean).join(' · ')}</span>
-            <span className="mt-1 block text-xs text-gray-500">
+            <span className="mt-2 block text-xs text-gray-500">
               {s.via === 'PERSON' && s.assignedAt
                 ? `Yours since ${displayDate(s.assignedAt)}`
                 : s.via === 'DEPARTMENT'
@@ -1800,17 +1808,19 @@ export function MySubscriptions({ page = false }: { page?: boolean }) {
                     : 'For everyone'}
               {s.isResponsible && s.via !== 'RESPONSIBLE' ? ' · you are responsible for it' : ''}
             </span>
-            {s.website ? (
-              <a href={/^https?:\/\//i.test(s.website) ? s.website : `https://${s.website}`} target="_blank" rel="noreferrer noopener" className="mt-1 inline-block text-xs font-medium text-navy-700">
-                Open
-              </a>
-            ) : null}
             {(s.logins ?? []).map((l, i) => (
               <MyLogin key={l.id} subscriptionId={s.id} login={l} index={i} />
             ))}
-            <Link to={`/subscriptions/${s.id}`} className="mt-2 inline-block text-xs font-medium text-navy-700">
-              View details
-            </Link>
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium">
+              {s.website ? (
+                <a href={/^https?:\/\//i.test(s.website) ? s.website : `https://${s.website}`} target="_blank" rel="noreferrer noopener" className="text-navy-700">
+                  Open website
+                </a>
+              ) : null}
+              <Link to={`/subscriptions/${s.id}`} className="text-navy-700">
+                View details
+              </Link>
+            </div>
           </li>
         ))}
       </ul>

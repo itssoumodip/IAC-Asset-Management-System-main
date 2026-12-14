@@ -7,6 +7,7 @@ import { can, useSession } from '../session';
 import type { References } from '../types';
 import {
   BLOCKING,
+  FIRST_FY,
   GAP_LABELS,
   currentFy,
   downloadFinanceWorkbook,
@@ -20,7 +21,7 @@ import {
   type FinanceSummary,
   type ItBlockYear,
 } from '../finance-dashboard';
-import { BarList, StatTile } from './charts';
+import { BarList, Card, StatTile } from './charts';
 import {
   Drawer,
   Empty,
@@ -33,11 +34,13 @@ import {
   cx,
   displayDate,
   inputClass,
+  noticeClass,
   tableClass,
   tableWrapClass,
 } from './ui';
 
 type Tab = 'overview' | 'companies' | 'incomeTax' | 'gaps';
+const plain = (n: number) => n.toLocaleString('en-IN');
 const TABS: { id: Tab; label: string }[] = [
   { id: 'overview', label: 'Summary' },
   { id: 'companies', label: 'Schedule II' },
@@ -56,7 +59,9 @@ export function DepreciationReport({ embedded = false }: { embedded?: boolean } 
   const availableFys = fyOptions(new Date());
   const requestedFy = Number(searchParams.get('fy'));
   const currentYear = currentFy(new Date());
-  const defaultFy = availableFys.includes(currentYear) ? currentYear : (availableFys[0] ?? currentYear);
+  const defaultFy = availableFys.includes(currentYear)
+    ? currentYear
+    : (availableFys[0] ?? currentYear);
   const fy = availableFys.includes(requestedFy) ? requestedFy : defaultFy;
   const setFy = (value: number) =>
     setSearchParams((current) => {
@@ -152,28 +157,28 @@ export function DepreciationReport({ embedded = false }: { embedded?: boolean } 
           title="Depreciation"
           description="Companies Act (Schedule II) and Income Tax Act."
           action={
-          <div className="flex flex-wrap gap-2 print:hidden">
-            <button
-              type="button"
-              className={buttonClass('secondary')}
-              onClick={exportExcel}
-              disabled={!!exporting && exporting.endsWith('…')}
-            >
-              Excel
-            </button>
-            <button
-              type="button"
-              className={buttonClass('secondary')}
-              onClick={() => window.print()}
-            >
-              Print / PDF
-            </button>
-            {canEdit && (
-              <Link to="/depreciation/settings" className={buttonClass('secondary')}>
-                Settings
-              </Link>
-            )}
-          </div>
+            <div className="flex flex-wrap gap-2 print:hidden">
+              <button
+                type="button"
+                className={buttonClass('secondary')}
+                onClick={exportExcel}
+                disabled={!!exporting && exporting.endsWith('…')}
+              >
+                Excel
+              </button>
+              <button
+                type="button"
+                className={buttonClass('secondary')}
+                onClick={() => window.print()}
+              >
+                Print / PDF
+              </button>
+              {canEdit && (
+                <Link to="/depreciation/settings" className={buttonClass('secondary')}>
+                  Settings
+                </Link>
+              )}
+            </div>
           }
         />
       )}
@@ -262,15 +267,11 @@ export function DepreciationReport({ embedded = false }: { embedded?: boolean } 
       ) : !s ? (
         <Loading label="Working out both books…" />
       ) : tab === 'overview' ? (
-        <Overview
-          s={s}
-          onGaps={() => selectTab('gaps')}
-          onIncomeTax={() => selectTab('incomeTax')}
-        />
+        <Overview s={s} />
       ) : tab === 'companies' ? (
         <AssetBook key={JSON.stringify(filters)} filters={filters} />
       ) : tab === 'incomeTax' ? (
-        <IncomeTax fy={fy} s={s} />
+        <IncomeTax fy={fy} />
       ) : (
         <Gaps key={JSON.stringify(filters)} s={s} filters={filters} gap={gap} setGap={setGap} />
       )}
@@ -279,76 +280,129 @@ export function DepreciationReport({ embedded = false }: { embedded?: boolean } 
 }
 
 /** Groups whose money is withheld (too few assets for a viewer who cannot see cost) are left out of charts. */
-function shown(rows: Breakdown[]): (Breakdown & { companiesBookValue: number; companiesCharge: number })[] {
+function shown(
+  rows: Breakdown[],
+): (Breakdown & { companiesBookValue: number; companiesCharge: number })[] {
   return rows.filter(
     (b): b is Breakdown & { companiesBookValue: number; companiesCharge: number } =>
       b.companiesBookValue != null && b.companiesCharge != null,
   );
 }
 
-function Overview({
-  s,
-  onGaps,
-  onIncomeTax,
-}: {
-  s: FinanceSummary;
-  onGaps: () => void;
-  onIncomeTax: () => void;
-}) {
+function Overview({ s }: { s: FinanceSummary }) {
   const c = s.companies;
   const it = s.incomeTax;
   const left = s.notIncluded.COMPANIES;
+  // Tiles open another tab of this page, keeping the chosen year and filters.
+  const [params] = useSearchParams();
+  const tabHref = (tab: Tab) => {
+    const next = new URLSearchParams(params);
+    next.set('tab', tab);
+    return `?${next}`;
+  };
+  // Same look as the dashboards: a titled card per book, every tile the same height.
+  const grid = 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4 [&>*]:h-full';
   return (
-    <div className="space-y-5">
-      <section className="space-y-2">
-        <h3 className="text-sm font-semibold text-gray-900">Companies Act (Schedule II)</h3>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <StatTile label="Cost" value={money(c.cost)} detail={`${c.assets} assets`} />
-          <StatTile label="Accumulated depreciation" value={money(c.accumulated)} />
-          <StatTile label="Depreciation for the year" value={money(c.charge)} />
-          <StatTile label="Net book value" value={money(c.bookValue)} />
+    <div className="flex flex-col gap-6">
+      <Card
+        title="Companies Act (Schedule II)"
+        action={
+          <Link
+            to={tabHref('companies')}
+            className="text-xs font-medium text-navy-700 no-underline hover:underline"
+          >
+            Asset schedule
+          </Link>
+        }
+      >
+        <div className={grid}>
+          <StatTile label="Cost" value={money(c.cost)} detail={`${plain(c.assets)} assets`} />
+          <StatTile
+            label="Accumulated depreciation"
+            value={money(c.accumulated)}
+            detail="Up to the end of the year"
+          />
+          <StatTile
+            label="Depreciation for the year"
+            value={money(c.charge)}
+            detail="Charged this year"
+          />
+          <StatTile
+            label="Net book value"
+            value={money(c.bookValue)}
+            detail="Cost less depreciation"
+          />
         </div>
-      </section>
-      <section className="space-y-2">
-        <h3 className="text-sm font-semibold text-gray-900">Income Tax Act (block of assets)</h3>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <StatTile label="Opening WDV" value={money(it.opening)} />
-          <StatTile label="Additions" value={money(it.additions)} />
-          <StatTile label="Depreciation for the year" value={money(it.charge)} />
-          <StatTile label="Closing WDV" value={money(it.bookValue)} />
+      </Card>
+      <Card
+        title="Income Tax Act (block of assets)"
+        action={
+          <Link
+            to={tabHref('incomeTax')}
+            className="text-xs font-medium text-navy-700 no-underline hover:underline"
+          >
+            Blocks
+          </Link>
+        }
+      >
+        <div className={grid}>
+          <StatTile label="Opening WDV" value={money(it.opening)} detail="Start of the year" />
+          <StatTile label="Additions" value={money(it.additions)} detail="Bought this year" />
+          <StatTile
+            label="Depreciation for the year"
+            value={money(it.charge)}
+            detail="Charged this year"
+          />
+          <StatTile label="Closing WDV" value={money(it.bookValue)} detail="End of the year" />
         </div>
-      </section>
-      <section className="space-y-2">
-        <h3 className="text-sm font-semibold text-gray-900">Checks</h3>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <StatTile label="Fully depreciated" value={c.fullyDepreciated} />
-          <StatTile label="Life ending within a year" value={c.nearingEnd} />
-          <button type="button" onClick={onGaps} className="text-left">
+      </Card>
+      <Card title="Checks">
+        <div className={grid}>
+          <StatTile
+            label="Fully depreciated"
+            value={plain(c.fullyDepreciated)}
+            detail="Book value at its floor"
+          />
+          <StatTile
+            label="Life ending within a year"
+            value={plain(c.nearingEnd)}
+            detail="Plan replacements"
+          />
+          <StatTile
+            label="Left out: missing data"
+            value={plain(left.count)}
+            detail={
+              left.cost != null && left.count > 0
+                ? `${money(left.cost)} cost · fix them`
+                : 'Nothing to fix'
+            }
+            to={tabHref('gaps')}
+          />
+          {s.openingMissingBlocks.length > 0 ? (
             <StatTile
-              label="Left out: missing data"
-              value={left.count}
-              detail={left.cost != null && left.count > 0 ? `${money(left.cost)} cost` : undefined}
+              label="Blocks without opening WDV"
+              value={plain(s.openingMissingBlocks.length)}
+              detail="Enter them in Settings"
+              to={tabHref('incomeTax')}
             />
-          </button>
-          {s.openingMissingBlocks.length > 0 && (
-            <button type="button" onClick={onIncomeTax} className="text-left">
-              <StatTile
-                label="Blocks without opening WDV"
-                value={s.openingMissingBlocks.length}
-              />
-            </button>
-          )}
-          {it.possibleGain > 0 && (
-            <button type="button" onClick={onIncomeTax} className="text-left">
-              <StatTile label="Short-term capital gain (sec 50)" value={money(it.possibleGain)} />
-            </button>
-          )}
+          ) : null}
+          {it.possibleGain > 0 ? (
+            <StatTile
+              label="Short-term capital gain (sec 50)"
+              value={money(it.possibleGain)}
+              detail="See Income Tax"
+              to={tabHref('incomeTax')}
+            />
+          ) : null}
         </div>
-      </section>
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+      </Card>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Panel title="Net book value by category">
           <BarList
-            items={shown(s.byCategory).map((b) => ({ label: b.label, value: b.companiesBookValue }))}
+            items={shown(s.byCategory).map((b) => ({
+              label: b.label,
+              value: b.companiesBookValue,
+            }))}
             format={formatInr}
             valueLabel="Net book value"
             limit={10}
@@ -451,7 +505,8 @@ function AssetBook({
                       {years(r.usefulLifeYears)} / {years(r.lifeUsed)} / {years(r.lifeLeft)}
                     </td>
                     <td>
-                      {r.depreciationMethod ?? '—'} {r.ratePercent != null ? `${r.ratePercent}%` : ''}
+                      {r.depreciationMethod ?? '—'}{' '}
+                      {r.ratePercent != null ? `${r.ratePercent}%` : ''}
                     </td>
                     <td className="text-right">{money(r.opening)}</td>
                     <td className="text-right">{money(r.charge)}</td>
@@ -472,7 +527,7 @@ function AssetBook({
                             g === 'NOT_IN_CLOSED_YEAR',
                         )
                         .map((g) => (
-                          <span key={g} className="mr-1 text-[#CC2632]">
+                          <span key={g} className="mr-1 text-red-700">
                             {GAP_LABELS[g]}
                           </span>
                         ))}
@@ -563,14 +618,16 @@ function ScheduleDrawer({ row, onClose }: { row: FinanceAssetRow | null; onClose
               {d.itBlockCode ? (
                 <>
                   <p className="text-xs text-gray-600">
-                    Block: {d.itBlockCode}. The Income Tax Act works out depreciation for the whole block, so these
-                    figures for one asset are a guide; the block totals are on the Income Tax tab.
+                    Block: {d.itBlockCode}. The Income Tax Act works out depreciation for the whole
+                    block, so these figures for one asset are a guide; the block totals are on the
+                    Income Tax tab.
                   </p>
                   <ScheduleTable rows={d.incomeTax} />
                 </>
               ) : (
                 <p className="text-gray-600">
-                  This asset is not in an Income Tax block yet. Choose its block in Depreciation settings.
+                  This asset is not in an Income Tax block yet. Choose its block in Depreciation
+                  settings.
                 </p>
               )}
             </>
@@ -613,18 +670,33 @@ function ScheduleTable({
   );
 }
 
-function IncomeTax({ fy, s }: { fy: number; s: FinanceSummary }) {
+function IncomeTax({ fy }: { fy: number }) {
   const blocks = useQuery({
     queryKey: ['finance-dashboard', 'it-blocks', fy],
     queryFn: ({ signal }) =>
       api<{ items: ItBlockYear[] }>(`/finance-dashboard/it-blocks?fy=${fy}`, { signal }),
   });
   const items = blocks.data?.items ?? [];
+  // Column totals from the rows themselves, so each column adds up on screen.
+  const sum = (pick: (b: ItBlockYear) => number) => items.reduce((n, b) => n + (pick(b) ?? 0), 0);
+  const noOpening = items.filter((b) => b.openingMissing && b.ratePercent > 0).length;
   return (
     <div className="space-y-5">
+      {noOpening ? (
+        <div className={noticeClass('warning')} role="status">
+          <strong>
+            {noOpening === 1 ? 'One block has' : `${noOpening} blocks have`} no starting WDV for 1
+            April {FIRST_FY}.
+          </strong>{' '}
+          Their figures count only assets added since then, so they are lower than the tax return.
+          Enter the starting WDV in <Link to="/depreciation/settings">Depreciation settings</Link>.
+        </div>
+      ) : null}
       <Panel
         title="Block of assets"
-        action={<span className="text-xs text-gray-600">Whole organisation; filters do not apply</span>}
+        action={
+          <span className="text-xs text-gray-600">Whole organisation; filters do not apply</span>
+        }
       >
         {blocks.isError ? (
           <ErrorNotice error={blocks.error} />
@@ -661,21 +733,23 @@ function IncomeTax({ fy, s }: { fy: number; s: FinanceSummary }) {
                     <td className="text-right">{money(b.closing)}</td>
                     <td className="text-xs">
                       {b.openingMissing && b.ratePercent > 0 && (
-                        <span className="block text-[#CC2632]">Opening WDV not entered</span>
+                        <span className="block text-red-700">
+                          Starting WDV ({FIRST_FY}) not entered
+                        </span>
                       )}
                       {(b.proceedsMissing ?? 0) > 0 && (
-                        <span className="block text-[#CC2632]">
+                        <span className="block text-red-700">
                           Sale price missing for {b.proceedsMissing} disposed{' '}
                           {b.proceedsMissing === 1 ? 'asset' : 'assets'}
                         </span>
                       )}
                       {b.ceased && (
-                        <span className="block text-[#CC2632]">
+                        <span className="block text-red-700">
                           Block ceased: gain or loss under sec 50
                         </span>
                       )}
                       {b.possibleGain > 0 && (
-                        <span className="block text-[#CC2632]">
+                        <span className="block text-red-700">
                           Short-term capital gain {money(b.possibleGain)} (sec 50)
                         </span>
                       )}
@@ -685,13 +759,12 @@ function IncomeTax({ fy, s }: { fy: number; s: FinanceSummary }) {
                 <tr className="font-semibold">
                   <td className="sticky left-0 bg-white">Total</td>
                   <td />
-                  <td className="text-right">{money(s.incomeTax.opening)}</td>
-                  <td className="text-right" colSpan={2}>
-                    {money(s.incomeTax.additions)}
-                  </td>
-                  <td className="text-right">{money(s.incomeTax.saleProceeds)}</td>
-                  <td className="text-right">{money(s.incomeTax.charge)}</td>
-                  <td className="text-right">{money(s.incomeTax.bookValue)}</td>
+                  <td className="text-right">{money(sum((b) => b.opening))}</td>
+                  <td className="text-right">{money(sum((b) => b.additionsFull))}</td>
+                  <td className="text-right">{money(sum((b) => b.additionsHalf))}</td>
+                  <td className="text-right">{money(sum((b) => b.saleProceeds))}</td>
+                  <td className="text-right">{money(sum((b) => b.depreciation))}</td>
+                  <td className="text-right">{money(sum((b) => b.closing))}</td>
                   <td />
                 </tr>
               </tbody>
@@ -771,7 +844,10 @@ function Gaps({
                   {query.data.items.map((r) => (
                     <tr key={r.id}>
                       <td>
-                        <Link to={`/assets/${r.id}`} className="font-medium text-navy-700 no-underline hover:underline">
+                        <Link
+                          to={`/assets/${r.id}`}
+                          className="font-medium text-navy-700 no-underline hover:underline"
+                        >
                           {r.assetCode}
                         </Link>
                         <span className="block text-xs text-gray-500">{r.description}</span>
@@ -780,7 +856,10 @@ function Gaps({
                       <td>{r.teamName}</td>
                       <td>{r.gaps.map((g) => GAP_LABELS[g] ?? g).join(' · ')}</td>
                       <td className="text-right">
-                        <Link to={`/assets/${r.id}/edit`} className={cx(buttonClass('secondary', 'sm'), 'no-underline')}>
+                        <Link
+                          to={`/assets/${r.id}/edit`}
+                          className={cx(buttonClass('secondary', 'sm'), 'no-underline')}
+                        >
                           Fix
                         </Link>
                       </td>
@@ -826,7 +905,9 @@ export function DepreciationSection() {
     >
       <span>
         <span className="block text-base font-semibold text-[#333F90]">Depreciation</span>
-        <span className="block text-xs text-gray-600">Companies Act (Schedule II) and Income Tax Act</span>
+        <span className="block text-xs text-gray-600">
+          Companies Act (Schedule II) and Income Tax Act
+        </span>
       </span>
       <span className={buttonClass('secondary', 'sm')}>Open</span>
     </Link>

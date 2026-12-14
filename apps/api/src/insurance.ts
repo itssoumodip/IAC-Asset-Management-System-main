@@ -22,8 +22,8 @@ export class InsuranceService {
   }
 
   /** Cover counts, value insured and at risk, biggest gaps (worked out in the database). */
-  async summary(req: AuthRequest) {
-    return assetCareSummary(this.db, req.user, [...INSURANCE_VIEWERS]);
+  async summary(req: AuthRequest, query: unknown) {
+    return assetCareSummary(this.db, req.user, [...INSURANCE_VIEWERS], query);
   }
 
   async locationTotals(req: AuthRequest) {
@@ -60,8 +60,8 @@ export class InsuranceController {
   }
 
   @Get('summary')
-  summary(@Req() req: AuthRequest) {
-    return this.service.summary(req);
+  summary(@Req() req: AuthRequest, @Query() query: unknown) {
+    return this.service.summary(req, query);
   }
 
   @Get('locations')

@@ -790,13 +790,23 @@ export class SubscriptionService {
     if (!canManageSubscriptions(req.user) && !theirs) throw new ForbiddenException('Only the people who use it can see its login');
     if (!theirs && (await pageRestrictions(this.db, req.user, 'subscription')).hidden.has('login'))
       throw new ForbiddenException('Your role cannot see login details');
+    let password: string | null = null;
+    if (l.secret_ciphertext) {
+      try {
+        password = decrypt(l.secret_ciphertext, 'AUTH_MAIL_ENCRYPTION_KEY');
+      } catch {
+        // Saved under a different encryption key (data copied from another server, or the key was
+        // replaced). It cannot be read here; it has to be typed in again.
+        throw new UnprocessableEntityException(
+          'This password cannot be read on this server (it was saved with a different key). IT needs to type it in again in Edit details.',
+        );
+      }
+    }
+    // Logged only once the password has actually been shown.
     await this.db.tx((c) =>
       this.db.audit(c, req.user, 'subscription', sid, 'SUBSCRIPTION_LOGIN_VIEWED', { loginId: lid, label: l.label, username: l.username }),
     );
-    return {
-      username: l.username,
-      password: l.secret_ciphertext ? decrypt(l.secret_ciphertext, 'AUTH_MAIL_ENCRYPTION_KEY') : null,
-    };
+    return { username: l.username, password };
   }
 
   private async assertPeopleEditable(actor: Actor) {

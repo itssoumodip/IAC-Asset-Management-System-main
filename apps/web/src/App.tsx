@@ -16,7 +16,7 @@ import { rememberReturnTo, clearReturnTo } from './return-to';
 import { InstallAppPage, InstallMenuItem, OfflineScreen } from './components/Pwa';
 import { ScanButton } from './components/Scanner';
 import { TicketForm, TicketList, TicketDetail } from './components/Tickets';
-import { UserDashboard } from './components/Dashboards';
+import { UserDashboard, employeeHome } from './components/Dashboards';
 import { UserAdmin, AuditView, ImportsView } from './components/Admin';
 import { RoleFieldPermissions } from './components/RoleFieldPermissions';
 import { EmailCentre } from './components/EmailCentre';
@@ -547,7 +547,7 @@ function Shell() {
         <div className="flex-1 overflow-y-auto px-3 pb-4" onClick={() => setMenuOpen(false)}>
           <NavGroup label="Workspace" ariaLabel="Main navigation">
             <SideLink to="/dashboard" icon="overview">
-              Dashboard
+              {employeeHome(user) ? 'Home' : 'Dashboard'}
             </SideLink>
             <SideLink to="/my-assets" icon="myAssets">
               My assets

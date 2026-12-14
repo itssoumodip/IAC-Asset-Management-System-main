@@ -39,8 +39,19 @@ const createInput = z
 const completeInput = z.object({ notes: text(2000).nullable().optional() }).strict();
 const stopInput = z.object({ reason: text(1000) }).strict();
 const listQuery = z
-  .object({ view: z.enum(['upcoming', 'overdue', 'all']).default('upcoming') })
+  .object({
+    view: z.enum(['upcoming', 'overdue', 'all']).default('upcoming'),
+    teamId: z.string().uuid().optional(),
+  })
   .strict();
+const insightsQuery = z.object({ teamId: z.string().uuid().optional() }).strict();
+
+/** ` AND` the chosen owning team, or nothing (the viewer's scope still applies). */
+function teamClause(teamId: string | undefined, values: unknown[]) {
+  if (!teamId) return '';
+  values.push(teamId);
+  return ` AND a.owning_team_id = $${values.length}`;
+}
 
 const TODAY = "(now() AT TIME ZONE 'Asia/Kolkata')::date";
 
@@ -54,9 +65,13 @@ export class MaintenanceService {
 
   async list(req: AuthRequest, raw: unknown) {
     assertCan(req.user, 'ticket.work');
-    const { view } = parse(listQuery, raw ?? {});
+    const { view, teamId } = parse(listQuery, raw ?? {});
     const values: any[] = [];
-    const where = [assetScope(req.user, values), 'a.removed_at IS NULL', 's.active'];
+    const where = [
+      `${assetScope(req.user, values)}${teamClause(teamId, values)}`,
+      'a.removed_at IS NULL',
+      's.active',
+    ];
     if (view === 'upcoming') where.push(`s.next_due <= ${TODAY} + 30`);
     if (view === 'overdue') where.push(`s.next_due < ${TODAY}`);
     const rows = await this.db.query(
@@ -78,8 +93,8 @@ export class MaintenanceService {
     );
     // Fresh parameter list: assetScope appends its own parameters.
     const countValues: any[] = [];
-    const scopeA = `${assetScope(req.user, countValues)} AND a.removed_at IS NULL`;
-    const scopeB = `${assetScope(req.user, countValues)} AND a.removed_at IS NULL`;
+    const scopeA = `${assetScope(req.user, countValues)}${teamClause(teamId, countValues)} AND a.removed_at IS NULL`;
+    const scopeB = `${assetScope(req.user, countValues)}${teamClause(teamId, countValues)} AND a.removed_at IS NULL`;
     const [counts] = await this.db.query(
       `SELECT count(*) FILTER (WHERE s.next_due < ${TODAY})::int AS overdue,
               count(*) FILTER (WHERE s.next_due BETWEEN ${TODAY} AND ${TODAY} + 7)::int AS due_this_week,
@@ -90,7 +105,16 @@ export class MaintenanceService {
         WHERE ${scopeB} AND s.active`,
       countValues,
     );
-    return { items: rows.map(camel), summary: camel(counts) };
+    // Teams with active schedules in the viewer's scope, for the team picker (not narrowed by it).
+    const teamValues: any[] = [];
+    const teams = await this.db.query(
+      `SELECT t.id, t.name, count(*)::int AS schedules
+         FROM maintenance_schedules s JOIN assets a ON a.id=s.asset_id JOIN teams t ON t.id=a.owning_team_id
+        WHERE ${assetScope(req.user, teamValues)} AND a.removed_at IS NULL AND s.active
+        GROUP BY t.id, t.name ORDER BY t.name`,
+      teamValues,
+    );
+    return { items: rows.map(camel), summary: camel(counts), teams: teams.map(camel) };
   }
 
   /**
@@ -98,10 +122,11 @@ export class MaintenanceService {
    * (on time vs late), what falls due in each of the next 8 weeks, active schedules by asset
    * type (with how many are overdue), open work per person, and the on-time rate for 90 days.
    */
-  async insights(req: AuthRequest) {
+  async insights(req: AuthRequest, raw: unknown = {}) {
     assertCan(req.user, 'ticket.work');
+    const { teamId } = parse(insightsQuery, raw ?? {});
     const values: any[] = [];
-    const scope = `${assetScope(req.user, values)} AND a.removed_at IS NULL`;
+    const scope = `${assetScope(req.user, values)}${teamClause(teamId, values)} AND a.removed_at IS NULL`;
     const weekStart = `date_trunc('week', now() AT TIME ZONE 'Asia/Kolkata')`;
     const [done, upcoming, byType, byPerson, [rate]] = await Promise.all([
       this.db.query(
@@ -151,7 +176,12 @@ export class MaintenanceService {
       done: done.map((w: any) => ({ weekStart: w.week_start, onTime: w.on_time, late: w.late })),
       upcoming: upcoming.map((w: any) => ({ weekStart: w.week_start, due: w.due })),
       byType: byType.map((r: any) => ({ label: r.label, value: r.value, overdue: r.overdue })),
-      byPerson: byPerson.map((r: any) => ({ userId: r.id, label: r.label, value: r.value, overdue: r.overdue })),
+      byPerson: byPerson.map((r: any) => ({
+        userId: r.id,
+        label: r.label,
+        value: r.value,
+        overdue: r.overdue,
+      })),
       onTime90: { total: rate.total, onTime: rate.on_time },
     };
   }
@@ -299,8 +329,8 @@ export class MaintenanceController {
   constructor(@Inject(MaintenanceService) private readonly service: MaintenanceService) {}
 
   @Get('insights')
-  insights(@Req() req: AuthRequest) {
-    return this.service.insights(req);
+  insights(@Req() req: AuthRequest, @Query() q: unknown) {
+    return this.service.insights(req, q);
   }
   @Get()
   list(@Req() req: AuthRequest, @Query() q: unknown) {

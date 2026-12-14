@@ -10,7 +10,14 @@ import { fetchAllPages } from '../transfer-files';
 import { TICKET_LIMITS, preparePhoto } from '../photo-prepare';
 import { BulkTransfer, ExportRecords, FormTransfer } from './DataTransfer';
 import { SupportInsights } from './SupportInsights';
-import { ColumnFilter, FilterChips, FiltersButton, fromList, toList, type FilterGroup } from './ColumnFilter';
+import {
+  ColumnFilter,
+  FilterChips,
+  FiltersButton,
+  fromList,
+  toList,
+  type FilterGroup,
+} from './ColumnFilter';
 import {
   useReferences,
   ReferenceSelect,
@@ -62,6 +69,7 @@ export function TicketList() {
   const refs = useReferences();
   const { user } = useSession();
   const staff = isStaff(user);
+  const deskView = staff || can(user, 'report.view');
   const teams = refs.data?.teams ?? [];
   const teamName = (id?: string) => teams.find((t) => t.id === id)?.name ?? '';
   const [params, setParams] = useSearchParams();
@@ -100,18 +108,29 @@ export function TicketList() {
     {
       key: 'status',
       title: 'Status',
-      options: referenceOptions(refs.data, 'TICKET_STATUS', true).map((v) => ({ value: v.code, label: v.label })),
+      options: referenceOptions(refs.data, 'TICKET_STATUS', true).map((v) => ({
+        value: v.code,
+        label: v.label,
+      })),
       selected: toList(status),
     },
     {
       key: 'priority',
       title: 'Priority',
-      options: referenceOptions(refs.data, 'TICKET_PRIORITY', true).map((v) => ({ value: v.code, label: v.label })),
+      options: referenceOptions(refs.data, 'TICKET_PRIORITY', true).map((v) => ({
+        value: v.code,
+        label: v.label,
+      })),
       selected: toList(priority),
     },
     ...(staff
       ? [
-          { key: 'teamId', title: 'Team', options: teams.map((t) => ({ value: t.id, label: t.name })), selected: toList(teamId) },
+          {
+            key: 'teamId',
+            title: 'Team',
+            options: teams.map((t) => ({ value: t.id, label: t.name })),
+            selected: toList(teamId),
+          },
           {
             key: 'ownership',
             title: 'Ownership',
@@ -126,7 +145,12 @@ export function TicketList() {
   ];
   const groupOf = (key: string) => filterGroups.find((g) => g.key === key)!;
   const funnel = (key: string) => (
-    <ColumnFilter title={groupOf(key).title} options={groupOf(key).options} selected={groupOf(key).selected} onApply={(v) => filter(key, fromList(v))} />
+    <ColumnFilter
+      title={groupOf(key).title}
+      options={groupOf(key).options}
+      selected={groupOf(key).selected}
+      onApply={(v) => filter(key, fromList(v))}
+    />
   );
   const applyGroups = (next: Record<string, string[]>) => {
     const out = new URLSearchParams(params);
@@ -160,36 +184,47 @@ export function TicketList() {
           </div>
         }
       />
-      <SupportInsights />
-      <ExportRecords
-        name="tickets"
-        columns={ticketExportColumns}
-        load={async () =>
-          (
-            await fetchAllPages('/tickets', {
-              status: status || undefined,
-              priority: priority || undefined,
-              teamId: teamId || undefined,
-              ownership: ownership || undefined,
-              q: q || undefined,
-            })
-          ).map((item) =>
-            Object.fromEntries(ticketExportColumns.map((key) => [key, item[key] ?? ''])),
-          )
-        }
-      />
+      {/* Desk figures, export and import are for the support team and leadership. Someone who only
+          raises tickets sees their own list and the button to raise one. */}
+      {deskView ? <SupportInsights /> : null}
+      {deskView ? (
+        <ExportRecords
+          name="tickets"
+          columns={ticketExportColumns}
+          load={async () =>
+            (
+              await fetchAllPages('/tickets', {
+                status: status || undefined,
+                priority: priority || undefined,
+                teamId: teamId || undefined,
+                ownership: ownership || undefined,
+                q: q || undefined,
+              })
+            ).map((item) =>
+              Object.fromEntries(ticketExportColumns.map((key) => [key, item[key] ?? ''])),
+            )
+          }
+        />
+      ) : null}
       {notice ? (
         <div className={noticeClass('success')} role="status">
           {notice}
         </div>
       ) : null}
-      <BulkTransfer module="tickets" />
+      {staff ? <BulkTransfer module="tickets" /> : null}
       {unowned ? (
-        <div className={cx(noticeClass('info'), 'flex flex-wrap items-center justify-between gap-3')} role="status">
+        <div
+          className={cx(noticeClass('info'), 'flex flex-wrap items-center justify-between gap-3')}
+          role="status"
+        >
           <span>
             Showing only: <span className="font-semibold">open tickets without an owner</span>
           </span>
-          <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => filter('unowned', '')}>
+          <button
+            type="button"
+            className={buttonClass('secondary', 'sm')}
+            onClick={() => filter('unowned', '')}
+          >
             Show all tickets
           </button>
         </div>
@@ -211,7 +246,9 @@ export function TicketList() {
         </div>
         <FilterChips
           groups={filterGroups}
-          onRemove={(key, value) => filter(key, fromList(groupOf(key).selected.filter((v) => v !== value)))}
+          onRemove={(key, value) =>
+            filter(key, fromList(groupOf(key).selected.filter((v) => v !== value)))
+          }
           onClearAll={() => {
             setSearch('');
             applyGroups({ status: [], priority: [], teamId: [], ownership: [], q: [] });

@@ -17,7 +17,7 @@ import { useReferences } from './References';
 import { buttonClass, cx, displayDate, ErrorNotice, Loading, Select } from './ui';
 import { BarList, Card, ColumnChart, DonutChart, PairedColumnChart, StatTile } from './charts';
 import { IMPORT_TOOLS_ENABLED } from './DataTransfer';
-import { useCareSummary } from './AssetCare';
+import { canSeeInsurance, canSeeWarranty, useCareSummary } from './AssetCare';
 import { PageReveal } from './PageReveal';
 
 interface Summary {
@@ -447,6 +447,11 @@ export function OverviewDashboard({
     fy ? { ...noFilters, fy, yearOnly: '1', teamId: team } : { ...noFilters, teamId: team },
   );
   const spend = useAdminData(filters);
+  // Risk figures for the Overview tab, for the same team as the rest of the page.
+  const insurance = useCareSummary('insurance', canSeeInsurance(user), team).data;
+  const warranty = useCareSummary('warranty', canSeeWarranty(user), team).data;
+  const withTeam = (path: string) =>
+    team ? `{path}{path.includes('?') ? '&' : '?'}team={team}` : path;
   const isAdmin = can(user, 'system.admin');
   /** The asset catalog with the Spend filters (year, department, category) plus `extra`. */
   function spendLink(extra: Record<string, string>) {
@@ -615,7 +620,9 @@ export function OverviewDashboard({
           { key: 'attention', label: 'Needs attention', badge: openCount || undefined },
           { key: 'assets', label: 'Asset insights' },
           // Subscriptions get their own tab (only for those who may view them), apart from assets.
-          ...(subscriptions ? [{ key: 'subscriptions' as const, label: 'Subscription insights' }] : []),
+          ...(subscriptions
+            ? [{ key: 'subscriptions' as const, label: 'Subscription insights' }]
+            : []),
           { key: 'spend', label: 'Spend insights' },
           { key: 'tickets', label: 'Tickets' },
         ]}
@@ -623,286 +630,352 @@ export function OverviewDashboard({
 
       {/* Switching sections replays the page's opening animation (slide up, bars grow, numbers count). */}
       <PageReveal revealKey={section} onMount={false}>
-      <div className="flex flex-col gap-6">
-      {section === 'assets' ? (
-        assetInsights ? (
-          <div className="[&>section]:mt-0">{assetInsights}</div>
-        ) : (
-          <p className="text-sm text-gray-500">No asset insights for your role.</p>
-        )
-      ) : section === 'subscriptions' ? (
-        <div>{subscriptions}</div>
-      ) : all.isPending || exec.isPending ? (
-        <Loading label="Loading dashboard…" />
-      ) : (
-        <>
-          {section === 'overview' ? (
-          <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-            <StatTile
-              label="Total assets"
-              value={plain(totalAssets)}
-              detail={fy ? `Bought in ${fyText(fy)}` : 'In the register'}
-              to={withYear('/assets')}
-            />
-            <StatTile
-              label="Assigned"
-              value={plain(k?.assigned ?? 0)}
-              detail={`${k?.assignedPct ?? 0}% of ${fy ? 'these' : 'all'} assets`}
-              to={withYear('/assets?status=In%20Use')}
-            />
-            <StatTile
-              label="In store"
-              value={plain(inStore)}
-              detail="Ready to issue"
-              to={withYear('/assets?status=In%20Store')}
-            />
-            <StatTile
-              label="Total spend"
-              value={inrShort(k?.totalSpend ?? 0)}
-              detail="Recorded purchase cost"
-            />
-            <StatTile
-              label={`Spend in ${all.data?.filters.fyLabel ?? 'this FY'}`}
-              value={inrShort(k?.fySpend ?? 0)}
-              detail="April to March"
-            />
-          </div>
-
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Card title="Assets by status">
-              <DonutChart
-                valueLabel="Assets"
-                labelHeader="Status"
-                centerLabel="Assets"
-                empty="No assets yet"
-                items={statuses.map((s) => ({
-                  label: s.label,
-                  value: s.count,
-                  to: withYear(`/assets?status=${encodeURIComponent(s.label)}`),
-                }))}
-              />
-            </Card>
-            <Card title={fy ? 'Assets by team, all years' : 'Assets by team'}>
-              <BarList
-                valueLabel="Assets"
-                empty="No team-owned assets yet"
-                items={teams.map((t) => ({
-                  label: t.label,
-                  value: t.count,
-                  note: t.value ? inrShort(t.value) : undefined,
-                  to: `/assets?owningTeamId=${t.teamId}`,
-                }))}
-              />
-            </Card>
-          </div>
-          </>
-          ) : null}
-
-          {section === 'attention' ? (
+        <div className="flex flex-col gap-6">
+          {section === 'assets' ? (
+            assetInsights ? (
+              <div className="[&>section]:mt-0">{assetInsights}</div>
+            ) : (
+              <p className="text-sm text-gray-500">No asset insights for your role.</p>
+            )
+          ) : section === 'subscriptions' ? (
+            <div>{subscriptions}</div>
+          ) : all.isPending || exec.isPending ? (
+            <Loading label="Loading dashboard…" />
+          ) : (
             <>
-              <Card
-                title="Needs attention"
-                action={
-                  openCount ? (
-                    <span className="rounded-md bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
-                      {openCount} open
-                    </span>
-                  ) : null
-                }
-              >
-                <AttentionList items={items} />
-              </Card>
-              {assetCare ? <div>{assetCare}</div> : null}
-            </>
-          ) : null}
-
-          {section === 'spend' ? (
-          <section aria-labelledby="spend-heading" className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <h2 id="spend-heading" className="text-base font-semibold text-navy-900">
-                  Spend
-                </h2>
-                <p className="text-xs text-gray-500">
-                  Purchase cost of priced assets in INR
-                  {spend.isFetching && spend.data ? ' · updating…' : ''}
-                </p>
-                <Link
-                  to={spendLink({})}
-                  className="mt-1 inline-block text-xs text-navy-700 no-underline hover:underline"
-                >
-                  {filters.fy
-                    ? `See all assets bought in FY ${filters.fy}-${String(Number(filters.fy) + 1).slice(-2)}`
-                    : 'See these assets in the catalog'}{' '}
-                  →
-                </Link>
-              </div>
-              {/* Year and team come from the master picker at the top of the page. */}
-              <div className="flex flex-wrap gap-2">
-                <FilterSelect
-                  id="dash-department"
-                  label="Department"
-                  value={filters.departmentId}
-                  onChange={(departmentId) => setFilters({ ...filters, departmentId })}
-                  options={[
-                    { value: '', label: 'All departments' },
-                    ...(refs.data?.departments ?? []).map((d) => ({
-                      value: d.id,
-                      label: `${d.name}${d.active ? '' : ' (inactive)'}`,
-                    })),
-                  ]}
-                />
-                <FilterSelect
-                  id="dash-category"
-                  label="Category"
-                  value={filters.category}
-                  onChange={(category) => setFilters({ ...filters, category })}
-                  options={[
-                    { value: '', label: 'All categories' },
-                    ...categories.map((c) => ({
-                      value: c.code,
-                      label: `${c.label}${c.active ? '' : ' (inactive)'}`,
-                    })),
-                  ]}
-                />
-              </div>
-            </div>
-            <div
-              className={cx(
-                'grid gap-6 transition-opacity lg:grid-cols-3',
-                spend.isFetching && spend.data && 'opacity-70',
-              )}
-            >
-              <Card title="By financial year">
-                {/* Each year opens its assets in the catalog; the chosen year stays highlighted. */}
-                <ColumnChart
-                  valueLabel="Spend"
-                  empty="No priced assets yet"
-                  format={formatInr}
-                  shortFormat={inrShort}
-                  items={(spend.data?.spendByYear ?? []).map((y) => {
-                    const year = y.label.match(/\d{4}/)?.[0] ?? '';
-                    return {
-                      label: y.label.replace('FY ', ''),
-                      value: y.spend,
-                      detail: `${y.label}: ${formatInr(y.spend)} · ${y.count} assets`,
-                      to: year ? spendLink({ fy: year }) : undefined,
-                      selected: !!year && filters.fy === year,
-                    };
-                  })}
-                />
-              </Card>
-              <Card title="By category">
-                <BarList
-                  valueLabel="Spend"
-                  empty="No priced assets yet"
-                  format={inrShort}
-                  items={(spend.data?.spendByCategory ?? []).map((c) => ({
-                    label: c.label,
-                    value: c.spend,
-                    note: `${plain(c.count)} assets`,
-                    to: c.label === 'Other' ? undefined : spendLink({ category: c.label }),
-                  }))}
-                />
-              </Card>
-              <Card title="By department">
-                <BarList
-                  valueLabel="Spend"
-                  empty="No priced assets yet"
-                  format={inrShort}
-                  items={(spend.data?.spendByDepartment ?? []).map((d) => {
-                    const id = departmentIdFor(d.label);
-                    return {
-                      label: d.label,
-                      value: d.spend,
-                      note: `${plain(d.count)} assets`,
-                      to: id ? spendLink({ departmentId: id }) : undefined,
-                    };
-                  })}
-                />
-              </Card>
-            </div>
-            {financeDashboard ? <div>{financeDashboard(fy ? Number(fy) : undefined)}</div> : null}
-          </section>
-          ) : null}
-
-          {section === 'tickets' ? (
-          <section aria-label="Support tickets" className="flex flex-col gap-4">
-            <div className="grid gap-6 lg:grid-cols-5">
-              <div className="grid gap-3 sm:grid-cols-3 lg:col-span-5">
-                <StatTile
-                  label="Open tickets"
-                  value={plain(k?.openTickets ?? 0)}
-                  detail="Support requests"
-                  to="/tickets"
-                />
-                <StatTile
-                  label="High-priority open"
-                  value={plain(exec.data?.needsAttention.openHighTickets ?? 0)}
-                  detail="Needs urgent response"
-                  to="/tickets?priority=HIGH"
-                />
-                <StatTile
-                  label="Without an owner"
-                  value={plain(summary.data?.tickets?.unassigned ?? 0)}
-                  detail="Awaiting assignment"
-                  to="/tickets?unowned=1"
-                />
-              </div>
-              <Card
-                title="Most-reported assets"
-                className="lg:col-span-2"
-                action={openLink('/tickets')}
-              >
-                <BarList
-                  valueLabel="Tickets"
-                  empty="No tickets raised against assets yet"
-                  items={(all.data?.topReported ?? []).map((r) => ({
-                    label: `${r.assetCode} · ${r.assetType}`,
-                    value: r.tickets,
-                    to: `/assets/${r.assetId}`,
-                  }))}
-                />
-              </Card>
-              <Card title="Last 12 weeks" className="lg:col-span-3">
-                <PairedColumnChart
-                  series={['Opened', 'Completed']}
-                  empty="No tickets in the last 12 weeks"
-                  xLabel={(key) => `Week of ${displayDate(key)}`}
-                  points={(all.data?.ticketWeeks ?? []).map((w) => ({
-                    key: w.weekStart,
-                    label: displayDate(w.weekStart).replace(/,?\s*\d{4}$/, ''),
-                    a: w.opened,
-                    b: w.completed,
-                  }))}
-                />
-                {exec.data?.ticketTrends.teams.length ? (
-                  <div className="mt-4 grid gap-2 sm:grid-cols-3">
-                    {exec.data.ticketTrends.teams.map((t) => (
-                      <Link
-                        key={t.teamId}
-                        to={`/tickets?teamId=${t.teamId}`}
-                        className="rounded-lg bg-gray-50 px-3 py-2 no-underline transition-colors hover:bg-navy-50"
-                      >
-                        <span className="block text-xs font-medium text-gray-700">
-                          {t.teamName}
-                        </span>
-                        <span className="block text-[11px] text-gray-500">
-                          {t.opened} opened · {t.completed} done · median{' '}
-                          {formatHours(t.medianResolutionHours)}
-                        </span>
-                      </Link>
-                    ))}
+              {section === 'overview' ? (
+                <>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+                    <StatTile
+                      label="Total assets"
+                      value={plain(totalAssets)}
+                      detail={fy ? `Bought in ${fyText(fy)}` : 'In the register'}
+                      to={withYear('/assets')}
+                    />
+                    <StatTile
+                      label="Assigned"
+                      value={plain(k?.assigned ?? 0)}
+                      detail={`${k?.assignedPct ?? 0}% of ${fy ? 'these' : 'all'} assets`}
+                      to={withYear('/assets?status=In%20Use')}
+                    />
+                    <StatTile
+                      label="In store"
+                      value={plain(inStore)}
+                      detail="Ready to issue"
+                      to={withYear('/assets?status=In%20Store')}
+                    />
+                    <StatTile
+                      label="Total spend"
+                      value={inrShort(k?.totalSpend ?? 0)}
+                      detail="Recorded purchase cost"
+                    />
+                    <StatTile
+                      label={`Spend in ${all.data?.filters.fyLabel ?? 'this FY'}`}
+                      value={inrShort(k?.fySpend ?? 0)}
+                      detail="April to March"
+                    />
                   </div>
-                ) : null}
-              </Card>
-            </div>
-          </section>
-          ) : null}
-        </>
-      )}
-      </div>
+
+                  {/* What can go wrong (cover, service, people who left), for the same team. */}
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+                    <StatTile
+                      label="Value not insured"
+                      value={insurance?.value ? inrShort(insurance.value.atRisk) : '—'}
+                      detail={
+                        insurance?.insurance
+                          ? `${plain(insurance.insurance.missing + insurance.insurance.expired)} assets without cover`
+                          : 'Purchase cost without live cover'
+                      }
+                      to={withTeam('/insurance?show=missing,expired')}
+                    />
+                    <StatTile
+                      label="Warranty ending in 90 days"
+                      value={
+                        warranty?.warranty
+                          ? plain(warranty.warranty.due30 + warranty.warranty.due90)
+                          : '—'
+                      }
+                      detail={
+                        warranty?.warranty
+                          ? `${plain(warranty.warranty.expired)} already ended`
+                          : 'Warranty dates'
+                      }
+                      to={withTeam('/warranty-expiry?show=due30,due90')}
+                    />
+                    <StatTile
+                      label="Open tickets"
+                      value={plain(k?.openTickets ?? 0)}
+                      detail={`${plain(summary.data?.tickets?.unassigned ?? 0)} without an owner`}
+                      to="/tickets"
+                    />
+                    <StatTile
+                      label="High-priority tickets"
+                      value={plain(attention?.openHighTickets ?? 0)}
+                      detail="Open, high or urgent"
+                      to="/tickets"
+                    />
+                    <StatTile
+                      label="Held by people who left"
+                      value={plain(attention?.leftHoldersWithAssets ?? 0)}
+                      detail="Assets to recover"
+                      to="/assets?attention=left_holder"
+                    />
+                  </div>
+
+                  <div className="grid gap-6 lg:grid-cols-2">
+                    <Card title="Assets by status">
+                      <DonutChart
+                        valueLabel="Assets"
+                        labelHeader="Status"
+                        centerLabel="Assets"
+                        empty="No assets yet"
+                        items={statuses.map((s) => ({
+                          label: s.label,
+                          value: s.count,
+                          to: withYear(`/assets?status=${encodeURIComponent(s.label)}`),
+                        }))}
+                      />
+                    </Card>
+                    <Card title={fy ? 'Assets by team, all years' : 'Assets by team'}>
+                      <BarList
+                        valueLabel="Assets"
+                        empty="No team-owned assets yet"
+                        items={teams.map((t) => ({
+                          label: t.label,
+                          value: t.count,
+                          note: t.value ? inrShort(t.value) : undefined,
+                          to: `/assets?owningTeamId=${t.teamId}`,
+                        }))}
+                      />
+                    </Card>
+                  </div>
+                  {/* The few things leadership acts on, without opening another tab. */}
+                  {openCount ? (
+                    <Card
+                      title="Needs attention"
+                      action={
+                        <button
+                          type="button"
+                          className="text-xs font-medium text-navy-700 hover:underline"
+                          onClick={() => setSection('attention')}
+                        >
+                          See all {openCount}
+                        </button>
+                      }
+                    >
+                      <AttentionList items={items.filter((i) => (i.count ?? 0) > 0).slice(0, 5)} />
+                    </Card>
+                  ) : null}
+                  {/* Book value and this year's depreciation (short); the full report is the Depreciation page. */}
+                  {financeDashboard ? (
+                    <div>{financeDashboard(fy ? Number(fy) : undefined)}</div>
+                  ) : null}
+                </>
+              ) : null}
+
+              {section === 'attention' ? (
+                <>
+                  <Card
+                    title="Needs attention"
+                    action={
+                      openCount ? (
+                        <span className="rounded-md bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
+                          {openCount} open
+                        </span>
+                      ) : null
+                    }
+                  >
+                    <AttentionList items={items} />
+                  </Card>
+                  {assetCare ? <div>{assetCare}</div> : null}
+                </>
+              ) : null}
+
+              {section === 'spend' ? (
+                <section aria-labelledby="spend-heading" className="flex flex-col gap-4">
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <h2 id="spend-heading" className="text-base font-semibold text-navy-900">
+                        Spend
+                      </h2>
+                      <p className="text-xs text-gray-500">
+                        Purchase cost of priced assets in INR
+                        {spend.isFetching && spend.data ? ' · updating…' : ''}
+                      </p>
+                      <Link
+                        to={spendLink({})}
+                        className="mt-1 inline-block text-xs text-navy-700 no-underline hover:underline"
+                      >
+                        {filters.fy
+                          ? `See all assets bought in FY ${filters.fy}-${String(Number(filters.fy) + 1).slice(-2)}`
+                          : 'See these assets in the catalog'}{' '}
+                        →
+                      </Link>
+                    </div>
+                    {/* Year and team come from the master picker at the top of the page. */}
+                    <div className="flex flex-wrap gap-2">
+                      <FilterSelect
+                        id="dash-department"
+                        label="Department"
+                        value={filters.departmentId}
+                        onChange={(departmentId) => setFilters({ ...filters, departmentId })}
+                        options={[
+                          { value: '', label: 'All departments' },
+                          ...(refs.data?.departments ?? []).map((d) => ({
+                            value: d.id,
+                            label: `${d.name}${d.active ? '' : ' (inactive)'}`,
+                          })),
+                        ]}
+                      />
+                      <FilterSelect
+                        id="dash-category"
+                        label="Category"
+                        value={filters.category}
+                        onChange={(category) => setFilters({ ...filters, category })}
+                        options={[
+                          { value: '', label: 'All categories' },
+                          ...categories.map((c) => ({
+                            value: c.code,
+                            label: `${c.label}${c.active ? '' : ' (inactive)'}`,
+                          })),
+                        ]}
+                      />
+                    </div>
+                  </div>
+                  <div
+                    className={cx(
+                      'grid gap-6 transition-opacity lg:grid-cols-3',
+                      spend.isFetching && spend.data && 'opacity-70',
+                    )}
+                  >
+                    <Card title="By financial year">
+                      {/* Each year opens its assets in the catalog; the chosen year stays highlighted. */}
+                      <ColumnChart
+                        valueLabel="Spend"
+                        empty="No priced assets yet"
+                        format={formatInr}
+                        shortFormat={inrShort}
+                        items={(spend.data?.spendByYear ?? []).map((y) => {
+                          const year = y.label.match(/\d{4}/)?.[0] ?? '';
+                          return {
+                            label: y.label.replace('FY ', ''),
+                            value: y.spend,
+                            detail: `${y.label}: ${formatInr(y.spend)} · ${y.count} assets`,
+                            to: year ? spendLink({ fy: year }) : undefined,
+                            selected: !!year && filters.fy === year,
+                          };
+                        })}
+                      />
+                    </Card>
+                    <Card title="By category">
+                      <BarList
+                        valueLabel="Spend"
+                        empty="No priced assets yet"
+                        format={inrShort}
+                        items={(spend.data?.spendByCategory ?? []).map((c) => ({
+                          label: c.label,
+                          value: c.spend,
+                          note: `${plain(c.count)} assets`,
+                          to: c.label === 'Other' ? undefined : spendLink({ category: c.label }),
+                        }))}
+                      />
+                    </Card>
+                    <Card title="By department">
+                      <BarList
+                        valueLabel="Spend"
+                        empty="No priced assets yet"
+                        format={inrShort}
+                        items={(spend.data?.spendByDepartment ?? []).map((d) => {
+                          const id = departmentIdFor(d.label);
+                          return {
+                            label: d.label,
+                            value: d.spend,
+                            note: `${plain(d.count)} assets`,
+                            to: id ? spendLink({ departmentId: id }) : undefined,
+                          };
+                        })}
+                      />
+                    </Card>
+                  </div>
+                </section>
+              ) : null}
+
+              {section === 'tickets' ? (
+                <section aria-label="Support tickets" className="flex flex-col gap-4">
+                  <div className="grid gap-6 lg:grid-cols-5">
+                    <div className="grid gap-3 sm:grid-cols-3 lg:col-span-5">
+                      <StatTile
+                        label="Open tickets"
+                        value={plain(k?.openTickets ?? 0)}
+                        detail="Support requests"
+                        to="/tickets"
+                      />
+                      <StatTile
+                        label="High-priority open"
+                        value={plain(exec.data?.needsAttention.openHighTickets ?? 0)}
+                        detail="Needs urgent response"
+                        to="/tickets?priority=HIGH"
+                      />
+                      <StatTile
+                        label="Without an owner"
+                        value={plain(summary.data?.tickets?.unassigned ?? 0)}
+                        detail="Awaiting assignment"
+                        to="/tickets?unowned=1"
+                      />
+                    </div>
+                    <Card
+                      title="Most-reported assets"
+                      className="lg:col-span-2"
+                      action={openLink('/tickets')}
+                    >
+                      <BarList
+                        valueLabel="Tickets"
+                        empty="No tickets raised against assets yet"
+                        items={(all.data?.topReported ?? []).map((r) => ({
+                          label: `${r.assetCode} · ${r.assetType}`,
+                          value: r.tickets,
+                          to: `/assets/${r.assetId}`,
+                        }))}
+                      />
+                    </Card>
+                    <Card title="Last 12 weeks" className="lg:col-span-3">
+                      <PairedColumnChart
+                        series={['Opened', 'Completed']}
+                        empty="No tickets in the last 12 weeks"
+                        xLabel={(key) => `Week of ${displayDate(key)}`}
+                        points={(all.data?.ticketWeeks ?? []).map((w) => ({
+                          key: w.weekStart,
+                          label: displayDate(w.weekStart).replace(/,?\s*\d{4}$/, ''),
+                          a: w.opened,
+                          b: w.completed,
+                        }))}
+                      />
+                      {exec.data?.ticketTrends.teams.length ? (
+                        <div className="mt-4 grid gap-2 sm:grid-cols-3">
+                          {exec.data.ticketTrends.teams.map((t) => (
+                            <Link
+                              key={t.teamId}
+                              to={`/tickets?teamId=${t.teamId}`}
+                              className="rounded-lg bg-gray-50 px-3 py-2 no-underline transition-colors hover:bg-navy-50"
+                            >
+                              <span className="block text-xs font-medium text-gray-700">
+                                {t.teamName}
+                              </span>
+                              <span className="block text-[11px] text-gray-500">
+                                {t.opened} opened · {t.completed} done · median{' '}
+                                {formatHours(t.medianResolutionHours)}
+                              </span>
+                            </Link>
+                          ))}
+                        </div>
+                      ) : null}
+                    </Card>
+                  </div>
+                </section>
+              ) : null}
+            </>
+          )}
+        </div>
       </PageReveal>
     </div>
   );
