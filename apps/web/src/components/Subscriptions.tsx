@@ -33,6 +33,7 @@ import {
   tableWrapClass,
   useReasonDialog,
 } from './ui';
+import { DatePicker } from './DatePicker';
 
 /* ------------------------------------------------------------- access */
 
@@ -1174,18 +1175,18 @@ export function SubscriptionForm() {
             />
             {input('seatsTotal', 'Seats', { type: 'number', min: 1, step: 1, inputMode: 'numeric', placeholder: 'No limit' }, 'How many people the plan allows. Leave empty if not limited.')}
             <Field label="Start date" htmlFor="sub-startDate">
-              <input
+              <DatePicker
                 id="sub-startDate"
-                type="date"
-                className={inputClass}
                 value={form.startDate}
-                onChange={(e) => {
-                  update('startDate', e.target.value);
-                  suggestRenewal(e.target.value);
+                onChange={(value) => {
+                  update('startDate', value);
+                  suggestRenewal(value);
                 }}
               />
             </Field>
-            {input('renewalDate', 'Next renewal', { type: 'date' }, 'Filled one billing period after the start date if left empty')}
+            <Field label="Next renewal" htmlFor="sub-renewalDate" hint="Filled one billing period after the start date if left empty">
+              <DatePicker id="sub-renewalDate" value={form.renewalDate} onChange={(value) => update('renewalDate', value)} />
+            </Field>
             <div className="flex items-end pb-2 sm:col-span-2 lg:col-span-3">
               <Checkbox label="Renews automatically (the card is charged without asking)" checked={form.autoRenew} onChange={(v) => update('autoRenew', v)} />
             </div>

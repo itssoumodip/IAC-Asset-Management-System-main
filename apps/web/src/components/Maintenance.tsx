@@ -27,6 +27,7 @@ import {
   useReasonDialog,
 } from './ui';
 import { AssetPicture } from './AssetPicture';
+import { DatePicker } from './DatePicker';
 
 interface Schedule {
   id: string;
@@ -254,13 +255,7 @@ function NewSchedule({ onClose, onCreated }: { onClose: () => void; onCreated: (
             options={intervals}
           />
           <Field label="First due" htmlFor="mnt-first">
-            <input
-              id="mnt-first"
-              type="date"
-              className={inputClass}
-              value={firstDue}
-              onChange={(e) => setFirstDue(e.target.value)}
-            />
+            <DatePicker id="mnt-first" value={firstDue} onChange={setFirstDue} />
           </Field>
         </div>
         {interval === 'custom' ? (

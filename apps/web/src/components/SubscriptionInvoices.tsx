@@ -6,6 +6,7 @@ import { useAction } from '../hooks';
 import { formatInr } from '../admin-insights';
 import { INVOICE_MAX_BYTES, readDataUrl } from './FinanceReview';
 import { Badge, ErrorNotice, Field, Panel, Select, buttonClass, cx, displayDate, fileInputClass, inputClass, useReasonDialog } from './ui';
+import { DatePicker } from './DatePicker';
 
 export interface SubscriptionInvoice {
   id: string;
@@ -302,10 +303,10 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
               }}
             />
             <Field label="Billing period from" htmlFor="sub-invoice-from">
-              <input id="sub-invoice-from" type="date" className={inputClass} value={from} onChange={(e) => setFrom(e.target.value)} />
+              <DatePicker id="sub-invoice-from" value={from} onChange={setFrom} max={to || undefined} />
             </Field>
             <Field label="Billing period to" htmlFor="sub-invoice-to">
-              <input id="sub-invoice-to" type="date" className={inputClass} value={to} onChange={(e) => setTo(e.target.value)} />
+              <DatePicker id="sub-invoice-to" value={to} onChange={setTo} min={from || undefined} />
             </Field>
           </div>
           {fileError ? <p className="mt-2 text-xs text-red-700">{fileError}</p> : null}

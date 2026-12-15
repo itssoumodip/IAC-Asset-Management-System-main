@@ -49,6 +49,7 @@ import {
   useConfirmDialog,
 } from './ui';
 import { AssetPicture } from './AssetPicture';
+import { DatePicker, toIsoDate } from './DatePicker';
 
 interface QueueLine {
   kind: 'LINE';
@@ -310,7 +311,7 @@ function RequestForm({
         )}
         <div className="mt-4 flex flex-col gap-3">
           <Field label="Needed by (optional)" htmlFor="req-needed">
-            <input id="req-needed" type="date" className={inputClass} value={neededBy} onChange={(e) => setNeededBy(e.target.value)} />
+            <DatePicker id="req-needed" value={neededBy} onChange={setNeededBy} min={toIsoDate(new Date())} />
           </Field>
           <Field label="Why you need it (optional)" htmlFor="req-remarks">
             <textarea

@@ -70,6 +70,7 @@ import {
   fileInputClass,
 } from './ui';
 import { AssetPicture } from './AssetPicture';
+import { DatePicker } from './DatePicker';
 const assetExportColumns = [
   'assetCode',
   'description',
@@ -2550,11 +2551,10 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
           <div className="form-grid">
             {dateFields.map(([name, label]) => (
               <Field key={name} label={label} htmlFor={name}>
-                <input
-                  type="date"
+                <DatePicker
                   id={name}
                   value={values[name]?.slice(0, 10) ?? ''}
-                  onChange={(event) => set(name, event.target.value)}
+                  onChange={(value) => set(name, value)}
                   readOnly={lockFinance(name)}
                   disabled={financeOnly && !financeKeys.has(name)}
                 />
@@ -2605,11 +2605,10 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
                   htmlFor="amcExpiry"
                   hint="Independent of the warranty expiry."
                 >
-                  <input
-                    type="date"
+                  <DatePicker
                     id="amcExpiry"
                     value={values.amcExpiry?.slice(0, 10) ?? ''}
-                    onChange={(event) => set('amcExpiry', event.target.value)}
+                    onChange={(value) => set('amcExpiry', value)}
                     required
                   />
                 </Field>

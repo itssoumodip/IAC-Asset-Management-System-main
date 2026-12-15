@@ -18,6 +18,7 @@ import {
   tableClass,
   cx,
 } from './ui';
+import { DatePicker } from './DatePicker';
 
 interface PurchaseRow {
   id: string;
@@ -195,13 +196,7 @@ export function Procurement() {
             />
           </Field>
           <Field label="Purchase date" htmlFor="procurement-date">
-            <input
-              id="procurement-date"
-              type="date"
-              value={purchaseDate}
-              onChange={(e) => setPurchaseDate(e.target.value)}
-              required
-            />
+            <DatePicker id="procurement-date" value={purchaseDate} onChange={setPurchaseDate} required />
           </Field>
           <Field label="Quantity" htmlFor="procurement-quantity">
             <input
