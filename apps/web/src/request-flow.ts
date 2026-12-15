@@ -179,6 +179,9 @@ export function stepsFor(r: Pick<RequestDetail, 'stage' | 'events' | 'approverTi
     if (did(stage, 'APPROVED')) return 'done';
     if (did(stage, 'SKIPPED')) return 'skipped';
     if (r.stage === stage) return 'current';
+    // Already moved past this step without anyone acting on it (no manager or approver on record).
+    const order = ['MANAGER', 'APPROVER', 'FULFILMENT', 'COMPLETED'];
+    if (order.indexOf(r.stage) > order.indexOf(stage)) return 'skipped';
     if ((r.stage === 'REJECTED' || r.stage === 'CHANGES_REQUESTED') && (did(stage, 'REJECTED') || did(stage, 'SENT_BACK')))
       return 'stopped';
     return 'pending';
@@ -187,9 +190,9 @@ export function stepsFor(r: Pick<RequestDetail, 'stage' | 'events' | 'approverTi
     r.stage === 'FULFILMENT' ? 'current' : r.stage === 'COMPLETED' ? 'done' : 'pending';
   return [
     { key: 'REQUESTER', label: 'Raised', state: 'done' },
-    { key: 'MANAGER', label: 'Reporting manager', state: state('MANAGER') },
+    { key: 'MANAGER', label: 'Manager', state: state('MANAGER') },
     { key: 'APPROVER', label: 'Approver', state: state('APPROVER') },
-    { key: 'TEAM', label: 'IT / Admin team', state: team },
+    { key: 'TEAM', label: 'IT / Admin', state: team },
   ];
 }
 

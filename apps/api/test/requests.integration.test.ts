@@ -147,6 +147,10 @@ describe('item requests: approval flow', { skip: !connection, concurrency: false
     const laptop = catalog.body.items.find((i: any) => i.assetTypeCode === 'Laptop');
     assert.ok(laptop, 'Laptop can be requested');
     assert.equal('inStock' in laptop, false, 'requesters never see stock');
+    // Keyboard and Mouse are separate; the combined inventory type is not offered.
+    const codes = catalog.body.items.map((i: any) => i.assetTypeCode);
+    assert.ok(codes.includes('Keyboard') && codes.includes('Mouse'));
+    assert.ok(!codes.includes('Keyboard & Mouse'));
   });
 
   it('requester → manager → CCO → teams hand over, with the whole history recorded', async () => {
@@ -329,6 +333,33 @@ describe('item requests: approval flow', { skip: !connection, concurrency: false
     assert.ok(ids.indexOf(zohoId) < ids.indexOf(cco.id), 'Zoho staff are listed before people not in Zoho');
     const settings = await call(admin, 'GET', '/requests/settings');
     assert.equal(settings.body.approver.id, cco.id);
+  });
+
+  it('a reply from the requester to a sent-back request goes back to the reporting manager', async () => {
+    const created = await call(employee, 'POST', '/requests', { items: [{ assetType: 'Mouse', quantity: 1 }] });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const requestId = created.body.id;
+    const back = await call(manager, 'POST', `/requests/${requestId}/actions`, { action: 'SEND_BACK', comment: 'Why a new one?' });
+    assert.equal(back.status, 201, JSON.stringify(back.body));
+    // While it waits on the requester, the manager still follows it.
+    const waiting = await call(manager, 'GET', '/requests/inbox');
+    assert.ok(waiting.body.sentBack.some((r: any) => r.id === requestId), 'listed under "Sent back by you"');
+    assert.ok(!waiting.body.items.some((r: any) => r.id === requestId));
+
+    const reply = await call(employee, 'POST', `/requests/${requestId}/comments`, { comment: 'The old one is broken' });
+    assert.equal(reply.status, 201, JSON.stringify(reply.body));
+    assert.equal(reply.body.resent, true);
+    assert.deepEqual(await stageOf(requestId), { stage: 'MANAGER', waiting_on_id: manager.id });
+    const inbox = await call(manager, 'GET', '/requests/inbox');
+    assert.ok(inbox.body.items.some((r: any) => r.id === requestId), 'back in their To approve list');
+    const detail = await call(manager, 'GET', `/requests/${requestId}`);
+    const last = detail.body.events.at(-1);
+    assert.deepEqual([last.action, last.comment], ['RESUBMITTED', 'The old one is broken']);
+    // A comment from anyone else, or from the requester at another step, stays a comment.
+    const note = await call(employee, 'POST', `/requests/${requestId}/comments`, { comment: 'Thanks' });
+    assert.equal(note.body.resent, undefined);
+    assert.equal((await stageOf(requestId)).stage, 'MANAGER');
+    await call(employee, 'POST', `/requests/${requestId}/cancel`, { comment: 'test done' });
   });
 
   it('the requester can cancel while it is being approved', async () => {

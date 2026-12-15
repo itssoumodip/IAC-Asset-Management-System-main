@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -360,13 +360,7 @@ function FilterSelect({
 
 /** The dashboard's sections; one shows at a time, picked with the buttons under the title. */
 type Section =
-  | 'overview'
-  | 'attention'
-  | 'assets'
-  | 'subscriptions'
-  | 'spend'
-  | 'depreciation'
-  | 'tickets';
+  'overview' | 'attention' | 'assets' | 'subscriptions' | 'spend' | 'depreciation' | 'tickets';
 
 /** Segmented section buttons: one row that scrolls sideways on a phone instead of wrapping. */
 export function SectionTabs<T extends string>({
@@ -378,28 +372,18 @@ export function SectionTabs<T extends string>({
   value: T;
   onChange: (key: T) => void;
 }) {
-  const current = sections.find((s) => s.key === value);
+  // Keep the chosen tab in view when the bar scrolls sideways (phones).
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = bar.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [value]);
   return (
-    <>
-    <div className="sm:hidden">
-      <Select
-        label=""
-        htmlFor="dashboard-section"
-        ariaLabel="Dashboard section"
-        value={value}
-        onChange={(key) => onChange(key as T)}
-        className="!h-11 font-medium"
-        options={sections.map((s) => ({
-          value: s.key,
-          label: s.badge ? `${s.label} (${s.badge})` : s.label,
-        }))}
-      />
-      <span className="sr-only">Showing {current?.label}</span>
-    </div>
     <div
+      ref={bar}
       role="tablist"
-      aria-label="Dashboard sections"
-      className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 max-sm:hidden sm:self-start"
+      aria-label="Sections"
+      className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 [scrollbar-width:none] sm:self-start [&::-webkit-scrollbar]:hidden"
     >
       {sections.map((s) => (
         <button
@@ -427,7 +411,6 @@ export function SectionTabs<T extends string>({
         </button>
       ))}
     </div>
-    </>
   );
 }
 
@@ -687,82 +670,82 @@ export function OverviewDashboard({
               {section === 'overview' ? (
                 <>
                   <div className={tileRows}>
-                  <div className={fiveTiles}>
-                    <StatTile
-                      label="Total assets"
-                      value={plain(totalAssets)}
-                      detail={fy ? `Bought in ${fyText(fy)}` : 'In the register'}
-                      to={withYear('/assets')}
-                    />
-                    <StatTile
-                      label="Assigned"
-                      value={plain(k?.assigned ?? 0)}
-                      detail={`${k?.assignedPct ?? 0}% of ${fy ? 'these' : 'all'} assets`}
-                      to={withYear('/assets?status=In%20Use')}
-                    />
-                    <StatTile
-                      label="In store"
-                      value={plain(inStore)}
-                      detail="Ready to issue"
-                      to={withYear('/assets?status=In%20Store')}
-                    />
-                    <StatTile
-                      label="Total spend"
-                      value={inrShort(k?.totalSpend ?? 0)}
-                      detail="Recorded purchase cost"
-                    />
-                    <StatTile
-                      label={`Spend in ${all.data?.filters.fyLabel ?? 'this FY'}`}
-                      value={inrShort(k?.fySpend ?? 0)}
-                      detail="April to March"
-                    />
-                  </div>
+                    <div className={fiveTiles}>
+                      <StatTile
+                        label="Total assets"
+                        value={plain(totalAssets)}
+                        detail={fy ? `Bought in ${fyText(fy)}` : 'In the register'}
+                        to={withYear('/assets')}
+                      />
+                      <StatTile
+                        label="Assigned"
+                        value={plain(k?.assigned ?? 0)}
+                        detail={`${k?.assignedPct ?? 0}% of ${fy ? 'these' : 'all'} assets`}
+                        to={withYear('/assets?status=In%20Use')}
+                      />
+                      <StatTile
+                        label="In store"
+                        value={plain(inStore)}
+                        detail="Ready to issue"
+                        to={withYear('/assets?status=In%20Store')}
+                      />
+                      <StatTile
+                        label="Total spend"
+                        value={inrShort(k?.totalSpend ?? 0)}
+                        detail="Recorded purchase cost"
+                      />
+                      <StatTile
+                        label={`Spend in ${all.data?.filters.fyLabel ?? 'this FY'}`}
+                        value={inrShort(k?.fySpend ?? 0)}
+                        detail="April to March"
+                      />
+                    </div>
 
-                  {/* What can go wrong (cover, service, people who left), for the same team. */}
-                  <div className={fiveTiles}>
-                    <StatTile
-                      label="Value not insured"
-                      value={insurance?.value ? inrShort(insurance.value.atRisk) : '—'}
-                      detail={
-                        insurance?.insurance
-                          ? `${plain(insurance.insurance.missing + insurance.insurance.expired)} assets without cover`
-                          : 'Purchase cost without live cover'
-                      }
-                      to={withTeam('/insurance?show=missing,expired')}
-                    />
-                    <StatTile
-                      label="Warranty ending in 90 days"
-                      value={
-                        warranty?.warranty
-                          ? plain(warranty.warranty.due30 + warranty.warranty.due90)
-                          : '—'
-                      }
-                      detail={
-                        warranty?.warranty
-                          ? `${plain(warranty.warranty.expired)} already ended`
-                          : 'Warranty dates'
-                      }
-                      to={withTeam('/warranty-expiry?show=due30,due90')}
-                    />
-                    <StatTile
-                      label="Open tickets"
-                      value={plain(k?.openTickets ?? 0)}
-                      detail={`${plain(summary.data?.tickets?.unassigned ?? 0)} without an owner`}
-                      to="/tickets"
-                    />
-                    <StatTile
-                      label="High-priority tickets"
-                      value={plain(attention?.openHighTickets ?? 0)}
-                      detail="Open, high or urgent"
-                      to="/tickets"
-                    />
-                    <StatTile
-                      label="Held by people who left"
-                      value={plain(attention?.leftHoldersWithAssets ?? 0)}
-                      detail="Assets to recover"
-                      to="/assets?attention=left_holder"
-                    />
-                  </div>
+                    {/* What can go wrong (cover, service, people who left), for the same team. */}
+                    <div className={fiveTiles}>
+                      <StatTile
+                        label="Value not insured"
+                        value={insurance?.value ? inrShort(insurance.value.atRisk) : '—'}
+                        detail={
+                          insurance?.insurance
+                            ? `${plain(insurance.insurance.missing + insurance.insurance.expired)} assets without cover`
+                            : 'Purchase cost without live cover'
+                        }
+                        to={withTeam('/insurance?show=missing,expired')}
+                      />
+                      <StatTile
+                        label="Warranty ending in 90 days"
+                        value={
+                          warranty?.warranty
+                            ? plain(warranty.warranty.due30 + warranty.warranty.due90)
+                            : '—'
+                        }
+                        detail={
+                          warranty?.warranty
+                            ? `${plain(warranty.warranty.expired)} already ended`
+                            : 'Warranty dates'
+                        }
+                        to={withTeam('/warranty-expiry?show=due30,due90')}
+                      />
+                      <StatTile
+                        label="Open tickets"
+                        value={plain(k?.openTickets ?? 0)}
+                        detail={`${plain(summary.data?.tickets?.unassigned ?? 0)} without an owner`}
+                        to="/tickets"
+                      />
+                      <StatTile
+                        label="High-priority tickets"
+                        value={plain(attention?.openHighTickets ?? 0)}
+                        detail="Open, high or urgent"
+                        to="/tickets"
+                      />
+                      <StatTile
+                        label="Held by people who left"
+                        value={plain(attention?.leftHoldersWithAssets ?? 0)}
+                        detail="Assets to recover"
+                        to="/assets?attention=left_holder"
+                      />
+                    </div>
                   </div>
 
                   <div className="grid gap-6 lg:grid-cols-2">

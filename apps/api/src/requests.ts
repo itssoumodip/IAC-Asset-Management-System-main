@@ -175,6 +175,7 @@ export class RequestsService {
          JOIN reference_values v ON v.kind='ASSET_TYPE' AND v.code=p.asset_type_code AND v.active
          LEFT JOIN category_policies cp ON cp.category_code=p.category_code
          LEFT JOIN teams t ON t.id=coalesce(p.handling_team_id,cp.handling_team_id)
+        WHERE p.requestable
         ORDER BY p.category_code, p.asset_type_code`,
     );
     return { items: rows.map(camel) };
@@ -645,6 +646,25 @@ export class RequestsService {
       const r = await this.lockRequest(c, requestId);
       const role = await this.roleIn(c, req, r);
       if (!role) throw new ForbiddenException('You are not part of this request');
+      // The requester's reply to a request sent back for changes is their answer: it goes back
+      // through the approval chain unchanged, starting again with the reporting manager.
+      if (r.stage === 'CHANGES_REQUESTED' && r.requester_id === req.user.id) {
+        const routing = await this.routeInput(c, req.user.id);
+        await this.db.query('UPDATE asset_requests SET manager_id=$2,submitted_at=now() WHERE id=$1', [r.id, routing.managerId], c);
+        const route = routeOnSubmit(routing);
+        const eventId = await this.event(c, r.id, {
+          actor: req.user,
+          actedAs: 'REQUESTER',
+          label: 'Requester',
+          action: 'RESUBMITTED',
+          from: 'CHANGES_REQUESTED',
+          to: route.stage,
+          comment: input.comment,
+          details: { reply: true },
+        });
+        await this.applyRoute(c, r, 'CHANGES_REQUESTED', route, routing.approverTitle);
+        return { id: eventId, resent: true, stage: route.stage };
+      }
       const eventId = await this.event(c, r.id, {
         actor: req.user,
         actedAs: role.actedAs,
@@ -987,7 +1007,17 @@ export class RequestsService {
       `${this.summarySelect(`r.waiting_on_id=$1 AND r.stage IN ('MANAGER','APPROVER') AND r.requester_id<>$1`)} ORDER BY r.created_at`,
       [req.user.id],
     );
-    return { items: rows.map(this.mapSummary(s.approver_title)), approverTitle: s.approver_title };
+    // Requests this person sent back, still waiting on the requester, so they can follow them.
+    const sentBack = await this.db.query(
+      `${this.summarySelect(`r.stage='CHANGES_REQUESTED' AND EXISTS (SELECT 1 FROM asset_request_events sb
+          WHERE sb.request_id=r.id AND sb.action='SENT_BACK' AND sb.actor_id=$1)`)} ORDER BY r.created_at`,
+      [req.user.id],
+    );
+    return {
+      items: rows.map(this.mapSummary(s.approver_title)),
+      sentBack: sentBack.map(this.mapSummary(s.approver_title)),
+      approverTitle: s.approver_title,
+    };
   }
 
   /**

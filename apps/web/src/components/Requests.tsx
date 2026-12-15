@@ -475,11 +475,12 @@ function MyRequests({ onOpen }: { onOpen: (id: string) => void }) {
 function ToApprove({ onOpen }: { onOpen: (id: string) => void }) {
   const inbox = useQuery({
     queryKey: ['request-inbox'],
-    queryFn: ({ signal }) => api<RequestList>('/requests/inbox', { signal }),
+    queryFn: ({ signal }) => api<RequestList & { sentBack?: RequestSummary[] }>('/requests/inbox', { signal }),
   });
   if (inbox.isPending) return <Loading label="Loading requests to approve…" />;
+  const sentBack = inbox.data?.sentBack ?? [];
   return (
-    <>
+    <div className="flex flex-col gap-6">
       <ErrorNotice error={inbox.error} retry={() => void inbox.refetch()} />
       <RequestCards
         list={inbox.data}
@@ -487,7 +488,17 @@ function ToApprove({ onOpen }: { onOpen: (id: string) => void }) {
         onOpen={onOpen}
         empty={<Empty title="Nothing to approve">Requests from people who report to you, or that need your approval, appear here.</Empty>}
       />
-    </>
+      {sentBack.length && inbox.data ? (
+        <section aria-labelledby="req-sent-back">
+          <h2 id="req-sent-back" className="mb-1 flex items-center gap-2 text-sm font-semibold text-navy-900">
+            Sent back by you
+            <span className="rounded-md bg-gray-100 px-1.5 py-px text-xs font-semibold text-gray-600 tabular-nums">{sentBack.length}</span>
+          </h2>
+          <p className="mb-2 text-xs text-gray-500">Waiting on the requester. When they reply or change it, it comes back to you here.</p>
+          <RequestCards list={{ ...inbox.data, items: sentBack }} showRequester onOpen={onOpen} empty={null} />
+        </section>
+      ) : null}
+    </div>
   );
 }
 
@@ -574,14 +585,18 @@ function StepTracker({ request }: { request: RequestDetail }) {
     stopped: request.stage === 'REJECTED' ? 'Not approved' : 'Sent back',
   };
   return (
-    <ol className="grid grid-cols-4 gap-1" aria-label="Approval steps">
+    <ol className="grid grid-cols-4" aria-label="Approval steps">
       {steps.map((s, i) => (
-        <li key={s.key} className="flex min-w-0 flex-col items-center text-center">
-          <span className={cx('grid size-7 place-items-center rounded-full text-xs font-semibold', style[s.state])} aria-hidden="true">
+        <li key={s.key} className="relative flex min-w-0 flex-col items-center px-1 text-center">
+          {/* The line joining this step to the next, through the middle of the circles. */}
+          {i < steps.length - 1 ? (
+            <span aria-hidden="true" className={cx('absolute top-3.5 left-1/2 h-px w-full', s.state === 'done' ? 'bg-navy-700' : 'bg-gray-200')} />
+          ) : null}
+          <span className={cx('relative grid size-7 place-items-center rounded-full text-xs font-semibold', style[s.state])} aria-hidden="true">
             {s.state === 'done' ? '✓' : s.state === 'stopped' ? '!' : i + 1}
           </span>
-          <span className="mt-1 text-[11px] leading-tight font-medium break-words text-gray-800">{s.label}</span>
-          <span className="text-[11px] leading-tight text-gray-500">{word[s.state]}</span>
+          <span className="mt-1 max-w-full truncate text-[11px] leading-tight font-medium whitespace-nowrap text-gray-800">{s.label}</span>
+          <span className="max-w-full truncate text-[11px] leading-tight whitespace-nowrap text-gray-500">{word[s.state]}</span>
         </li>
       ))}
     </ol>
@@ -590,10 +605,12 @@ function StepTracker({ request }: { request: RequestDetail }) {
 
 function History({ events }: { events: RequestEvent[] }) {
   return (
-    <ol className="ml-1.5 space-y-4 border-l border-gray-200 pl-5">
-      {events.map((e) => (
-        <li key={e.id} className="relative">
-          <span className="absolute top-0.5 -left-[33px] rounded-full ring-4 ring-white">
+    <ol>
+      {events.map((e, i) => (
+        <li key={e.id} className="relative flex gap-3 pb-4 last:pb-0">
+          {/* A line from this person to the next event, under the picture. */}
+          {i < events.length - 1 ? <span aria-hidden="true" className="absolute top-7 bottom-1 left-3 w-px bg-gray-200" /> : null}
+          <span className="shrink-0">
             {e.actor ? (
               <Avatar userId={e.actor.id} name={e.actor.name} hasPhoto={e.actor.hasPhoto} size={24} />
             ) : (
@@ -602,7 +619,8 @@ function History({ events }: { events: RequestEvent[] }) {
               </span>
             )}
           </span>
-          <p className="text-sm font-medium text-gray-900">{eventTitle(e)}</p>
+          <div className="min-w-0 flex-1">
+          <p className="text-sm leading-6 font-medium text-gray-900">{eventTitle(e)}</p>
           <p className="text-xs text-gray-500">
             {e.actor ? `${e.actor.name} · ` : ''}
             {e.actedAsLabel ?? e.actedAs.toLowerCase()} ·{' '}
@@ -611,6 +629,7 @@ function History({ events }: { events: RequestEvent[] }) {
           {e.comment ? (
             <p className="mt-1.5 rounded-lg bg-gray-50 px-3 py-2 text-sm whitespace-pre-wrap break-words text-gray-700">{e.comment}</p>
           ) : null}
+          </div>
         </li>
       ))}
     </ol>
@@ -689,6 +708,8 @@ function RequestDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const [comment, setComment] = useState('');
   const [editing, setEditing] = useState(false);
   const r = detail.data;
+  // The requester's reply to a request sent back for changes sends it on again (see the API).
+  const replyResends = !!r?.can.resubmit;
   const refresh = () => void detail.refetch();
 
   async function decide(action: 'APPROVE' | 'SEND_BACK' | 'REJECT') {
@@ -835,7 +856,7 @@ function RequestDrawer({ id, onClose }: { id: string; onClose: () => void }) {
           {r.can.resubmit ? (
             <section className="rounded-lg border border-yellow-200 bg-yellow-50/60 p-3">
               <h3 className="text-sm font-semibold text-navy-900">Sent back to you</h3>
-              <p className="mt-0.5 text-xs text-gray-600">Make the changes asked for in the history below, then send it again.</p>
+              <p className="mt-0.5 text-xs text-gray-600">Answer in the reply box below, or change the items and send it again.</p>
               {editing ? (
                 <div className="mt-3">
                   <RequestForm
@@ -871,8 +892,14 @@ function RequestDrawer({ id, onClose }: { id: string; onClose: () => void }) {
 
           <section>
             <label htmlFor="req-comment" className="text-sm font-semibold text-navy-900">
-              Add a comment
+              {replyResends ? 'Reply to your manager' : 'Add a comment'}
             </label>
+            {replyResends ? (
+              <p className="mt-0.5 text-xs text-gray-500">
+                Answer their question here and the request goes back to them to approve. To change the items instead, use
+                Edit and send again.
+              </p>
+            ) : null}
             <textarea
               id="req-comment"
               rows={2}
@@ -880,7 +907,7 @@ function RequestDrawer({ id, onClose }: { id: string; onClose: () => void }) {
               className={cx(inputClass, 'mt-1.5 h-auto py-2')}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
-              placeholder={`Commenting as ${r.myRole.label}`}
+              placeholder={replyResends ? 'Your answer' : `Commenting as ${r.myRole.label}`}
             />
             <button
               type="button"
@@ -895,7 +922,7 @@ function RequestDrawer({ id, onClose }: { id: string; onClose: () => void }) {
                   }, () => undefined)
               }
             >
-              Add comment
+              {replyResends ? 'Reply and send back' : 'Add comment'}
             </button>
           </section>
         </div>
