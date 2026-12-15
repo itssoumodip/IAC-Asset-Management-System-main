@@ -74,7 +74,7 @@ class ApiExceptionFilter implements ExceptionFilter {
       code = 'CONFLICT';
       message = 'This record already exists or was changed concurrently';
     } else if (
-      ['23503', '23514', '22007', '22P02', '22008', '22003'].includes((error as any)?.code)
+      ['23502', '23503', '23514', '22007', '22P02', '22008', '22003', '22001'].includes((error as any)?.code)
     ) {
       status = 422;
       code = 'VALIDATION_FAILED';

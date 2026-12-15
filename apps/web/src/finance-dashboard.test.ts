@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   GAP_LABELS,
   currentFy,
+  depreciationYearColumns,
+  dashboardFy,
   exportSheets,
+  sliceItems,
   financeQuery,
   fyLabel,
   fyOptions,
@@ -107,5 +110,43 @@ describe('exportSheets', () => {
     void purchaseCost; void charge; void bookValue;
     const sheets = exportSheets({ ...data, companies: [masked as any] });
     expect(sheets[1].rows[0][6]).toBeNull();
+  });
+});
+
+describe('depreciation charts', () => {
+  it('turns the yearly charge into columns, marking projections and the chosen year', () => {
+    const cols = depreciationYearColumns(
+      [
+        { fy: 2025, charge: 9474, projected: false },
+        { fy: 2026, charge: 19000, projected: false },
+        { fy: 2027, charge: 19000, projected: true },
+      ],
+      2026,
+    );
+    expect(cols.map((c) => c.label)).toEqual(['2025-26', '2026-27', '2027-28 (est.)']);
+    expect(cols.map((c) => c.selected)).toEqual([false, true, false]);
+    expect(cols[2].detail).toContain('Projected');
+  });
+  it('shows no columns when the figures are withheld', () => {
+    expect(depreciationYearColumns([{ fy: 2025, charge: null, projected: false }], 2025)).toEqual([]);
+  });
+  it('keeps only positive, known slices, largest first', () => {
+    expect(
+      sliceItems([
+        { label: 'A', value: 10 },
+        { label: 'B', value: null },
+        { label: 'C', value: 0 },
+        { label: 'D', value: 30 },
+      ]),
+    ).toEqual([
+      { label: 'D', value: 30 },
+      { label: 'A', value: 10 },
+    ]);
+  });
+  it('maps the dashboard year picker to a books year', () => {
+    const now = new Date('2026-12-14T12:00:00+05:30');
+    expect(dashboardFy('', now)).toBe(2026);
+    expect(dashboardFy('2023', now)).toBe(2025);
+    expect(dashboardFy('2025', now)).toBe(2025);
   });
 });

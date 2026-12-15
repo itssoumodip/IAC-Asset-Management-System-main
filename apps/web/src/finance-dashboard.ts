@@ -45,6 +45,14 @@ export interface FinanceSummary {
   gaps: { gap: string; count: number; cost: number | null }[];
   notIncluded: Record<Book, { count: number; cost: number | null }>;
   openingMissingBlocks: string[];
+  /** Schedule II charge per financial year; years after this one are projected. Null when withheld. */
+  chargeByYear: { fy: number; charge: number | null; projected: boolean }[];
+  /** Assets whose Schedule II life has ended or ends within a year (count, and the first few). */
+  lifeEnding: {
+    count: number;
+    items: { id: string; assetCode: string; description: string; category: string; lifeLeft: number;
+      fullyDepreciated: boolean; bookValue: number | null }[];
+  };
   ratesConfirmed: boolean;
 }
 /** One asset in a book. Money fields are missing when the viewer's field permissions hide cost. */
@@ -226,4 +234,32 @@ export async function downloadFinanceWorkbook(data: ExportData): Promise<void> {
   const { downloadFile } = await import('./transfer-files');
   downloadFile(`finance-books-${fyLabel(data.fy).replace(/\s/g, '')}.xlsx`,
     new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+}
+
+/** Columns for the "depreciation by year" chart: projected years marked, the chosen year highlighted.
+ * Empty when the figures are withheld from the viewer. */
+export function depreciationYearColumns(
+  years: FinanceSummary['chargeByYear'],
+  selectedFy: number,
+): { label: string; value: number; detail: string; selected: boolean }[] {
+  if (years.some((y) => y.charge == null)) return [];
+  return years.map((y) => ({
+    label: `${fyLabel(y.fy).replace(/^FY /, '')}${y.projected ? ' (est.)' : ''}`,
+    value: y.charge ?? 0,
+    detail: `${y.projected ? 'Projected' : 'Charged'}: ${formatInr(y.charge ?? 0)}`,
+    selected: y.fy === selectedFy,
+  }));
+}
+
+/** Slices for a part-of-whole chart: known, positive values only, largest first. */
+export function sliceItems(entries: { label: string; value: number | null }[]): { label: string; value: number }[] {
+  return entries
+    .filter((e): e is { label: string; value: number } => typeof e.value === 'number' && e.value > 0)
+    .sort((a, b) => b.value - a.value);
+}
+
+/** The Overview dashboard's year picker ('' = all years) as a books year: this year by default,
+ * and never before the first year the books are kept. */
+export function dashboardFy(picked: string, now: Date): number {
+  return picked ? Math.max(FIRST_FY, Number(picked)) : currentFy(now);
 }

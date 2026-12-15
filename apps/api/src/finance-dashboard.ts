@@ -25,6 +25,7 @@ import { AuthRequest, SessionGuard, assertVersion } from './security';
 import {
   BLOCKING_GAPS,
   assetGaps,
+  chargeByYear,
   companiesRow,
   companiesSchedule,
   fyEndDate,
@@ -54,6 +55,10 @@ import {
 /** The first year the books are kept in the portal: the register's 2025-26 figures. */
 export const FIRST_FY = 2025;
 const NEARING_END_YEARS = 1;
+/** Years after the current one shown as projected depreciation. */
+const PROJECTION_YEARS = 3;
+/** Assets listed by name in the summary's "life ending" list. */
+const LIFE_ENDING_LIST = 10;
 const PAGE_SIZE = 100;
 /** Fewest assets behind a money figure shown to a role that may not see cost. */
 const MIN_GROUP = 5;
@@ -328,7 +333,8 @@ export class FinanceDashboardService {
     const incomeTax = {
       opening: sum(blocks, (b) => b.opening), additions: sum(blocks, (b) => b.additionsFull + b.additionsHalf),
       saleProceeds: sum(blocks, (b) => b.saleProceeds), charge: sum(blocks, (b) => b.depreciation),
-      bookValue: sum(blocks, (b) => b.closing), possibleGain: sum(blocks, (b) => b.possibleGain), blocks,
+      bookValue: sum(blocks, (b) => b.closing), possibleGain: sum(blocks, (b) => b.possibleGain),
+      blocks: blocks.map((b) => ({ ...b, label: settings.blocks.find((s) => s.code === b.blockCode)?.label ?? b.blockCode })),
     };
     const incomeTaxIllustrative = {
       cost: sum(itRows, (r) => r.asset.cost ?? 0), charge: sum(itRows, (r) => r.it?.charge ?? 0),
@@ -365,10 +371,32 @@ export class FinanceDashboardService {
       const left = rows.filter((r) => r.blocked[book]);
       return [book, { count: left.length, cost: sum(left, (r) => r.asset.cost ?? 0) as number | null }];
     })) as Record<Book, { count: number; cost: number | null }>;
+    // Schedule II charge per year: every asset with a cost and a date (disposed ones too, up to their
+    // year of disposal), from the first year to a few years past today's, projected as held today.
+    const currentFy = fyOf(today());
+    const lastFy = Math.max(f.fy, currentFy) + PROJECTION_YEARS;
+    const closedYears = new Set(settings.years.filter((y) => y.book === 'COMPANIES' && y.status === 'CLOSED').map((y) => Number(y.fy)));
+    const classOf = makeClassMatcher(settings.classes);
+    const years: { fy: number; charge: number | null; projected: boolean }[] = chargeByYear(
+      assets.filter((a) => a.cost != null && a.putToUse).map((a) => companiesSchedule(a, classOf(a), lastFy, closedYears)),
+      FIRST_FY, lastFy, currentFy);
+    // Assets whose Schedule II life has ended or ends within a year: least life left first.
+    const ending = comp.filter((r) => r.companies.fullyDepreciated || r.companies.nearingEnd);
+    const lifeEnding = {
+      count: ending.length,
+      items: ending
+        .sort((a, b) => a.companies.lifeLeft - b.companies.lifeLeft)
+        .slice(0, LIFE_ENDING_LIST)
+        .map((r) => ({
+          id: r.asset.id, assetCode: r.asset.assetCode, description: r.asset.description, category: r.asset.category,
+          lifeLeft: r.companies.lifeLeft, fullyDepreciated: r.companies.fullyDepreciated,
+          bookValue: costHidden ? null : r.companies.closing,
+        })),
+    };
     const status = Object.fromEntries(BOOKS.map((b) => [b, this.yearStatus(settings.years, b, f.fy).status])) as Record<Book, 'OPEN' | 'CLOSED'>;
     const closedAt = Object.fromEntries(BOOKS.map((b) => [b, this.yearStatus(settings.years, b, f.fy).closedAt])) as Record<Book, Date | null>;
     const result = {
-      fy: f.fy, status, closedAt, companies, incomeTax, incomeTaxIllustrative,
+      fy: f.fy, status, closedAt, companies, incomeTax, incomeTaxIllustrative, chargeByYear: years, lifeEnding,
       byCategory: breakdown((r) => [r.asset.category, r.asset.category]),
       byTeam: breakdown((r) => [r.asset.teamId, r.asset.teamName]),
       byLocation: breakdown((r) => [r.asset.locationId ?? 'none', r.asset.locationName ?? 'No location']),
@@ -381,7 +409,10 @@ export class FinanceDashboardService {
       // Too few assets behind a figure would give away what one asset cost: withhold it.
       const small = (n: number) => n < MIN_GROUP;
       const blank = <T extends object>(o: T, keys: (keyof T)[]) => { for (const k of keys) (o as any)[k] = null; };
-      if (small(companies.assets)) blank(companies, ['cost', 'opening', 'charge', 'accumulated', 'bookValue']);
+      if (small(companies.assets)) {
+        blank(companies, ['cost', 'opening', 'charge', 'accumulated', 'bookValue']);
+        for (const y of years) y.charge = null;
+      }
       if (small(incomeTaxIllustrative.assets)) blank(incomeTaxIllustrative, ['cost', 'charge', 'bookValue']);
       for (const b of [...result.byCategory, ...result.byTeam, ...result.byLocation])
         if (small(b.assets)) blank(b, ['cost', 'companiesBookValue', 'itBookValue', 'companiesCharge', 'itCharge']);

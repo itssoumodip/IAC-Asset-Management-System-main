@@ -444,12 +444,14 @@ export function Verification() {
             }
           />
         )}
-        <div className="form-grid" style={{ marginTop: 20 }}>
+        {/* Location, Reason and Start cycle on one line (bottom-aligned, same height); stacked on phones. */}
+        <div className="mt-5 grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
           <Select
             label="Location"
             htmlFor="cycle-location"
             value={newCycleLocationId}
             onChange={setNewCycleLocationId}
+            className="!h-10"
             required
             options={[
               { value: '', label: 'Choose a location' },
@@ -464,12 +466,14 @@ export function Verification() {
               value={newCycleReason}
               onChange={(e) => setNewCycleReason(e.target.value)}
               maxLength={1000}
+              className="!h-10 !min-h-0"
+              placeholder="For example: quarterly check"
               required
             />
           </Field>
-          <div className="form-actions">
+          <div>
             <button
-              className={buttonClass()}
+              className={cx(buttonClass(), 'w-full md:w-auto')}
               type="button"
               disabled={!newCycleLocationId || !newCycleReason.trim() || action.isPending}
               onClick={startCycle}

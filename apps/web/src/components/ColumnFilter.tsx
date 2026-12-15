@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Checkbox, buttonClass, cx } from './ui';
@@ -27,11 +27,14 @@ export function CheckList({
   selected,
   onChange,
   idPrefix,
+  label = 'options',
 }: {
   options: FilterOption[];
   selected: string[];
   onChange: (values: string[]) => void;
   idPrefix: string;
+  /** What the list holds, for the search box's name ("Search Department"). */
+  label?: string;
 }) {
   const [term, setTerm] = useState('');
   const shown = term
@@ -62,10 +65,21 @@ export function CheckList({
     onChange(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]);
   return (
     <div>
-      <p className="mb-2 min-h-4 text-[11px] text-gray-400" aria-live="polite">
-        {term ? `Filtering: ${term}` : 'Type to filter options'}
+      {options.length > 6 ? (
+        <input
+          type="search"
+          value={term}
+          onChange={(e) => setTerm(e.target.value)}
+          placeholder={`Search ${label.toLowerCase()}`}
+          aria-label={`Search ${label}`}
+          aria-controls={`${idPrefix}-list`}
+          className="mb-2 h-9 w-full rounded-md border border-gray-200 px-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:border-navy-500 focus:outline-none"
+        />
+      ) : null}
+      <p className="sr-only" aria-live="polite">
+        {term ? `${shown.length} of ${options.length} shown` : ''}
       </p>
-      <ul className="max-h-60 space-y-0.5 overflow-y-auto pr-1">
+      <ul id={`${idPrefix}-list`} aria-label={label} className="max-h-60 space-y-0.5 overflow-y-auto pr-1">
         {shown.map((o, i) => {
           const id = `${idPrefix}-${i}`;
           return (
@@ -83,13 +97,22 @@ export function CheckList({
   );
 }
 
-/** A button that opens a floating panel; closes on Escape, outside click or page scroll. */
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select, textarea, a[href], [tabindex]:not([tabindex="-1"])';
+
+/**
+ * A button that opens a floating panel; closes on Escape or an outside click. On laptops it drops
+ * under the button (and closes when the page scrolls). With sheet=true, phones get a bottom sheet
+ * over a dimmed page instead: it slides up, the page behind cannot scroll, and Tab stays inside.
+ * Focus moves into the panel when it opens and back to the button when it closes.
+ */
 function Popover({
   trigger,
   open,
   setOpen,
   width = 260,
   panelClassName,
+  label = 'Filter',
+  sheet = false,
   children,
 }: {
   trigger: (props: { onClick: () => void; ref: Ref<HTMLButtonElement> }) => ReactNode;
@@ -97,10 +120,15 @@ function Popover({
   setOpen: (open: boolean) => void;
   width?: number;
   panelClassName?: string;
+  /** Read out by screen readers, and the sheet's heading on phones. */
+  label?: string;
+  sheet?: boolean;
   children: ReactNode;
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const [asSheet, setAsSheet] = useState(false);
   const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; width: number; maxHeight: number }>({
     top: 0,
     left: 0,
@@ -112,6 +140,7 @@ function Popover({
     const r = button.current.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
+    setAsSheet(sheet && vw <= 640);
     // Never wider than the screen, and never past either edge (phones: full width less a margin).
     const w = vw <= 640 ? vw - 16 : Math.min(width, vw - 16);
     const left = vw <= 640 ? 8 : Math.max(8, Math.min(r.left, vw - w - 8));
@@ -120,37 +149,125 @@ function Popover({
     const above = r.top - 14;
     if (below >= 260 || below >= above) setPos({ top: r.bottom + 6, left, width: w, maxHeight: Math.max(160, below) });
     else setPos({ bottom: vh - r.top + 6, left, width: w, maxHeight: above });
-  }, [open, width]);
+  }, [open, width, sheet]);
+  const close = (returnFocus: boolean) => {
+    setOpen(false);
+    if (returnFocus) button.current?.focus();
+  };
+  // Focus into the panel on open: the first search box, else the first control.
   useEffect(() => {
     if (!open) return;
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent && e.key !== 'Escape') return;
-      if (e instanceof MouseEvent && (panel.current?.contains(e.target as Node) || button.current?.contains(e.target as Node))) return;
+    const id = requestAnimationFrame(() => {
+      const p = panel.current;
+      if (!p) return;
+      const target = (p.querySelector('input[type="search"]') ?? p.querySelector(FOCUSABLE)) as HTMLElement | null;
+      // On phones, do not pop the keyboard up straight away: focus the sheet itself.
+      if (asSheet || !target) p.focus({ preventScroll: true });
+      else target.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [open, asSheet]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (panel.current?.contains(e.target as Node) || button.current?.contains(e.target as Node)) return;
       setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close(true);
+        return;
+      }
+      // Keep Tab inside the sheet while it covers the page.
+      if (e.key === 'Tab' && asSheet && panel.current) {
+        const items = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
+        if (!items.length) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     const onScroll = (e: Event) => {
       if (panel.current?.contains(e.target as Node)) return;
       setOpen(false);
     };
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', close);
-    window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('resize', onScroll);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    let restoreOverflow: string | undefined;
+    if (asSheet) {
+      // The sheet stays put; stop the page behind it from scrolling instead of closing on scroll.
+      restoreOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    } else {
+      window.addEventListener('scroll', onScroll, true);
+      window.addEventListener('resize', onScroll);
+    }
     return () => {
-      document.removeEventListener('mousedown', close);
-      document.removeEventListener('keydown', close);
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+      if (restoreOverflow !== undefined) document.body.style.overflow = restoreOverflow;
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onScroll);
     };
-  }, [open, setOpen]);
+  }, [open, setOpen, asSheet]);
   return (
     <>
       {trigger({ onClick: () => setOpen(!open), ref: button })}
-      {open ? (
+      {open && asSheet ? (
+        <>
+          <div
+            className="fixed inset-0 z-50 animate-fade-in bg-navy-900/30 motion-reduce:animate-none"
+            aria-hidden="true"
+            onClick={() => close(true)}
+          />
+          <div
+            ref={panel}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            tabIndex={-1}
+            className={cx(
+              'fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] animate-sheet-in flex-col rounded-t-2xl border-t border-gray-200 bg-white text-left font-normal normal-case whitespace-normal focus:outline-none motion-reduce:animate-none',
+              'pb-[env(safe-area-inset-bottom)]',
+              panelClassName,
+            )}
+          >
+            <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-gray-300" aria-hidden="true" />
+            <div className="flex shrink-0 items-center justify-between px-1 pt-1 pb-2">
+              <h2 id={titleId} className="text-base font-semibold text-navy-900">
+                {label}
+              </h2>
+              <button
+                type="button"
+                className="inline-flex size-9 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100"
+                aria-label={`Close ${label.toLowerCase()}`}
+                onClick={() => close(true)}
+              >
+                <svg viewBox="0 0 16 16" className="size-4" aria-hidden="true">
+                  <path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" fill="none" />
+                </svg>
+              </button>
+            </div>
+            {children}
+          </div>
+        </>
+      ) : open ? (
         <div
           ref={panel}
           role="dialog"
-          className={cx('fixed z-50 max-w-[calc(100vw-16px)] overflow-y-auto rounded-lg border border-gray-200 bg-white p-3 text-left font-normal normal-case whitespace-normal shadow-lg', panelClassName)}
+          aria-label={label}
+          tabIndex={-1}
+          className={cx(
+            'fixed z-50 max-w-[calc(100vw-16px)] animate-panel-in overflow-y-auto rounded-lg border border-gray-200 bg-white p-3 text-left font-normal normal-case whitespace-normal shadow-lg focus:outline-none motion-reduce:animate-none',
+            panelClassName,
+          )}
           style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width, maxHeight: pos.maxHeight }}
         >
           {children}
@@ -405,8 +522,10 @@ export function FiltersButton({
       setOpen={setOpen}
       width={Math.min(720, groups.length * 230)}
       panelClassName="mobile-filter-popover"
+      label="Filters"
+      sheet
       trigger={({ onClick, ref }) => (
-        <button ref={ref} type="button" onClick={onClick} aria-expanded={open} className={cx(buttonClass('secondary'), 'gap-1.5')}>
+        <button ref={ref} type="button" onClick={onClick} aria-expanded={open} aria-haspopup="dialog" className={cx(buttonClass('secondary'), 'gap-1.5')}>
           <FunnelIcon className="size-4" />
           Filters
           {count ? (
@@ -436,6 +555,7 @@ export function FiltersButton({
                   selected={draft[g.key] ?? []}
                   onChange={(values) => setDraft((d) => ({ ...d, [g.key]: values }))}
                   idPrefix={`fb-mobile-${g.key}`}
+                  label={g.title}
                 />
               ) : null}
             </section>
@@ -451,6 +571,7 @@ export function FiltersButton({
               selected={draft[g.key] ?? []}
               onChange={(values) => setDraft((d) => ({ ...d, [g.key]: values }))}
               idPrefix={`fb-${g.key}`}
+              label={g.title}
             />
           </div>
         ))}

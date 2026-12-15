@@ -149,6 +149,22 @@ describe(
       if (db) await db.onModuleDestroy();
     });
 
+    it('links each person to their manager from Zoho\'s "Name CODE" text', async () => {
+      // Zoho sends the manager as "Name EMPLOYEECODE"; a name-only match never found anyone.
+      const svc = new ZohoSyncService(
+        db,
+        stub([
+          rec('M1', { FirstName: 'Mana', LastName: 'Ger' }),
+          rec('W1', { Reporting_To: `Mana Ger ${tag}-EM1` }),
+          rec('W2', { Reporting_To: 'Nobody Known X999' }),
+        ]),
+      );
+      await svc.run('MANUAL', admin);
+      const manager = await byEmail(`${tag}-PM1@example.org`);
+      assert.equal((await byEmail(`${tag}-PW1@example.org`)).manager_id, manager.id);
+      assert.equal((await byEmail(`${tag}-PW2@example.org`)).manager_id, null);
+    });
+
     it('creates DIRECTORY users with directory fields and EMPLOYEE role', async () => {
       const svc = new ZohoSyncService(db, stub([rec('1')]));
       const run = await svc.run('MANUAL', admin);

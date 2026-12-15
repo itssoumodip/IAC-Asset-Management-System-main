@@ -103,6 +103,17 @@ type Filters = {
 const noFilters: Filters = { fy: '', departmentId: '', category: '' };
 
 const plain = (n: number) => n.toLocaleString('en-IN');
+/**
+ * A row of five tiles with no lone tile left over: tablets 3 + 2 (the last two share the row), wide
+ * screens all five in one row. On phones the row dissolves into tileRows' grid, so its two rows of
+ * five become one even 2-column grid of ten tiles (no full-width tile).
+ */
+const tileRows = 'grid gap-6 max-sm:grid-cols-2 max-sm:gap-3';
+const fiveTiles = [
+  'grid grid-cols-2 gap-3 max-sm:contents',
+  'sm:grid-cols-6 sm:[&>*]:col-span-2 sm:[&>*:nth-last-child(-n+2)]:col-span-3',
+  'xl:grid-cols-5 xl:[&>*]:col-span-1 xl:[&>*:nth-last-child(-n+2)]:col-span-1',
+].join(' ');
 /** ₹ in Indian units for headline numbers: ₹4.2 Cr, ₹18.5 L, ₹45,999. */
 export function inrShort(value: number) {
   if (value >= 1e7) return `₹${(value / 1e7).toFixed(value >= 1e8 ? 0 : 1)} Cr`;
@@ -332,7 +343,7 @@ function FilterSelect({
   options: { value: string; label: string }[];
 }) {
   return (
-    <div className="flex min-w-40 flex-col gap-1 text-xs font-medium text-gray-500">
+    <div className="flex min-w-40 flex-col gap-1 text-xs font-medium text-gray-500 max-sm:min-w-0">
       <span>{label}</span>
       <Select
         label=""
@@ -348,7 +359,14 @@ function FilterSelect({
 }
 
 /** The dashboard's sections; one shows at a time, picked with the buttons under the title. */
-type Section = 'overview' | 'attention' | 'assets' | 'subscriptions' | 'spend' | 'tickets';
+type Section =
+  | 'overview'
+  | 'attention'
+  | 'assets'
+  | 'subscriptions'
+  | 'spend'
+  | 'depreciation'
+  | 'tickets';
 
 /** Segmented section buttons: one row that scrolls sideways on a phone instead of wrapping. */
 export function SectionTabs<T extends string>({
@@ -360,11 +378,28 @@ export function SectionTabs<T extends string>({
   value: T;
   onChange: (key: T) => void;
 }) {
+  const current = sections.find((s) => s.key === value);
   return (
+    <>
+    <div className="sm:hidden">
+      <Select
+        label=""
+        htmlFor="dashboard-section"
+        ariaLabel="Dashboard section"
+        value={value}
+        onChange={(key) => onChange(key as T)}
+        className="!h-11 font-medium"
+        options={sections.map((s) => ({
+          value: s.key,
+          label: s.badge ? `${s.label} (${s.badge})` : s.label,
+        }))}
+      />
+      <span className="sr-only">Showing {current?.label}</span>
+    </div>
     <div
       role="tablist"
       aria-label="Dashboard sections"
-      className="-mx-1 flex max-w-full gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 sm:mx-0 sm:self-start"
+      className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 max-sm:hidden sm:self-start"
     >
       {sections.map((s) => (
         <button
@@ -392,6 +427,7 @@ export function SectionTabs<T extends string>({
         </button>
       ))}
     </div>
+    </>
   );
 }
 
@@ -399,12 +435,13 @@ export function OverviewDashboard({
   assetCare,
   subscriptions,
   assetInsights,
-  financeDashboard,
+  depreciation,
 }: {
   assetCare?: ReactNode;
   subscriptions?: ReactNode;
   assetInsights?: ReactNode;
-  financeDashboard?: (fy?: number) => ReactNode;
+  /** The Depreciation section, for the page's year ('' = all) and team; only for those who may see the books. */
+  depreciation?: (fy: string, team: string) => ReactNode;
 }) {
   const { user } = useSession();
   const now = new Date();
@@ -425,7 +462,8 @@ export function OverviewDashboard({
     sectionParam === 'assets' ||
     sectionParam === 'spend' ||
     sectionParam === 'tickets' ||
-    (sectionParam === 'subscriptions' && subscriptions)
+    (sectionParam === 'subscriptions' && subscriptions) ||
+    (sectionParam === 'depreciation' && depreciation)
       ? sectionParam
       : 'overview';
   const setSection = (next: Section) => {
@@ -573,7 +611,7 @@ export function OverviewDashboard({
             </p>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="flex flex-wrap items-end gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2">
           <FilterSelect
             id="dash-year-top"
             label="Financial year"
@@ -594,7 +632,7 @@ export function OverviewDashboard({
             ]}
           />
           {can(user, 'asset.create') ? (
-            <Link to="/assets/new" className={buttonClass()}>
+            <Link to="/assets/new" className={cx(buttonClass(), 'max-sm:col-span-2')}>
               Add asset
             </Link>
           ) : null}
@@ -624,6 +662,7 @@ export function OverviewDashboard({
             ? [{ key: 'subscriptions' as const, label: 'Subscription insights' }]
             : []),
           { key: 'spend', label: 'Spend insights' },
+          ...(depreciation ? [{ key: 'depreciation' as const, label: 'Depreciation' }] : []),
           { key: 'tickets', label: 'Tickets' },
         ]}
       />
@@ -639,13 +678,16 @@ export function OverviewDashboard({
             )
           ) : section === 'subscriptions' ? (
             <div>{subscriptions}</div>
+          ) : section === 'depreciation' && depreciation ? (
+            <div>{depreciation(fy, team)}</div>
           ) : all.isPending || exec.isPending ? (
             <Loading label="Loading dashboard…" />
           ) : (
             <>
               {section === 'overview' ? (
                 <>
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+                  <div className={tileRows}>
+                  <div className={fiveTiles}>
                     <StatTile
                       label="Total assets"
                       value={plain(totalAssets)}
@@ -677,7 +719,7 @@ export function OverviewDashboard({
                   </div>
 
                   {/* What can go wrong (cover, service, people who left), for the same team. */}
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+                  <div className={fiveTiles}>
                     <StatTile
                       label="Value not insured"
                       value={insurance?.value ? inrShort(insurance.value.atRisk) : '—'}
@@ -720,6 +762,7 @@ export function OverviewDashboard({
                       detail="Assets to recover"
                       to="/assets?attention=left_holder"
                     />
+                  </div>
                   </div>
 
                   <div className="grid gap-6 lg:grid-cols-2">
@@ -765,10 +808,6 @@ export function OverviewDashboard({
                     >
                       <AttentionList items={items.filter((i) => (i.count ?? 0) > 0).slice(0, 5)} />
                     </Card>
-                  ) : null}
-                  {/* Book value and this year's depreciation (short); the full report is the Depreciation page. */}
-                  {financeDashboard ? (
-                    <div>{financeDashboard(fy ? Number(fy) : undefined)}</div>
                   ) : null}
                 </>
               ) : null}

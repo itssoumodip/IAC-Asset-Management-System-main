@@ -74,11 +74,31 @@ export class ApprovalsService {
     }
   }
 
-  /** Item request lines waiting for this lead's decision (Super Admin sees all). */
+  /**
+   * Requests waiting for this person's approval (as reporting manager or named approver), then
+   * older request lines still waiting for their team lead (Super Admin sees all of those).
+   */
   private async listRequests(req: AuthRequest) {
     const { toDecide } = await this.requests.queue(req);
+    const approvals = toDecide.filter((row: any) => row.kind === 'APPROVAL');
+    const lines = toDecide.filter((row: any) => row.kind === 'LINE');
     return {
-      items: toDecide.map((row: any) => ({
+      items: [
+        ...approvals.map((row: any) => ({
+          id: row.id,
+          requester: row.requesterName,
+          requesterRole: `Request #${row.requestNumber} · ${row.stageLabel}`,
+          entityType: 'request',
+          entityId: row.id,
+          entityLabel: (row.items ?? []).map((i: any) => `${i.quantity} × ${i.assetType}`).join(', '),
+          action: 'Approve request',
+          before: 'Waiting for you',
+          after: row.neededBy ? `Needed by ${String(row.neededBy).slice(0, 10)}` : 'No date given',
+          when: row.submittedAt ?? row.createdAt,
+          reason: row.remarks ?? '',
+          status: 'PENDING',
+        })),
+        ...lines.map((row: any) => ({
         id: row.id,
         requester: row.requesterName,
         requesterRole: row.teamCode
@@ -94,6 +114,7 @@ export class ApprovalsService {
         reason: row.remarks ?? '',
         status: 'PENDING',
       })),
+      ],
     };
   }
 
@@ -220,7 +241,10 @@ export class ApprovalsService {
     const input = parse(approvalDecision, body);
     const idUuid = asUuid(id);
 
-    // Item request line → the requests service decides it (lead of the handling team).
+    // A whole request waiting for this person's approval → the requests service records the step.
+    if (await this.requests.isRequest(idUuid))
+      return this.requests.act(req, idUuid, { action: input.decision, comment: input.reason });
+    // Older item request line → the requests service decides it (lead of the handling team).
     if (await this.requests.isRequestItem(idUuid))
       return this.requests.decide(req, idUuid, { decision: input.decision, reason: input.reason });
     // Team transfer → accept or decline on behalf of the receiving team.

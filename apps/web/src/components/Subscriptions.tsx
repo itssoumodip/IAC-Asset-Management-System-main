@@ -9,7 +9,7 @@ import type { AssignablePerson, User } from '../types';
 import { Card, ColumnChart, DonutChart, EmptyChart, StatTile } from './charts';
 import { PersonPicker } from './PersonPicker';
 import { SubscriptionInvoicesPanel } from './SubscriptionInvoices';
-import { SupplierLink, VendorSuggestions } from './Vendors';
+import { SupplierLink, VendorNameInput } from './Vendors';
 import { addBillingMonths } from '../subscription-dates';
 import { ColumnFilter, ColumnsMenu, FilterChips, FiltersButton, SortMenu, fromList, toList, type FilterGroup } from './ColumnFilter';
 import { useReferences } from './References';
@@ -988,7 +988,7 @@ export function SubscriptionForm() {
     <section className="rounded-xl border border-gray-200 bg-white p-5">
       <h2 className="text-base font-semibold text-navy-900">{title}</h2>
       {hint ? <p className="mt-0.5 mb-4 text-sm text-gray-500">{hint}</p> : <div className="mb-4" />}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{children}</div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">{children}</div>
     </section>
   );
   const input = (key: keyof FormState, label: string, props: InputHTMLAttributes<HTMLInputElement> = {}, hint?: string) => (
@@ -1019,8 +1019,15 @@ export function SubscriptionForm() {
           'What it is',
           <>
             {input('name', 'Name', { required: true, maxLength: 150, placeholder: 'For example: ChatGPT Team' })}
-            {input('vendor', 'Vendor', { maxLength: 150, placeholder: 'For example: OpenAI', list: 'sub-vendor-names', autoComplete: 'off' }, 'Pick a name from the vendor list so the subscription shows on that vendor’s page.')}
-            <VendorSuggestions id="sub-vendor-names" />
+            <Field label="Vendor" htmlFor="sub-vendor" hint="Pick a name from the vendor list so the subscription shows on that vendor’s page.">
+              <VendorNameInput
+                id="sub-vendor"
+                value={form.vendor as string}
+                onChange={(v) => update('vendor', v as never)}
+                maxLength={150}
+                placeholder="For example: OpenAI"
+              />
+            </Field>
             {input('website', 'Website', { maxLength: 500, placeholder: 'For example: openai.com' }, 'Used to show the vendor’s logo in the list.')}
             <Select
               label="Type"
@@ -1317,10 +1324,10 @@ function LoginPanel({ s }: { s: SubscriptionDetailData }) {
     }
   };
   const row = (label: string, value: ReactNode, copyValue?: string | null, copyKey = label) => (
-    <div className="flex flex-wrap items-center justify-between gap-2 py-2">
-      <span className="text-xs text-gray-500">{label}</span>
-      <span className="flex min-w-0 items-center gap-2 text-sm text-gray-900">
-        <span className="break-all">{value}</span>
+    <div className="py-2">
+      <span className="block text-xs text-gray-500">{label}</span>
+      <span className="mt-0.5 flex min-w-0 items-center justify-between gap-2 text-sm text-gray-900">
+        <span className="min-w-0 break-all">{value}</span>
         {copyValue ? (
           <button type="button" className={buttonClass('ghost', 'sm')} onClick={() => void copy(copyKey, copyValue)}>
             {copied === copyKey ? 'Copied' : 'Copy'}
@@ -1336,7 +1343,7 @@ function LoginPanel({ s }: { s: SubscriptionDetailData }) {
       {logins?.length ? (
         <ul className="divide-y divide-gray-100">
           {logins.map((l, i) => (
-            <li key={l.id} className="py-2">
+            <li key={l.id} className="py-3 first:pt-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-medium text-gray-900">{l.label || `Login ${i + 1}`}</span>
                 <span className={cx('rounded-md px-2 py-0.5 text-[11px] font-medium', l.userId ? 'bg-navy-50 text-navy-700' : 'bg-gray-100 text-gray-600')}>
@@ -1349,7 +1356,7 @@ function LoginPanel({ s }: { s: SubscriptionDetailData }) {
                 !l.hasPassword ? (
                   'Not recorded'
                 ) : l.id in shown ? (
-                  <span className="font-mono">{shown[l.id] ?? '—'}</span>
+                  <span>{shown[l.id] ?? '—'}</span>
                 ) : canReveal ? (
                   <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => void reveal(l.id)}>
                     Show password

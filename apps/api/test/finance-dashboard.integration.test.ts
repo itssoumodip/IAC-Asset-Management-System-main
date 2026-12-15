@@ -73,6 +73,10 @@ describe('finance dashboard', { skip: !connection, concurrency: false }, () => {
     assert.equal(s.gaps.find((g) => g.gap === 'NO_COST')?.count, 1);
     assert.equal(s.gaps.find((g) => g.gap === 'NO_DATE')?.count, 1);
     assert.equal(s.status.COMPANIES, 'OPEN');
+    // Charge per year: 2025-26 part year, 2026-27 a full year, later years projected.
+    assert.deepEqual(s.chargeByYear.slice(0, 2).map((y) => [y.fy, y.charge]), [[2025, 9474], [2026, 19000]]);
+    assert.ok(s.chargeByYear.some((y) => y.projected));
+    assert.equal(s.lifeEnding.count, 0);
   }));
 
   it('IT block uses the opening entry and flags blocks without one', () => inRollback(async () => {

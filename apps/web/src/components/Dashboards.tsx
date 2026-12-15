@@ -24,6 +24,8 @@ import {
 } from './RoleDashboards';
 import { Badge, ErrorNotice, Loading, buttonClass, cx, displayDate } from './ui';
 import { AssetPicture } from './AssetPicture';
+import { DepreciationOverview } from './FinanceDashboard';
+import { dashboardFy } from '../finance-dashboard';
 
 interface Summary {
   assets?: {
@@ -173,7 +175,6 @@ function WithInsights({
         subscriptions: canViewSubscriptions(user) ? <SubscriptionsCard /> : undefined,
         extras: (
           <>
-            {showDepreciation ? <FinanceOverviewCard /> : null}
             {/* Warranty, AMC and insurance needing attention; hides itself for people without access. */}
             <AssetCareCard />
             {/* Subscriptions for those who may view them (IT, admins, Finance, leadership, auditors). */}
@@ -214,8 +215,10 @@ export function UserDashboard() {
           assetCare={<AssetCareCard />}
           subscriptions={canViewSubscriptions(user) ? <SubscriptionsCard /> : undefined}
           assetInsights={<AssetInsights variant="overview" pickers={false} />}
-          financeDashboard={
-            can(user, 'finance.dashboard_view') ? () => <FinanceOverviewCard /> : undefined
+          depreciation={
+            can(user, 'finance.dashboard_view')
+              ? (fy, team) => <DepreciationOverview fy={dashboardFy(fy, new Date())} teamId={team} />
+              : undefined
           }
         />
       );
@@ -243,9 +246,11 @@ export function UserDashboard() {
         assetCare={<AssetCareCard />}
         subscriptions={canViewSubscriptions(user) ? <SubscriptionsCard /> : undefined}
         assetInsights={<AssetInsights variant="overview" pickers={false} />}
-        financeDashboard={
-          can(user, 'finance.dashboard_view') ? () => <FinanceOverviewCard /> : undefined
-        }
+          depreciation={
+            can(user, 'finance.dashboard_view')
+              ? (fy, team) => <DepreciationOverview fy={dashboardFy(fy, new Date())} teamId={team} />
+              : undefined
+          }
       />
     );
   if (roles.includes('FINANCE')) return withInsights(<FinanceDashboard />, 'finance', true);

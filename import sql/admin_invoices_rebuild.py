@@ -43,11 +43,17 @@ REMOVE = {
     'Signage / name plates': '000117 000140 000260 000261 000262 000263 000264',
     'Picture frames': '000107',
     'Swing bins (Notion has only a quotation)': '000125',
+    # Added 15-Dec-2026 from the new Notion rows (lights, dustbins).
+    'Lights': '000004 000100 000118 000119 000120',
+    'Dustbins': '000146',
 }
 
 FURN = ('Furniture', 'WDV_25_89', 10)
 AC = ('Electrical Equipment', 'WDV_45_07', 5)
 FAN = ('Electrical Equipment', 'WDV_25_89', 10)
+LIGHT = ('Electrical Equipment', 'WDV_25_89', 10)
+BIN = ('Housekeeping & Cleaning', 'NO_DEPRECIATION', 10)
+SFPL = 'Sagar Finstocks Pvt Ltd'
 
 # group: key, location code, supplier, total (all its invoices), files, invoices (number -> date),
 # lines: (description, asset_type, (category, method, life), manufacturer, model, qty, rate, invoice number)
@@ -137,6 +143,44 @@ GROUPS = [
     dict(key='VOUCHER-109', loc='IAC-HO-3F', supplier='Local purchase (IAC voucher)', total='5600.00',
          files=['iac-voucher-109.png'], inv={'Voucher 109': '2026-10-30'},
          lines=[('Iron table (extra staff setup)', 'Table', FURN, None, None, 1, '5600', 'Voucher 109')]),
+    # ---- Added 15-Dec-2026 from the new Notion rows ----
+    dict(key='SFPL-2324-00389', loc='IAC-SITE-SIRAKOL', supplier=SFPL, total='107716.00',
+         files=['sfpl-2324-00389.jpg'], inv={'19WSA2324/00389': '2023-05-22'},
+         lines=[('LED light, 12W surface deco COB (NW, white)', 'Light', LIGHT, None, 'Mainstream 12W surface deco COB', 36, '1589.83', '19WSA2324/00389'),
+                ('LED light, 7W surface deco COB (NW, white)', 'Light', LIGHT, None, 'Mainstream 7W surface deco COB', 28, '1216.10', '19WSA2324/00389')]),
+    dict(key='SFPL-2324-00735', loc='IAC-HO', supplier=SFPL, total='37520.00',
+         files=['sfpl-2324-00735.jpg'], inv={'19WSA2324/00735': '2023-06-09'},
+         lines=[('LED light, 12W surface deco COB (NW, white)', 'Light', LIGHT, None, 'Mainstream 12W surface deco COB', 20, '1589.83', '19WSA2324/00735')]),
+    dict(key='SFPL-2324-02769', loc='IAC-HO-2F', supplier=SFPL, total='9380.00',
+         files=['sfpl-2324-02769.jpg'], inv={'19WSA2324/02769': '2024-01-22'},
+         lines=[('LED light, 12W surface deco COB (NW, white), studio', 'Light', LIGHT, None, 'Mainstream 12W surface deco COB', 5, '1589.83', '19WSA2324/02769')]),
+    dict(key='SFPL-2425-01341', loc='IAC-HO-3F', supplier=SFPL, total='164730.00',
+         files=['sfpl-2425-01341.jpg'], inv={'19WSA2425/01341': '2024-08-30'},
+         lines=[('LED light, 7W deco COB (silver, NW)', 'Light', LIGHT, None, 'Mainstream 7W deco COB silver', 114, '1224.58', '19WSA2425/01341')]),
+    dict(key='SFPL-2425-01415', loc='IAC-HO-3F', supplier=SFPL, total=str(Decimal('77000.00') + Decimal('6000.00')),
+         files=['sfpl-2425-01415.jpg', 'sfpl-2425-01425.jpg'], inv={'19WSA2425/01415': '2024-09-05', '19WSA2425/01425': '2024-09-06'},
+         lines=[('LED panel light SP780X LED22S-4000 (with EP50 end caps)', 'Light', LIGHT, None, 'SP780X LED22S-4000 PSU W5L 113 OC', 20, '3262.71', '19WSA2425/01415')]),
+    dict(key='SFPL-2425-01595', loc='IAC-HO-3F', supplier=SFPL, total='42955.00',
+         files=['sfpl-2425-01595.jpg'], inv={'19WSA2425/01595': '2024-09-27'},
+         lines=[('LED light, 7W deco COB (silver, NW)', 'Light', LIGHT, None, 'Mainstream 7W deco COB silver', 29, '1224.58', '19WSA2425/01595'),
+                ('LED light, 7W COB Pro (NW)', 'Light', LIGHT, None, 'Mainstream 7W LED COB Pro', 1, '889.84', '19WSA2425/01595')]),
+    dict(key='SFPL-2425-02483', loc='IAC-SITE', supplier=SFPL, total='64750.00',
+         files=['sfpl-2425-02483.jpg'], inv={'19WSA2425/02483': '2025-01-11'},
+         lines=[('LED light, 5W all-weather IP67 (warm white), for signage', 'Light', LIGHT, None, 'Decorative 5W all-weather IP67', 35, '1567.80', '19WSA2425/02483')]),
+    dict(key='SATYA-FRESH-AIR', loc='IAC-HO-3F', supplier='Satya Aircon & Engg. Services Pvt Ltd',
+         total=str(Decimal('139161.60') + Decimal('118817.16')),
+         files=['satya-saes-m-24-25-033.jpg', 'satya-saes-24-25-146.jpg'],
+         inv={'SAES/M/24-25/033': '2024-09-11', 'SAES/24-25/146': '2024-09-11'},
+         lines=[('Treated fresh air unit, 3.5 TR DX type (with ducting and installation)', 'Air Conditioner', AC, None, '3.5 TR DX fresh air unit', 1, '108720', 'SAES/M/24-25/033')]),
+    dict(key='DTHS-24-25-152', loc='IAC-HO-3F', supplier='Dyna Temp HVAC Systems Pvt Ltd', total='401483.20',
+         files=['dths-24-25-152-p1.jpg', 'dths-24-25-152-p2.jpg'], inv={'DTHS/W/24-25/152': '2024-09-11'},
+         lines=[('VRF AC installation, HO 3rd floor (piping, refrigerant, cabling, labour for 14 HP and 10 HP ODU, 15 cassettes)', 'Air Conditioner', AC, None, None, 1, '401483.20', 'DTHS/W/24-25/152')]),
+    dict(key='LIFESTYLE-00844', loc='IAC-HO-GF', supplier='Lifestyle Furnishing Pvt Ltd', total='14500.00',
+         files=['lifestyle-00844.jpg'], inv={'00844': '2025-08-23'},
+         lines=[('Dustbin (item 25149)', 'Dustbin', BIN, None, '25149', 3, '4148.80', '00844')]),
+    dict(key='LIFESTYLE-00883', loc='IAC-HO', supplier='Lifestyle Furnishing Pvt Ltd', total='3000.00',
+         files=['lifestyle-00883.jpg'], inv={'00883': '2025-08-29'},
+         lines=[('Flooring, 30 sq ft (item 22540)', 'Interiors & Fixtures', FURN, None, '22540', 1, '3000', '00883')]),
 ]
 
 CENT = Decimal('0.01')

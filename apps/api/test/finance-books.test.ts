@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   assetGaps,
+  chargeByYear,
   companiesRow,
   companiesSchedule,
   daysInServiceInFy,
@@ -200,4 +201,17 @@ test('review: a block that never had register assets depreciates its opening', (
   assert.equal(y.ceased, false);
   assert.equal(y.depreciation, 15000);
   assert.equal(y.closing, 85000);
+});
+
+test('charge by year: past, current and projected years, assets summed', () => {
+  const slm = asset({ ownResidual: 5000, ownLifeYears: 5, ownCalculationType: 'SLM' });
+  const one = companiesSchedule(slm, office, 2029);
+  const years = chargeByYear([one, one], 2025, 2029, 2026);
+  assert.deepEqual(years.map((y) => y.fy), [2025, 2026, 2027, 2028, 2029]);
+  assert.equal(years[0].charge, 2 * 9474);
+  assert.equal(years[1].charge, 2 * 19000);
+  assert.deepEqual(years.map((y) => y.projected), [false, false, true, true, true]);
+  // Nothing is charged past the asset's life (cost 100000, residual 5000, 5 years from Oct 2025).
+  assert.equal(years.reduce((s, y) => s + y.charge, 0), 2 * one.reduce((s, r) => s + r.charge, 0));
+  assert.deepEqual(chargeByYear([], 2025, 2026, 2026).map((y) => y.charge), [0, 0]);
 });

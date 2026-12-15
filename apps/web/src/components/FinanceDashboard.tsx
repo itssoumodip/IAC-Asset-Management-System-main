@@ -10,10 +10,12 @@ import {
   FIRST_FY,
   GAP_LABELS,
   currentFy,
+  depreciationYearColumns,
   downloadFinanceWorkbook,
   financeQuery,
   fyLabel,
   fyOptions,
+  sliceItems,
   type Book,
   type ExportData,
   type FinanceAssetRow,
@@ -21,7 +23,8 @@ import {
   type FinanceSummary,
   type ItBlockYear,
 } from '../finance-dashboard';
-import { BarList, Card, StatTile } from './charts';
+import { BarList, Card, ColumnChart, DonutChart, EmptyChart, StatTile } from './charts';
+import { inrShort } from './OverviewDashboard';
 import {
   Drawer,
   Empty,
@@ -39,7 +42,7 @@ import {
   tableWrapClass,
 } from './ui';
 
-type Tab = 'overview' | 'companies' | 'incomeTax' | 'gaps';
+export type Tab = 'overview' | 'companies' | 'incomeTax' | 'gaps';
 const plain = (n: number) => n.toLocaleString('en-IN');
 const TABS: { id: Tab; label: string }[] = [
   { id: 'overview', label: 'Summary' },
@@ -84,6 +87,13 @@ export function DepreciationReport({ embedded = false }: { embedded?: boolean } 
   const [gap, setGap] = useState('');
   const [exporting, setExporting] = useState<string | null>(null);
   const filters = { fy, teamId, category, locationId };
+  // Summary cards open another tab of this page, keeping the chosen year.
+  const tabHref = (value: Tab) => {
+    const next = new URLSearchParams(searchParams);
+    if (value === 'overview') next.delete('tab');
+    else next.set('tab', value);
+    return `?${next}`;
+  };
 
   const refs = useQuery({
     queryKey: ['references'],
@@ -267,7 +277,11 @@ export function DepreciationReport({ embedded = false }: { embedded?: boolean } 
       ) : !s ? (
         <Loading label="Working out both books…" />
       ) : tab === 'overview' ? (
-        <Overview s={s} />
+        <DepreciationSummary
+          s={s}
+          linkTo={tabHref}
+          filtered={Boolean(teamId || category || locationId)}
+        />
       ) : tab === 'companies' ? (
         <AssetBook key={JSON.stringify(filters)} filters={filters} />
       ) : tab === 'incomeTax' ? (
@@ -289,136 +303,201 @@ function shown(
   );
 }
 
-function Overview({ s }: { s: FinanceSummary }) {
+const cardLink = 'text-xs font-medium text-navy-700 no-underline hover:underline';
+
+/**
+ * The depreciation summary: both books' headline figures, then the charts and checks. Used on the
+ * Depreciation page (Summary tab) and in the Overview dashboard's Depreciation section.
+ * `linkTo` gives the address of another tab of the Depreciation page; `filtered` says the
+ * team / category / location filters are narrowing Schedule II (Income Tax blocks never are).
+ */
+export function DepreciationSummary({
+  s,
+  linkTo,
+  filtered = false,
+}: {
+  s: FinanceSummary;
+  linkTo: (tab: Tab) => string;
+  filtered?: boolean;
+}) {
   const c = s.companies;
   const it = s.incomeTax;
-  const left = s.notIncluded.COMPANIES;
-  // Tiles open another tab of this page, keeping the chosen year and filters.
-  const [params] = useSearchParams();
-  const tabHref = (tab: Tab) => {
-    const next = new URLSearchParams(params);
-    next.set('tab', tab);
-    return `?${next}`;
-  };
-  // Same look as the dashboards: a titled card per book, every tile the same height.
-  const grid = 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4 [&>*]:h-full';
+  const tiles = 'grid grid-cols-1 gap-3 sm:grid-cols-2 [&>*]:h-full';
+  const columns = depreciationYearColumns(s.chargeByYear, s.fy);
+  const byCategory = shown(s.byCategory);
+  const checks = [
+    ...s.gaps.map((g) => ({
+      key: g.gap,
+      label: GAP_LABELS[g.gap] ?? g.gap,
+      count: g.count,
+      note: BLOCKING.COMPANIES.includes(g.gap) || BLOCKING.INCOME_TAX.includes(g.gap) ? 'Left out' : 'Warning',
+      to: linkTo('gaps'),
+    })),
+    ...(s.openingMissingBlocks.length
+      ? [{ key: 'opening', label: 'Income Tax blocks without opening WDV', count: s.openingMissingBlocks.length,
+          note: 'Left at nil', to: linkTo('incomeTax') }]
+      : []),
+  ];
   return (
     <div className="flex flex-col gap-6">
-      <Card
-        title="Companies Act (Schedule II)"
-        action={
-          <Link
-            to={tabHref('companies')}
-            className="text-xs font-medium text-navy-700 no-underline hover:underline"
-          >
-            Asset schedule
-          </Link>
-        }
-      >
-        <div className={grid}>
-          <StatTile label="Cost" value={money(c.cost)} detail={`${plain(c.assets)} assets`} />
-          <StatTile
-            label="Accumulated depreciation"
-            value={money(c.accumulated)}
-            detail="Up to the end of the year"
-          />
-          <StatTile
-            label="Depreciation for the year"
-            value={money(c.charge)}
-            detail="Charged this year"
-          />
-          <StatTile
-            label="Net book value"
-            value={money(c.bookValue)}
-            detail="Cost less depreciation"
-          />
-        </div>
-      </Card>
-      <Card
-        title="Income Tax Act (block of assets)"
-        action={
-          <Link
-            to={tabHref('incomeTax')}
-            className="text-xs font-medium text-navy-700 no-underline hover:underline"
-          >
-            Blocks
-          </Link>
-        }
-      >
-        <div className={grid}>
-          <StatTile label="Opening WDV" value={money(it.opening)} detail="Start of the year" />
-          <StatTile label="Additions" value={money(it.additions)} detail="Bought this year" />
-          <StatTile
-            label="Depreciation for the year"
-            value={money(it.charge)}
-            detail="Charged this year"
-          />
-          <StatTile label="Closing WDV" value={money(it.bookValue)} detail="End of the year" />
-        </div>
-      </Card>
-      <Card title="Checks">
-        <div className={grid}>
-          <StatTile
-            label="Fully depreciated"
-            value={plain(c.fullyDepreciated)}
-            detail="Book value at its floor"
-          />
-          <StatTile
-            label="Life ending within a year"
-            value={plain(c.nearingEnd)}
-            detail="Plan replacements"
-          />
-          <StatTile
-            label="Left out: missing data"
-            value={plain(left.count)}
-            detail={
-              left.cost != null && left.count > 0
-                ? `${money(left.cost)} cost · fix them`
-                : 'Nothing to fix'
-            }
-            to={tabHref('gaps')}
-          />
-          {s.openingMissingBlocks.length > 0 ? (
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <Card title="Companies Act (Schedule II)" action={<Link to={linkTo('companies')} className={cardLink}>Asset schedule</Link>}>
+          <div className={tiles}>
+            <StatTile label="Gross block (cost)" value={money(c.cost)} detail={`${plain(c.assets)} assets`} />
+            <StatTile label="Accumulated depreciation" value={money(c.accumulated)} detail="To the end of the year" />
+            <StatTile label="Net book value" value={money(c.bookValue)} detail="Cost less depreciation" />
+            <StatTile label={`Depreciation ${fyLabel(s.fy)}`} value={money(c.charge)} detail="Charge for the year" />
+          </div>
+        </Card>
+        <Card
+          title={filtered ? 'Income Tax Act (whole organisation)' : 'Income Tax Act (block of assets)'}
+          action={<Link to={linkTo('incomeTax')} className={cardLink}>Blocks</Link>}
+        >
+          <div className={tiles}>
+            <StatTile label="Opening WDV" value={money(it.opening)} detail="Start of the year" />
+            <StatTile label="Additions" value={money(it.additions)} detail="Put to use this year" />
+            <StatTile label="Closing WDV" value={money(it.bookValue)} detail="End of the year" />
             <StatTile
-              label="Blocks without opening WDV"
-              value={plain(s.openingMissingBlocks.length)}
-              detail="Enter them in Settings"
-              to={tabHref('incomeTax')}
+              label={`Depreciation ${fyLabel(s.fy)}`}
+              value={money(it.charge)}
+              detail={it.possibleGain > 0 ? `Short-term gain ${money(it.possibleGain)} (sec 50)` : 'Charge for the year'}
             />
-          ) : null}
-          {it.possibleGain > 0 ? (
-            <StatTile
-              label="Short-term capital gain (sec 50)"
-              value={money(it.possibleGain)}
-              detail="See Income Tax"
-              to={tabHref('incomeTax')}
-            />
-          ) : null}
-        </div>
-      </Card>
+          </div>
+        </Card>
+      </div>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Panel title="Net book value by category">
-          <BarList
-            items={shown(s.byCategory).map((b) => ({
-              label: b.label,
-              value: b.companiesBookValue,
-            }))}
+        <Card title="Depreciation by year (Schedule II)">
+          <ColumnChart
+            items={columns}
             format={formatInr}
+            shortFormat={inrShort}
+            valueLabel="Depreciation"
+            labelHeader="Financial year"
+            empty={s.chargeByYear.some((y) => y.charge == null) ? 'Hidden for your role.' : 'No depreciation yet.'}
+          />
+          {columns.some((col) => col.label.endsWith('(est.)')) && (
+            <p className="mt-3 text-xs text-gray-500">(est.) assumes today’s assets, with nothing bought or sold.</p>
+          )}
+        </Card>
+        <Card title="Net book value by category">
+          <DonutChart
+            items={sliceItems(byCategory.map((b) => ({ label: b.label, value: b.companiesBookValue })))}
+            format={inrShort}
+            centerLabel="Net book value"
             valueLabel="Net book value"
-            limit={10}
+            labelHeader="Category"
             empty="No assets."
           />
-        </Panel>
-        <Panel title="Depreciation for the year by category">
+        </Card>
+        <Card title={`Top categories by depreciation, ${fyLabel(s.fy)}`}>
           <BarList
-            items={shown(s.byCategory).map((b) => ({ label: b.label, value: b.companiesCharge }))}
-            format={formatInr}
+            items={byCategory.map((b) => ({ label: b.label, value: b.companiesCharge }))}
+            format={inrShort}
             valueLabel="Depreciation"
-            limit={10}
+            limit={6}
             empty="No depreciation this year."
           />
-        </Panel>
+        </Card>
+        <Card title="Income Tax: closing WDV by block">
+          <DonutChart
+            items={sliceItems(it.blocks.map((b) => ({ label: b.label ?? b.blockCode, value: b.closing })))}
+            format={inrShort}
+            centerLabel="Closing WDV"
+            valueLabel="Closing WDV"
+            labelHeader="Block"
+            empty="No block has a value yet."
+          />
+        </Card>
+        <Card title="Life ending" action={<Link to={linkTo('companies')} className={cardLink}>Asset schedule</Link>}>
+          <p className="mb-2 text-sm text-gray-600">
+            {plain(c.fullyDepreciated)} fully depreciated · {plain(c.nearingEnd)} ending within a year
+          </p>
+          {s.lifeEnding.items.length ? (
+            <ul className="divide-y divide-gray-100">
+              {s.lifeEnding.items.map((a) => (
+                <li key={a.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                  <span className="min-w-0">
+                    <Link to={`/assets/${a.id}`} className="font-medium text-navy-700 no-underline hover:underline">
+                      {a.assetCode}
+                    </Link>
+                    <span className="block truncate text-xs text-gray-500">{a.description} · {a.category}</span>
+                  </span>
+                  <span className="shrink-0 text-right text-xs">
+                    <span className="block font-medium text-gray-900">
+                      {a.fullyDepreciated ? 'Fully depreciated' : `${years(a.lifeLeft)} yrs left`}
+                    </span>
+                    {a.bookValue != null && <span className="text-gray-500">{money(a.bookValue)}</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyChart>No asset is at the end of its life.</EmptyChart>
+          )}
+        </Card>
+        <Card title="Data checks" action={<Link to={linkTo('gaps')} className={cardLink}>Missing data</Link>}>
+          {checks.length ? (
+            <ul className="divide-y divide-gray-100">
+              {checks.map((k) => (
+                <li key={k.key}>
+                  <Link to={k.to} className="flex items-center justify-between gap-3 py-2 text-sm no-underline">
+                    <span className="min-w-0 text-gray-700">{k.label}</span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <span className="font-medium text-gray-900 tabular-nums">{plain(k.count)}</span>
+                      <span
+                        className={cx(
+                          'rounded-md px-2 py-0.5 text-xs font-semibold',
+                          k.note === 'Warning' ? 'bg-gray-100 text-gray-700' : 'bg-[#CC2632]/10 text-[#CC2632]',
+                        )}
+                      >
+                        {k.note}
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyChart>No data problems.</EmptyChart>
+          )}
+        </Card>
       </div>
+    </div>
+  );
+}
+
+/** The Overview dashboard's Depreciation section: the same summary for the dashboard's year and team. */
+export function DepreciationOverview({ fy, teamId }: { fy: number; teamId: string }) {
+  const filters = { fy, teamId, category: '', locationId: '' };
+  const summary = useQuery({
+    queryKey: ['finance-dashboard', 'summary', filters],
+    queryFn: ({ signal }) =>
+      api<FinanceSummary>(`/finance-dashboard/summary${financeQuery(filters)}`, { signal }),
+    placeholderData: keepPreviousData,
+  });
+  const s = summary.data?.fy === fy ? summary.data : undefined;
+  const page = (tab: Tab = 'overview') => {
+    const p = new URLSearchParams();
+    if (tab !== 'overview') p.set('tab', tab);
+    if (fy !== currentFy(new Date())) p.set('fy', String(fy));
+    const q = p.toString();
+    return `/depreciation${q ? `?${q}` : ''}`;
+  };
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-gray-600">
+          {fyLabel(fy)}
+          {s ? ` · Schedule II ${s.status.COMPANIES === 'CLOSED' ? 'closed' : 'provisional'} · Income Tax ${s.status.INCOME_TAX === 'CLOSED' ? 'closed' : 'provisional'}` : ''}
+        </p>
+      </div>
+      {summary.isError ? (
+        <ErrorNotice error={summary.error} retry={() => void summary.refetch()} />
+      ) : !s ? (
+        <Loading label="Working out both books…" />
+      ) : (
+        <DepreciationSummary s={s} linkTo={page} filtered={Boolean(teamId)} />
+      )}
     </div>
   );
 }

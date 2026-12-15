@@ -936,6 +936,104 @@ export function SupplierLink({ supplier }: { supplier: string | null | undefined
 }
 
 /** Vendor names offered while typing a supplier (a browser suggestion list). */
+/**
+ * A vendor name box that suggests names from the vendor list as you type, in the app's own
+ * style (a browser datalist is dark and covers the form on Android). Any name can still be typed.
+ */
+export function VendorNameInput({
+  id,
+  value,
+  onChange,
+  placeholder,
+  maxLength,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  maxLength?: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const names = useQuery({
+    queryKey: ['vendor-names'],
+    queryFn: ({ signal }) => api<{ items: { id: string; name: string }[] }>('/vendors/names', { signal }),
+    staleTime: 300_000,
+  });
+  const term = value.trim().toLowerCase();
+  const matches = (names.data?.items ?? [])
+    .filter((v) => !term || v.name.toLowerCase().includes(term))
+    .filter((v) => v.name.toLowerCase() !== term)
+    .slice(0, 6);
+  const show = open && matches.length > 0;
+  const pick = (name: string) => {
+    onChange(name);
+    setOpen(false);
+    setActive(-1);
+  };
+  return (
+    <div className="relative">
+      <input
+        id={id}
+        className={inputClass}
+        value={value}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        autoComplete="off"
+        role="combobox"
+        aria-expanded={show}
+        aria-controls={`${id}-list`}
+        aria-autocomplete="list"
+        onChange={(e) => {
+          onChange(e.target.value);
+          setOpen(true);
+          setActive(-1);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => window.setTimeout(() => setOpen(false), 120)}
+        onKeyDown={(e) => {
+          if (!show) return;
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setActive((a) => Math.min(a + 1, matches.length - 1));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActive((a) => Math.max(a - 1, 0));
+          } else if (e.key === 'Enter' && active >= 0) {
+            e.preventDefault();
+            pick(matches[active].name);
+          } else if (e.key === 'Escape') setOpen(false);
+        }}
+      />
+      {show ? (
+        <ul
+          id={`${id}-list`}
+          role="listbox"
+          className="absolute inset-x-0 top-full z-20 mt-1 max-h-60 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
+        >
+          {matches.map((v, i) => (
+            <li
+              key={v.id}
+              role="option"
+              aria-selected={i === active}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(v.name);
+              }}
+              className={cx(
+                'cursor-pointer truncate px-3 py-2 text-sm text-gray-900',
+                i === active ? 'bg-navy-50' : 'hover:bg-gray-50',
+              )}
+            >
+              {v.name}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 export function VendorSuggestions({ id }: { id: string }) {
   const names = useQuery({
     queryKey: ['vendor-names'],

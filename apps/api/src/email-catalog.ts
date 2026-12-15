@@ -137,7 +137,7 @@ ${SIGN_OFF}`,
 
   /* ---------------------------------------------------------------- requests */
   {
-    key: 'request_created', name: 'Request needs a decision', to: 'Leads of the team', when: 'Someone asks for items', group: 'Requests', defaultEnabled: true,
+    key: 'request_created', name: 'Request needs a decision (older flow)', to: 'Leads of the team', when: 'No longer sent: new requests go to the reporting manager first (see Request needs your approval)', group: 'Requests', defaultEnabled: true,
     template: {
       subject: 'Request #{{request_number}} from {{requester}} needs your decision',
       body: `Hello,
@@ -152,7 +152,7 @@ ${SIGN_OFF}`,
     },
   },
   {
-    key: 'request_decided', name: 'Request approved / not approved', to: 'The requester', when: 'A lead decides a request line', group: 'Requests', defaultEnabled: true,
+    key: 'request_decided', name: 'Request item approved / not approved', to: 'The requester', when: 'The team lead decides or declines one item', group: 'Requests', defaultEnabled: true,
     template: {
       subject: 'Request #{{request_number}}: {{item}} {{decision}}',
       body: `Hello,
@@ -192,6 +192,81 @@ Your requested {{item}} (request #{{request_number}}) has been handed over to yo
 When you receive it, please confirm it on My assets so the record is complete: {{link}}
 
 If you have not received it, please contact the team or raise a support ticket in the portal.
+
+${SIGN_OFF}`,
+    },
+  },
+  {
+    key: 'request_approval_needed', name: 'Request needs the manager\'s approval', to: 'The requester\'s reporting manager (or whoever an admin reassigns step 1 to)', when: 'A request reaches step 1, the reporting manager', group: 'Requests', defaultEnabled: false,
+    template: {
+      subject: 'Request #{{request_number}} from {{requester}} needs your approval',
+      body: `Hello,
+
+{{requester}} has asked for {{items}} (request #{{request_number}}). It is waiting for your approval as {{step}}.
+
+Please open the request to approve it, send it back for changes, or reject it: {{link}}
+
+${SIGN_OFF}`,
+    },
+  },
+  {
+    key: 'request_cco_approval', name: 'Request reaches the approver (step 2)', to: 'The approver chosen in Requests → Settings, or whoever an admin reassigns step 2 to', when: 'A request reaches step 2, after the reporting manager', group: 'Requests', defaultEnabled: false,
+    template: {
+      subject: 'Request #{{request_number}} from {{requester}} needs your approval as {{step}}',
+      body: `Hello,
+
+{{requester}} has asked for {{items}} (request #{{request_number}}). Their reporting manager has dealt with it and it now needs your approval as {{step}}.
+
+Once you approve, it goes to the IT or Admin team to arrange.
+
+Please open the request to approve it, send it back for changes, or reject it: {{link}}
+
+${SIGN_OFF}`,
+    },
+  },
+  {
+    key: 'request_update', name: 'Your request has moved on', to: 'The requester', when: 'A request is approved at a step, sent back, rejected or reaches the team', group: 'Requests', defaultEnabled: false,
+    template: {
+      subject: 'Request #{{request_number}}: an update',
+      body: `Hello,
+
+{{update}}
+
+Comment: {{comment}}
+
+{{next_step}}
+
+You can follow your request here: {{link}}
+
+${SIGN_OFF}`,
+    },
+  },
+  {
+    key: 'request_comment', name: 'New comment on a request', to: 'Everyone involved in the request except the writer', when: 'Someone adds a comment to a request', group: 'Requests', defaultEnabled: false,
+    template: {
+      subject: 'Request #{{request_number}}: new comment from {{author}}',
+      body: `Hello,
+
+{{author}} commented on request #{{request_number}}:
+
+{{comment}}
+
+Open the request to reply: {{link}}
+
+${SIGN_OFF}`,
+    },
+  },
+  {
+    key: 'request_cancelled', name: 'Request cancelled', to: 'The person it was waiting on, or the handling team', when: 'The requester cancels a request', group: 'Requests', defaultEnabled: false,
+    template: {
+      subject: 'Request #{{request_number}} was cancelled by {{requester}}',
+      body: `Hello,
+
+{{requester}} has cancelled request #{{request_number}}, so nothing more is needed from you.
+
+Their note: {{comment}}
+
+You can see the request here: {{link}}
 
 ${SIGN_OFF}`,
     },

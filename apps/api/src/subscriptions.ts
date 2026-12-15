@@ -607,7 +607,8 @@ export class SubscriptionService {
     locked.delete('billingCycle');
     if ((locked.has('department') || hidden.has('department')) && input.audience === 'DEPARTMENT')
       throw new ForbiddenException('Your role cannot set the departments for this subscription');
-    keepLockedValues('subscription', locked, { currency: 'INR', autoRenew: true }, input);
+    // Who it is for falls back to named people when the role may not choose departments.
+    keepLockedValues('subscription', locked, { currency: 'INR', autoRenew: true, audience: 'PEOPLE' }, input);
     await this.checkReferences(input);
     if (people.length && locked.has('people')) throw new ForbiddenException('Your role cannot give subscriptions to people');
     if (input.seatsTotal != null && people.length > input.seatsTotal)

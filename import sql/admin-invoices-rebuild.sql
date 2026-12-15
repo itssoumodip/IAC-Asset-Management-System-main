@@ -19,25 +19,39 @@ CREATE TEMP TABLE importer ON COMMIT DROP AS
 \set img9 `base64 -w0 :imgdir/dths-23-24-151.png`
 \set img10 `base64 -w0 :imgdir/dths-23-24-152-p1.png`
 \set img11 `base64 -w0 :imgdir/dths-23-24-152-p2.png`
-\set img12 `base64 -w0 :imgdir/dths-24-25-153.png`
-\set img13 `base64 -w0 :imgdir/dths-25-26-065.png`
-\set img14 `base64 -w0 :imgdir/dths-25-26-106.jpg`
-\set img15 `base64 -w0 :imgdir/dths-25-26-112.png`
-\set img16 `base64 -w0 :imgdir/dths-25-26-161.jpg`
-\set img17 `base64 -w0 :imgdir/dths-25-26-177.png`
-\set img18 `base64 -w0 :imgdir/dths-25-26-178.png`
-\set img19 `base64 -w0 :imgdir/dths-25-26-179.png`
-\set img20 `base64 -w0 :imgdir/dths-25-26-181.jpg`
-\set img21 `base64 -w0 :imgdir/dths-25-26-229.png`
-\set img22 `base64 -w0 :imgdir/dths-25-26-230.png`
-\set img23 `base64 -w0 :imgdir/fck-2324-1814.jpg`
-\set img24 `base64 -w0 :imgdir/fck-2324-1870.jpg`
-\set img25 `base64 -w0 :imgdir/fck-2425-1175.jpg`
-\set img26 `base64 -w0 :imgdir/fck-2425-2196.jpg`
-\set img27 `base64 -w0 :imgdir/fck-2526-1954.png`
-\set img28 `base64 -w0 :imgdir/gariahat-3934.png`
-\set img29 `base64 -w0 :imgdir/iac-voucher-109.png`
-\set img30 `base64 -w0 :imgdir/lifestyle-01216.png`
+\set img12 `base64 -w0 :imgdir/dths-24-25-152-p1.jpg`
+\set img13 `base64 -w0 :imgdir/dths-24-25-152-p2.jpg`
+\set img14 `base64 -w0 :imgdir/dths-24-25-153.png`
+\set img15 `base64 -w0 :imgdir/dths-25-26-065.png`
+\set img16 `base64 -w0 :imgdir/dths-25-26-106.jpg`
+\set img17 `base64 -w0 :imgdir/dths-25-26-112.png`
+\set img18 `base64 -w0 :imgdir/dths-25-26-161.jpg`
+\set img19 `base64 -w0 :imgdir/dths-25-26-177.png`
+\set img20 `base64 -w0 :imgdir/dths-25-26-178.png`
+\set img21 `base64 -w0 :imgdir/dths-25-26-179.png`
+\set img22 `base64 -w0 :imgdir/dths-25-26-181.jpg`
+\set img23 `base64 -w0 :imgdir/dths-25-26-229.png`
+\set img24 `base64 -w0 :imgdir/dths-25-26-230.png`
+\set img25 `base64 -w0 :imgdir/fck-2324-1814.jpg`
+\set img26 `base64 -w0 :imgdir/fck-2324-1870.jpg`
+\set img27 `base64 -w0 :imgdir/fck-2425-1175.jpg`
+\set img28 `base64 -w0 :imgdir/fck-2425-2196.jpg`
+\set img29 `base64 -w0 :imgdir/fck-2526-1954.png`
+\set img30 `base64 -w0 :imgdir/gariahat-3934.png`
+\set img31 `base64 -w0 :imgdir/iac-voucher-109.png`
+\set img32 `base64 -w0 :imgdir/lifestyle-00844.jpg`
+\set img33 `base64 -w0 :imgdir/lifestyle-00883.jpg`
+\set img34 `base64 -w0 :imgdir/lifestyle-01216.png`
+\set img35 `base64 -w0 :imgdir/satya-saes-24-25-146.jpg`
+\set img36 `base64 -w0 :imgdir/satya-saes-m-24-25-033.jpg`
+\set img37 `base64 -w0 :imgdir/sfpl-2324-00389.jpg`
+\set img38 `base64 -w0 :imgdir/sfpl-2324-00735.jpg`
+\set img39 `base64 -w0 :imgdir/sfpl-2324-02769.jpg`
+\set img40 `base64 -w0 :imgdir/sfpl-2425-01341.jpg`
+\set img41 `base64 -w0 :imgdir/sfpl-2425-01415.jpg`
+\set img42 `base64 -w0 :imgdir/sfpl-2425-01425.jpg`
+\set img43 `base64 -w0 :imgdir/sfpl-2425-01595.jpg`
+\set img44 `base64 -w0 :imgdir/sfpl-2425-02483.jpg`
 CREATE TEMP TABLE inv_files(fname text PRIMARY KEY, mime text, data bytea) ON COMMIT DROP;
 INSERT INTO inv_files VALUES ('architects-choice-ac-24-25-022.png', 'image/png', decode(:'img0', 'base64'));
 INSERT INTO inv_files VALUES ('cs-1343-01-23-24.jpg', 'image/jpeg', decode(:'img1', 'base64'));
@@ -51,25 +65,39 @@ INSERT INTO inv_files VALUES ('dths-23-24-099.png', 'image/png', decode(:'img8',
 INSERT INTO inv_files VALUES ('dths-23-24-151.png', 'image/png', decode(:'img9', 'base64'));
 INSERT INTO inv_files VALUES ('dths-23-24-152-p1.png', 'image/png', decode(:'img10', 'base64'));
 INSERT INTO inv_files VALUES ('dths-23-24-152-p2.png', 'image/png', decode(:'img11', 'base64'));
-INSERT INTO inv_files VALUES ('dths-24-25-153.png', 'image/png', decode(:'img12', 'base64'));
-INSERT INTO inv_files VALUES ('dths-25-26-065.png', 'image/png', decode(:'img13', 'base64'));
-INSERT INTO inv_files VALUES ('dths-25-26-106.jpg', 'image/jpeg', decode(:'img14', 'base64'));
-INSERT INTO inv_files VALUES ('dths-25-26-112.png', 'image/png', decode(:'img15', 'base64'));
-INSERT INTO inv_files VALUES ('dths-25-26-161.jpg', 'image/jpeg', decode(:'img16', 'base64'));
-INSERT INTO inv_files VALUES ('dths-25-26-177.png', 'image/png', decode(:'img17', 'base64'));
-INSERT INTO inv_files VALUES ('dths-25-26-178.png', 'image/png', decode(:'img18', 'base64'));
-INSERT INTO inv_files VALUES ('dths-25-26-179.png', 'image/png', decode(:'img19', 'base64'));
-INSERT INTO inv_files VALUES ('dths-25-26-181.jpg', 'image/jpeg', decode(:'img20', 'base64'));
-INSERT INTO inv_files VALUES ('dths-25-26-229.png', 'image/png', decode(:'img21', 'base64'));
-INSERT INTO inv_files VALUES ('dths-25-26-230.png', 'image/png', decode(:'img22', 'base64'));
-INSERT INTO inv_files VALUES ('fck-2324-1814.jpg', 'image/jpeg', decode(:'img23', 'base64'));
-INSERT INTO inv_files VALUES ('fck-2324-1870.jpg', 'image/jpeg', decode(:'img24', 'base64'));
-INSERT INTO inv_files VALUES ('fck-2425-1175.jpg', 'image/jpeg', decode(:'img25', 'base64'));
-INSERT INTO inv_files VALUES ('fck-2425-2196.jpg', 'image/jpeg', decode(:'img26', 'base64'));
-INSERT INTO inv_files VALUES ('fck-2526-1954.png', 'image/png', decode(:'img27', 'base64'));
-INSERT INTO inv_files VALUES ('gariahat-3934.png', 'image/png', decode(:'img28', 'base64'));
-INSERT INTO inv_files VALUES ('iac-voucher-109.png', 'image/png', decode(:'img29', 'base64'));
-INSERT INTO inv_files VALUES ('lifestyle-01216.png', 'image/png', decode(:'img30', 'base64'));
+INSERT INTO inv_files VALUES ('dths-24-25-152-p1.jpg', 'image/jpeg', decode(:'img12', 'base64'));
+INSERT INTO inv_files VALUES ('dths-24-25-152-p2.jpg', 'image/jpeg', decode(:'img13', 'base64'));
+INSERT INTO inv_files VALUES ('dths-24-25-153.png', 'image/png', decode(:'img14', 'base64'));
+INSERT INTO inv_files VALUES ('dths-25-26-065.png', 'image/png', decode(:'img15', 'base64'));
+INSERT INTO inv_files VALUES ('dths-25-26-106.jpg', 'image/jpeg', decode(:'img16', 'base64'));
+INSERT INTO inv_files VALUES ('dths-25-26-112.png', 'image/png', decode(:'img17', 'base64'));
+INSERT INTO inv_files VALUES ('dths-25-26-161.jpg', 'image/jpeg', decode(:'img18', 'base64'));
+INSERT INTO inv_files VALUES ('dths-25-26-177.png', 'image/png', decode(:'img19', 'base64'));
+INSERT INTO inv_files VALUES ('dths-25-26-178.png', 'image/png', decode(:'img20', 'base64'));
+INSERT INTO inv_files VALUES ('dths-25-26-179.png', 'image/png', decode(:'img21', 'base64'));
+INSERT INTO inv_files VALUES ('dths-25-26-181.jpg', 'image/jpeg', decode(:'img22', 'base64'));
+INSERT INTO inv_files VALUES ('dths-25-26-229.png', 'image/png', decode(:'img23', 'base64'));
+INSERT INTO inv_files VALUES ('dths-25-26-230.png', 'image/png', decode(:'img24', 'base64'));
+INSERT INTO inv_files VALUES ('fck-2324-1814.jpg', 'image/jpeg', decode(:'img25', 'base64'));
+INSERT INTO inv_files VALUES ('fck-2324-1870.jpg', 'image/jpeg', decode(:'img26', 'base64'));
+INSERT INTO inv_files VALUES ('fck-2425-1175.jpg', 'image/jpeg', decode(:'img27', 'base64'));
+INSERT INTO inv_files VALUES ('fck-2425-2196.jpg', 'image/jpeg', decode(:'img28', 'base64'));
+INSERT INTO inv_files VALUES ('fck-2526-1954.png', 'image/png', decode(:'img29', 'base64'));
+INSERT INTO inv_files VALUES ('gariahat-3934.png', 'image/png', decode(:'img30', 'base64'));
+INSERT INTO inv_files VALUES ('iac-voucher-109.png', 'image/png', decode(:'img31', 'base64'));
+INSERT INTO inv_files VALUES ('lifestyle-00844.jpg', 'image/jpeg', decode(:'img32', 'base64'));
+INSERT INTO inv_files VALUES ('lifestyle-00883.jpg', 'image/jpeg', decode(:'img33', 'base64'));
+INSERT INTO inv_files VALUES ('lifestyle-01216.png', 'image/png', decode(:'img34', 'base64'));
+INSERT INTO inv_files VALUES ('satya-saes-24-25-146.jpg', 'image/jpeg', decode(:'img35', 'base64'));
+INSERT INTO inv_files VALUES ('satya-saes-m-24-25-033.jpg', 'image/jpeg', decode(:'img36', 'base64'));
+INSERT INTO inv_files VALUES ('sfpl-2324-00389.jpg', 'image/jpeg', decode(:'img37', 'base64'));
+INSERT INTO inv_files VALUES ('sfpl-2324-00735.jpg', 'image/jpeg', decode(:'img38', 'base64'));
+INSERT INTO inv_files VALUES ('sfpl-2324-02769.jpg', 'image/jpeg', decode(:'img39', 'base64'));
+INSERT INTO inv_files VALUES ('sfpl-2425-01341.jpg', 'image/jpeg', decode(:'img40', 'base64'));
+INSERT INTO inv_files VALUES ('sfpl-2425-01415.jpg', 'image/jpeg', decode(:'img41', 'base64'));
+INSERT INTO inv_files VALUES ('sfpl-2425-01425.jpg', 'image/jpeg', decode(:'img42', 'base64'));
+INSERT INTO inv_files VALUES ('sfpl-2425-01595.jpg', 'image/jpeg', decode(:'img43', 'base64'));
+INSERT INTO inv_files VALUES ('sfpl-2425-02483.jpg', 'image/jpeg', decode(:'img44', 'base64'));
 
 CREATE TEMP TABLE remove_list(code text PRIMARY KEY, item_type text) ON COMMIT DROP;
 INSERT INTO remove_list VALUES
@@ -128,7 +156,13 @@ INSERT INTO remove_list VALUES
   ('IAC-ADM-000263', 'Signage / name plates'),
   ('IAC-ADM-000264', 'Signage / name plates'),
   ('IAC-ADM-000107', 'Picture frames'),
-  ('IAC-ADM-000125', 'Swing bins (Notion has only a quotation)');
+  ('IAC-ADM-000125', 'Swing bins (Notion has only a quotation)'),
+  ('IAC-ADM-000004', 'Lights'),
+  ('IAC-ADM-000100', 'Lights'),
+  ('IAC-ADM-000118', 'Lights'),
+  ('IAC-ADM-000119', 'Lights'),
+  ('IAC-ADM-000120', 'Lights'),
+  ('IAC-ADM-000146', 'Dustbins');
 
 CREATE TEMP TABLE plan(gord int, gkey text, line int, unit int, description text, category text, asset_type text, manufacturer text, model text, loc text, purchase_date date, invoice_number text, supplier text, qty int, cost numeric, method text, life int, remarks text, PRIMARY KEY (gkey, line, unit)) ON COMMIT DROP;
 CREATE TEMP TABLE plan_files(gkey text, fname text) ON COMMIT DROP;
@@ -163,6 +197,20 @@ INSERT INTO plan_files VALUES ('LIFESTYLE-01216', 'lifestyle-01216.png');
 INSERT INTO plan_files VALUES ('AC-24-25-022', 'architects-choice-ac-24-25-022.png');
 INSERT INTO plan_files VALUES ('GARIAHAT-3934', 'gariahat-3934.png');
 INSERT INTO plan_files VALUES ('VOUCHER-109', 'iac-voucher-109.png');
+INSERT INTO plan_files VALUES ('SFPL-2324-00389', 'sfpl-2324-00389.jpg');
+INSERT INTO plan_files VALUES ('SFPL-2324-00735', 'sfpl-2324-00735.jpg');
+INSERT INTO plan_files VALUES ('SFPL-2324-02769', 'sfpl-2324-02769.jpg');
+INSERT INTO plan_files VALUES ('SFPL-2425-01341', 'sfpl-2425-01341.jpg');
+INSERT INTO plan_files VALUES ('SFPL-2425-01415', 'sfpl-2425-01415.jpg');
+INSERT INTO plan_files VALUES ('SFPL-2425-01415', 'sfpl-2425-01425.jpg');
+INSERT INTO plan_files VALUES ('SFPL-2425-01595', 'sfpl-2425-01595.jpg');
+INSERT INTO plan_files VALUES ('SFPL-2425-02483', 'sfpl-2425-02483.jpg');
+INSERT INTO plan_files VALUES ('SATYA-FRESH-AIR', 'satya-saes-m-24-25-033.jpg');
+INSERT INTO plan_files VALUES ('SATYA-FRESH-AIR', 'satya-saes-24-25-146.jpg');
+INSERT INTO plan_files VALUES ('DTHS-24-25-152', 'dths-24-25-152-p1.jpg');
+INSERT INTO plan_files VALUES ('DTHS-24-25-152', 'dths-24-25-152-p2.jpg');
+INSERT INTO plan_files VALUES ('LIFESTYLE-00844', 'lifestyle-00844.jpg');
+INSERT INTO plan_files VALUES ('LIFESTYLE-00883', 'lifestyle-00883.jpg');
 INSERT INTO plan VALUES
   (1, 'CS-1343', 1, 1, 'Chair, James HB (high back)', 'Furniture', 'Chair', 'Prisca', 'James HB', 'IAC-HO-2F', DATE '2024-01-17', 'CS/1343/01/23-24', 'Comfort Seating', 1, 6690.31, 'WDV_25_89', 10, 'From invoice CS/1343/01/23-24 (Comfort Seating), item 1: quantity 1, about 6690.31 each. Cost = share of 67142.00 for invoice(s) CS/1343/01/23-24, GST and charges included.'),
   (1, 'CS-1343', 2, 1, 'Chair, James MB (medium back)', 'Furniture', 'Chair', 'Prisca', 'James MB', 'IAC-HO-2F', DATE '2024-01-17', 'CS/1343/01/23-24', 'Comfort Seating', 11, 60451.69, 'WDV_25_89', 10, 'From invoice CS/1343/01/23-24 (Comfort Seating), item 2: quantity 11, about 5495.61 each. Cost = share of 67142.00 for invoice(s) CS/1343/01/23-24, GST and charges included.'),
@@ -200,7 +248,20 @@ INSERT INTO plan VALUES
   (15, 'LIFESTYLE-01216', 1, 1, 'Window blinds, set of 235 sq ft', 'Furniture', 'Interiors & Fixtures', NULL, 'BL Blinds 28331', 'IAC-HO-3F', DATE '2024-10-03', '01216', 'Lifestyle Furnishing Pvt Ltd', 1, 47900.00, 'WDV_25_89', 10, 'From invoice 01216 (Lifestyle Furnishing Pvt Ltd), item 1: quantity 1, about 47900.00 each. Cost = share of 47900.00 for invoice(s) 01216, GST and charges included.'),
   (16, 'AC-24-25-022', 1, 1, 'Name plate, stainless steel (office signage)', 'Furniture', 'Signage', NULL, 'SS name plate', 'IAC-HO-3F', DATE '2024-11-05', 'AC/24-25/022', 'Architect''s Choice', 9, 13275.00, 'WDV_25_89', 10, 'From invoice AC/24-25/022 (Architect''s Choice), item 1: quantity 9, about 1475.00 each. Cost = share of 13275.00 for invoice(s) AC/24-25/022, GST and charges included.'),
   (17, 'GARIAHAT-3934', 1, 1, 'Framed pictures, set (hand bill 3934)', 'Furniture', 'Interiors & Fixtures', NULL, NULL, 'IAC-HO-3F', DATE '2024-10-29', '3934', 'Gariahat Art Framing', 1, 26000.00, 'WDV_25_89', 10, 'From invoice 3934 (Gariahat Art Framing), item 1: quantity 1, about 26000.00 each. Cost = share of 26000.00 for invoice(s) 3934, GST and charges included.'),
-  (18, 'VOUCHER-109', 1, 1, 'Iron table (extra staff setup)', 'Furniture', 'Table', NULL, NULL, 'IAC-HO-3F', DATE '2026-10-30', 'Voucher 109', 'Local purchase (IAC voucher)', 1, 5600.00, 'WDV_25_89', 10, 'From invoice Voucher 109 (Local purchase (IAC voucher)), item 1: quantity 1, about 5600.00 each. Cost = share of 5600.00 for invoice(s) Voucher 109, GST and charges included.');
+  (18, 'VOUCHER-109', 1, 1, 'Iron table (extra staff setup)', 'Furniture', 'Table', NULL, NULL, 'IAC-HO-3F', DATE '2026-10-30', 'Voucher 109', 'Local purchase (IAC voucher)', 1, 5600.00, 'WDV_25_89', 10, 'From invoice Voucher 109 (Local purchase (IAC voucher)), item 1: quantity 1, about 5600.00 each. Cost = share of 5600.00 for invoice(s) Voucher 109, GST and charges included.'),
+  (19, 'SFPL-2324-00389', 1, 1, 'LED light, 12W surface deco COB (NW, white)', 'Electrical Equipment', 'Light', NULL, 'Mainstream 12W surface deco COB', 'IAC-SITE-SIRAKOL', DATE '2023-05-22', '19WSA2324/00389', 'Sagar Finstocks Pvt Ltd', 36, 67536.00, 'WDV_25_89', 10, 'From invoice 19WSA2324/00389 (Sagar Finstocks Pvt Ltd), item 1: quantity 36, about 1876.00 each. Cost = share of 107716.00 for invoice(s) 19WSA2324/00389, GST and charges included.'),
+  (19, 'SFPL-2324-00389', 2, 1, 'LED light, 7W surface deco COB (NW, white)', 'Electrical Equipment', 'Light', NULL, 'Mainstream 7W surface deco COB', 'IAC-SITE-SIRAKOL', DATE '2023-05-22', '19WSA2324/00389', 'Sagar Finstocks Pvt Ltd', 28, 40180.00, 'WDV_25_89', 10, 'From invoice 19WSA2324/00389 (Sagar Finstocks Pvt Ltd), item 2: quantity 28, about 1435.00 each. Cost = share of 107716.00 for invoice(s) 19WSA2324/00389, GST and charges included.'),
+  (20, 'SFPL-2324-00735', 1, 1, 'LED light, 12W surface deco COB (NW, white)', 'Electrical Equipment', 'Light', NULL, 'Mainstream 12W surface deco COB', 'IAC-HO', DATE '2023-06-09', '19WSA2324/00735', 'Sagar Finstocks Pvt Ltd', 20, 37520.00, 'WDV_25_89', 10, 'From invoice 19WSA2324/00735 (Sagar Finstocks Pvt Ltd), item 1: quantity 20, about 1876.00 each. Cost = share of 37520.00 for invoice(s) 19WSA2324/00735, GST and charges included.'),
+  (21, 'SFPL-2324-02769', 1, 1, 'LED light, 12W surface deco COB (NW, white), studio', 'Electrical Equipment', 'Light', NULL, 'Mainstream 12W surface deco COB', 'IAC-HO-2F', DATE '2024-01-22', '19WSA2324/02769', 'Sagar Finstocks Pvt Ltd', 5, 9380.00, 'WDV_25_89', 10, 'From invoice 19WSA2324/02769 (Sagar Finstocks Pvt Ltd), item 1: quantity 5, about 1876.00 each. Cost = share of 9380.00 for invoice(s) 19WSA2324/02769, GST and charges included.'),
+  (22, 'SFPL-2425-01341', 1, 1, 'LED light, 7W deco COB (silver, NW)', 'Electrical Equipment', 'Light', NULL, 'Mainstream 7W deco COB silver', 'IAC-HO-3F', DATE '2024-08-30', '19WSA2425/01341', 'Sagar Finstocks Pvt Ltd', 114, 164730.00, 'WDV_25_89', 10, 'From invoice 19WSA2425/01341 (Sagar Finstocks Pvt Ltd), item 1: quantity 114, about 1445.00 each. Cost = share of 164730.00 for invoice(s) 19WSA2425/01341, GST and charges included.'),
+  (23, 'SFPL-2425-01415', 1, 1, 'LED panel light SP780X LED22S-4000 (with EP50 end caps)', 'Electrical Equipment', 'Light', NULL, 'SP780X LED22S-4000 PSU W5L 113 OC', 'IAC-HO-3F', DATE '2024-09-05', '19WSA2425/01415', 'Sagar Finstocks Pvt Ltd', 20, 83000.00, 'WDV_25_89', 10, 'From invoice 19WSA2425/01415 (Sagar Finstocks Pvt Ltd), item 1: quantity 20, about 4150.00 each. Cost = share of 83000.00 for invoice(s) 19WSA2425/01415, 19WSA2425/01425, GST and charges included.'),
+  (24, 'SFPL-2425-01595', 1, 1, 'LED light, 7W deco COB (silver, NW)', 'Electrical Equipment', 'Light', NULL, 'Mainstream 7W deco COB silver', 'IAC-HO-3F', DATE '2024-09-27', '19WSA2425/01595', 'Sagar Finstocks Pvt Ltd', 29, 41905.00, 'WDV_25_89', 10, 'From invoice 19WSA2425/01595 (Sagar Finstocks Pvt Ltd), item 1: quantity 29, about 1445.00 each. Cost = share of 42955.00 for invoice(s) 19WSA2425/01595, GST and charges included.'),
+  (24, 'SFPL-2425-01595', 2, 1, 'LED light, 7W COB Pro (NW)', 'Electrical Equipment', 'Light', NULL, 'Mainstream 7W LED COB Pro', 'IAC-HO-3F', DATE '2024-09-27', '19WSA2425/01595', 'Sagar Finstocks Pvt Ltd', 1, 1050.00, 'WDV_25_89', 10, 'From invoice 19WSA2425/01595 (Sagar Finstocks Pvt Ltd), item 2: quantity 1, about 1050.00 each. Cost = share of 42955.00 for invoice(s) 19WSA2425/01595, GST and charges included.'),
+  (25, 'SFPL-2425-02483', 1, 1, 'LED light, 5W all-weather IP67 (warm white), for signage', 'Electrical Equipment', 'Light', NULL, 'Decorative 5W all-weather IP67', 'IAC-SITE', DATE '2025-01-11', '19WSA2425/02483', 'Sagar Finstocks Pvt Ltd', 35, 64750.00, 'WDV_25_89', 10, 'From invoice 19WSA2425/02483 (Sagar Finstocks Pvt Ltd), item 1: quantity 35, about 1850.00 each. Cost = share of 64750.00 for invoice(s) 19WSA2425/02483, GST and charges included.'),
+  (26, 'SATYA-FRESH-AIR', 1, 1, 'Treated fresh air unit, 3.5 TR DX type (with ducting and installation)', 'Electrical Equipment', 'Air Conditioner', NULL, '3.5 TR DX fresh air unit', 'IAC-HO-3F', DATE '2024-09-11', 'SAES/M/24-25/033', 'Satya Aircon & Engg. Services Pvt Ltd', 1, 257978.76, 'WDV_45_07', 5, 'From invoice SAES/M/24-25/033 (Satya Aircon & Engg. Services Pvt Ltd), item 1: quantity 1, about 257978.76 each. Cost = share of 257978.76 for invoice(s) SAES/M/24-25/033, SAES/24-25/146, GST and charges included.'),
+  (27, 'DTHS-24-25-152', 1, 1, 'VRF AC installation, HO 3rd floor (piping, refrigerant, cabling, labour for 14 HP and 10 HP ODU, 15 cassettes)', 'Electrical Equipment', 'Air Conditioner', NULL, NULL, 'IAC-HO-3F', DATE '2024-09-11', 'DTHS/W/24-25/152', 'Dyna Temp HVAC Systems Pvt Ltd', 1, 401483.20, 'WDV_45_07', 5, 'From invoice DTHS/W/24-25/152 (Dyna Temp HVAC Systems Pvt Ltd), item 1: quantity 1, about 401483.20 each. Cost = share of 401483.20 for invoice(s) DTHS/W/24-25/152, GST and charges included.'),
+  (28, 'LIFESTYLE-00844', 1, 1, 'Dustbin (item 25149)', 'Housekeeping & Cleaning', 'Dustbin', NULL, '25149', 'IAC-HO-GF', DATE '2025-08-23', '00844', 'Lifestyle Furnishing Pvt Ltd', 3, 14500.00, 'NO_DEPRECIATION', 10, 'From invoice 00844 (Lifestyle Furnishing Pvt Ltd), item 1: quantity 3, about 4833.33 each. Cost = share of 14500.00 for invoice(s) 00844, GST and charges included.'),
+  (29, 'LIFESTYLE-00883', 1, 1, 'Flooring, 30 sq ft (item 22540)', 'Furniture', 'Interiors & Fixtures', NULL, '22540', 'IAC-HO', DATE '2025-08-29', '00883', 'Lifestyle Furnishing Pvt Ltd', 1, 3000.00, 'WDV_25_89', 10, 'From invoice 00883 (Lifestyle Furnishing Pvt Ltd), item 1: quantity 1, about 3000.00 each. Cost = share of 3000.00 for invoice(s) 00883, GST and charges included.');
 
 DO $$ BEGIN
   IF (SELECT count(*) FROM importer) <> 1 THEN RAISE EXCEPTION 'No Super Admin user found'; END IF;

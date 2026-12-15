@@ -18,6 +18,7 @@ import {
 } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { Db } from './db';
+import { LINK_MANAGERS_SQL } from './zoho-managers';
 import { camel, found, id as uuidOf, parse, text } from './domain-helpers';
 import { z } from 'zod';
 import { USER_PHOTO, sanitizeImage } from './image-sanitize';
@@ -522,19 +523,8 @@ export class ZohoSyncService {
       }
     }
     return this.db.tx(async (c) => {
-      // Resolve manager_name to manager_id by matching display_name (case-insensitive).
-      // Handles managers created earlier in this sync or in previous syncs.
-      await this.db.query(
-        `UPDATE users u
-         SET manager_id = m.id
-         FROM users m
-         WHERE u.manager_name IS NOT NULL
-           AND u.manager_id IS NULL
-           AND lower(u.manager_name) = lower(m.display_name)
-           AND m.id IS DISTINCT FROM u.id`,
-        [],
-        c,
-      );
+      // Link each person to their reporting manager's account.
+      await this.db.query(LINK_MANAGERS_SQL, [], c);
       const [run] = await this.db.query(
         "INSERT INTO zoho_sync_runs(trigger,started_at,finished_at,status,created_count,updated_count,left_count,skipped_count,error,started_by) VALUES($1,$2,now(),'SUCCEEDED',$3,$4,$5,$6,$7,$8) RETURNING id",
         [

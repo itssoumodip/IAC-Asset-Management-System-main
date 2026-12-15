@@ -173,6 +173,18 @@ export function companiesSchedule(asset: FinanceAsset, cls: CompaniesClass | nul
 }
 
 /**
+ * Schedule II charge for each financial year from fromFy to toFy, summed over the assets' schedules.
+ * Years after currentFy are projections: today's assets kept as they are, nothing bought or sold.
+ */
+export function chargeByYear(schedules: { fy: number; charge: number }[][], fromFy: number, toFy: number,
+  currentFy: number): { fy: number; charge: number; projected: boolean }[] {
+  const totals = new Map<number, number>();
+  for (let fy = fromFy; fy <= toFy; fy++) totals.set(fy, 0);
+  for (const rows of schedules)
+    for (const r of rows) if (totals.has(r.fy)) totals.set(r.fy, totals.get(r.fy)! + r.charge);
+  return [...totals].map(([fy, charge]) => ({ fy, charge: Math.round(charge), projected: fy > currentFy }));
+}
+/**
  * One asset's Schedule II row for a year, with life used and left. Null when the asset was not in
  * service that year (put to use later, or disposed before it). An asset with no cost or no date gets a
  * zero row carrying its gaps.
