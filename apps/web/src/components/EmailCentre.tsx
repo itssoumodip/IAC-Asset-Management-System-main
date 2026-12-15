@@ -104,7 +104,7 @@ function EmailRow({ item, open, onOpen }: { item: EmailItem; open: boolean; onOp
   const c = item.last30Days;
   return (
     <li className="py-4">
-      <div className="flex flex-wrap items-start gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-gray-900">{item.name}</span>
@@ -121,7 +121,7 @@ function EmailRow({ item, open, onOpen }: { item: EmailItem; open: boolean; onOp
             {item.updatedAt ? ` · changed ${displayDate(item.updatedAt)}${item.updatedBy ? ` by ${item.updatedBy}` : ''}` : ''}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="-ml-2 flex shrink-0 items-center justify-between gap-2 sm:ml-0 sm:justify-end">
           {item.required ? (
             <button type="button" className={buttonClass('ghost', 'sm')} onClick={() => onOpen(!open)}>
               {open ? 'Close' : 'View message'}
