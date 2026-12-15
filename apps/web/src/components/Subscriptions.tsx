@@ -1067,7 +1067,7 @@ export function SubscriptionForm() {
           <p className="mt-0.5 mb-4 text-sm text-gray-500">
             Some plans are for named people (one seat each), some are for a whole department, and some are for everyone.
           </p>
-          <div role="radiogroup" aria-label="Who uses it" aria-required="true" className="mb-4 inline-flex flex-wrap rounded-lg border border-gray-200 bg-white p-1">
+          <div role="radiogroup" aria-label="Who uses it" aria-required="true" className="mb-4 grid grid-cols-3 gap-1 rounded-lg border border-gray-200 bg-white p-1 sm:inline-grid sm:grid-cols-[repeat(3,auto)]">
             {(Object.keys(AUDIENCE_LABEL) as Audience[]).map((a) => (
               <button
                 key={a}
@@ -1077,7 +1077,7 @@ export function SubscriptionForm() {
                 disabled={editing && departmentsLocked}
                 onClick={() => update('audience', a)}
                 className={cx(
-                  'rounded-md px-4 py-1.5 text-sm font-medium transition-colors',
+                  'rounded-md px-2 py-1.5 text-center text-sm leading-tight font-medium transition-colors sm:px-4',
                   form.audience === a ? 'bg-navy-700 text-white' : 'text-gray-600 hover:text-navy-700',
                 )}
               >

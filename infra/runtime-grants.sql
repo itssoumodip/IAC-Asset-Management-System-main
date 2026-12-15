@@ -75,3 +75,14 @@ GRANT INSERT,UPDATE ON email_settings TO iac_runtime;
 GRANT INSERT,UPDATE ON subscription_invoices TO iac_runtime;
 -- Subscription logins (migration 072): IT adds, changes and removes them on the subscription form.
 GRANT INSERT,UPDATE,DELETE ON subscription_logins TO iac_runtime;
+-- Subscription departments (migration 076): replaced as a set on every save (delete, then insert).
+-- Without this, adding or editing any subscription fails with a server error.
+GRANT INSERT,DELETE ON subscription_departments TO iac_runtime;
+-- Finance books (migrations 073 and 075): Finance edits the block and class settings, saves
+-- opening values, confirms and closes years; yearly figures are recalculated in place.
+GRANT UPDATE ON it_blocks TO iac_runtime;
+GRANT INSERT,UPDATE,DELETE ON it_block_mappings TO iac_runtime;
+GRANT INSERT,UPDATE ON companies_act_classes TO iac_runtime;
+GRANT INSERT,UPDATE ON it_block_years TO iac_runtime;
+GRANT INSERT,UPDATE ON depreciation_years TO iac_runtime;
+GRANT INSERT,UPDATE ON finance_confirmations TO iac_runtime;
