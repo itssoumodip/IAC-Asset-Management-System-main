@@ -100,12 +100,17 @@ export const lineTone: Record<LineStatus, string> = {
 };
 
 /** "Waiting on …" line for a request: a person, the team(s), the requester, or nobody. */
-export function waitingText(r: Pick<RequestSummary, 'stage' | 'waitingOnName' | 'held' | 'items'>, approverTitle = 'approver'): string {
+export function waitingText(
+  r: Pick<RequestSummary, 'stage' | 'waitingOnName' | 'held' | 'items'> & { waitingOnId?: string | null },
+  approverTitle = 'approver',
+  meId?: string,
+): string {
   switch (r.stage) {
     case 'MANAGER':
     case 'APPROVER': {
       const role = r.stage === 'MANAGER' ? 'reporting manager' : approverTitle;
       if (r.held || !r.waitingOnName) return `Waiting for an admin to choose the ${role}`;
+      if (meId && r.waitingOnId === meId) return `Waiting on you, as ${role}`;
       return `Waiting on ${r.waitingOnName} (${role})`;
     }
     case 'CHANGES_REQUESTED':
@@ -124,14 +129,17 @@ export function waitingText(r: Pick<RequestSummary, 'stage' | 'waitingOnName' | 
 }
 
 /** One line of history in plain words, e.g. "Approved as CCO". */
-export function eventTitle(e: Pick<RequestEvent, 'action' | 'actedAs' | 'actedAsLabel' | 'itemName' | 'toStage'>): string {
+export function eventTitle(
+  e: Pick<RequestEvent, 'action' | 'actedAs' | 'actedAsLabel' | 'itemName' | 'toStage'> & { details?: Record<string, unknown> },
+): string {
   const as = e.actedAsLabel ?? e.actedAs.toLowerCase();
   const item = e.itemName ? ` ${e.itemName}` : '';
   switch (e.action) {
     case 'SUBMITTED':
       return 'Raised the request';
     case 'RESUBMITTED':
-      return 'Changed and sent the request again';
+      // A reply to a request sent back for changes sends it on unchanged.
+      return e.details?.reply ? 'Replied and sent it back' : 'Changed and sent the request again';
     case 'APPROVED':
       return e.itemName ? `Approved${item} as ${as}` : `Approved as ${as}`;
     case 'REJECTED':

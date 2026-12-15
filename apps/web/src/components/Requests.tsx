@@ -428,6 +428,7 @@ function RequestCards({
   showRequester?: boolean;
   onOpen: (id: string) => void;
 }) {
+  const { user } = useSession();
   if (!list?.items.length) return <Panel>{empty}</Panel>;
   return (
     <ul className="flex flex-col gap-3">
@@ -446,7 +447,7 @@ function RequestCards({
               <Badge value={r.held ? 'PENDING' : stageTone[r.stage]} label={r.held ? 'Needs an admin' : r.stageLabel} />
             </span>
             <span className={cx('mt-2 block text-xs', r.held || r.waitingOnInactive ? 'text-yellow-800' : 'text-gray-600')}>
-              {waitingText(r, list.approverTitle)}
+              {waitingText(r, list.approverTitle, user?.id)}
             </span>
             <span className="mt-1 block text-xs text-gray-500">
               {showRequester ? `${r.requesterName} · ` : ''}Sent {displayDate(r.submittedAt ?? r.createdAt)}
@@ -621,14 +622,14 @@ function History({ events }: { events: RequestEvent[] }) {
             )}
           </span>
           <div className="min-w-0 flex-1">
-          <p className="text-sm leading-6 font-medium text-gray-900">{eventTitle(e)}</p>
-          <p className="text-xs text-gray-500">
+          <p className="m-0 text-sm leading-6 font-medium text-gray-900">{eventTitle(e)}</p>
+          <p className="m-0 text-xs leading-5 text-gray-500">
             {e.actor ? `${e.actor.name} · ` : ''}
             {e.actedAsLabel ?? e.actedAs.toLowerCase()} ·{' '}
             <time dateTime={e.createdAt}>{displayDate(e.createdAt, true)}</time>
           </p>
           {e.comment ? (
-            <p className="mt-1.5 rounded-lg bg-gray-50 px-3 py-2 text-sm whitespace-pre-wrap break-words text-gray-700">{e.comment}</p>
+            <p className="mt-1.5 mb-0 rounded-lg bg-gray-50 px-3 py-2 text-sm whitespace-pre-wrap break-words text-gray-700">{e.comment}</p>
           ) : null}
           </div>
         </li>
@@ -703,6 +704,7 @@ function RequestDrawer({ id, onClose }: { id: string; onClose: () => void }) {
     queryFn: ({ signal }) => api<RequestDetail>(`/requests/${id}`, { signal }),
   });
   const act = useAction();
+  const { user } = useSession();
   const [askConfirm, confirmDialog] = useConfirmDialog();
   const [note, setNote] = useState('');
   const [noteError, setNoteError] = useState('');
@@ -783,7 +785,7 @@ function RequestDrawer({ id, onClose }: { id: string; onClose: () => void }) {
               <Badge value={r.held ? 'PENDING' : stageTone[r.stage]} label={r.held ? 'Needs an admin' : r.stageLabel} />
               <span className="text-xs text-gray-500">Sent {displayDate(r.submittedAt ?? r.createdAt, true)}</span>
             </div>
-            <p className="mt-2 text-sm font-medium text-gray-900">{waitingText(r, r.approverTitle)}</p>
+            <p className="mt-2 text-sm font-medium text-gray-900">{waitingText(r, r.approverTitle, user?.id)}</p>
             {r.heldNote ? <p className={cx(noticeClass('warning'), 'mt-2 mb-0')}>{r.heldNote}</p> : null}
           </div>
           <StepTracker request={r} />

@@ -100,3 +100,15 @@ describe('request wording', () => {
     expect(again.map((s) => s.state)).toEqual(['done', 'current', 'pending', 'pending']);
   });
 });
+
+describe('wording for the person it waits on', () => {
+  it('says "you" to the person a request is waiting on, and names them to others', () => {
+    const r = { stage: 'APPROVER' as const, waitingOnId: 'me', waitingOnName: 'Rina', held: false, items: [] };
+    expect(waitingText(r, 'approver', 'me')).toBe('Waiting on you, as approver');
+    expect(waitingText(r, 'approver', 'someone-else')).toBe('Waiting on Rina (approver)');
+  });
+  it('a reply to a request sent back reads as a reply, not a change', () => {
+    expect(eventTitle({ ...event('RESUBMITTED'), details: { reply: true } })).toBe('Replied and sent it back');
+    expect(eventTitle(event('RESUBMITTED'))).toBe('Changed and sent the request again');
+  });
+});

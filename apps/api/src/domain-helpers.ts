@@ -289,7 +289,7 @@ export function requestPage(query: any, fields: string[]) {
         holderId: uuidList.optional(),
         // Dashboard "Needs attention" rows open exactly the assets they count.
         attention: z
-          .enum(['unconfirmed', 'no_cost', 'no_date', 'no_warranty', 'left_holder', 'finance_pending'])
+          .enum(['unconfirmed', 'no_cost', 'no_date', 'no_warranty', 'left_holder', 'finance_pending', 'finance_rejected', 'disputed'])
           .optional(),
         // Asset list order: Asset ID A-Z (default), Z-A, recently added, recently updated.
         sort: z.enum(['code', 'code_desc', 'added', 'updated']).optional(),

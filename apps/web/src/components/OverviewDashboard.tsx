@@ -19,6 +19,7 @@ import { BarList, Card, ColumnChart, DonutChart, PairedColumnChart, StatTile } f
 import { IMPORT_TOOLS_ENABLED } from './DataTransfer';
 import { canSeeInsurance, canSeeWarranty, useCareSummary } from './AssetCare';
 import { PageReveal } from './PageReveal';
+import { WaitingOnYou } from './WaitingOnYou';
 
 interface Summary {
   assets?: {
@@ -359,8 +360,7 @@ function FilterSelect({
 }
 
 /** The dashboard's sections; one shows at a time, picked with the buttons under the title. */
-type Section =
-  'overview' | 'attention' | 'assets' | 'subscriptions' | 'spend' | 'depreciation' | 'tickets';
+type Section = 'work' | 'overview' | 'attention' | 'assets' | 'subscriptions' | 'spend' | 'depreciation' | 'tickets';
 
 /** Segmented section buttons: one row that scrolls sideways on a phone instead of wrapping. */
 export function SectionTabs<T extends string>({
@@ -419,7 +419,16 @@ export function OverviewDashboard({
   subscriptions,
   assetInsights,
   depreciation,
+  work,
+  showTickets = true,
 }: {
+  /**
+   * The role's own work as the first tab (e.g. Finance's review queue). When given, the page opens
+   * on it and its label names the page.
+   */
+  work?: { label: string; badge?: number; content: ReactNode };
+  /** Tickets tab; off for roles that do not handle support tickets (e.g. Finance). */
+  showTickets?: boolean;
   assetCare?: ReactNode;
   subscriptions?: ReactNode;
   assetInsights?: ReactNode;
@@ -440,18 +449,20 @@ export function OverviewDashboard({
   // Which section shows, kept in the address so a refresh or a shared link opens the same one.
   const [params, setParams] = useSearchParams();
   const sectionParam = params.get('section');
+  const home: Section = work ? 'work' : 'overview';
   const section: Section =
+    sectionParam === 'overview' ||
     sectionParam === 'attention' ||
     sectionParam === 'assets' ||
     sectionParam === 'spend' ||
-    sectionParam === 'tickets' ||
+    (sectionParam === 'tickets' && showTickets) ||
     (sectionParam === 'subscriptions' && subscriptions) ||
     (sectionParam === 'depreciation' && depreciation)
       ? sectionParam
-      : 'overview';
+      : home;
   const setSection = (next: Section) => {
     const out = new URLSearchParams(params);
-    if (next === 'overview') out.delete('section');
+    if (next === home) out.delete('section');
     else out.set('section', next);
     setParams(out, { replace: true });
   };
@@ -633,10 +644,14 @@ export function OverviewDashboard({
         }}
       />
 
+      {/* What is pending on this person (approvals, reviews, tickets…), above every tab. */}
+      <WaitingOnYou />
+
       <SectionTabs
         value={section}
         onChange={setSection}
         sections={[
+          ...(work ? [{ key: 'work' as const, label: work.label, badge: work.badge }] : []),
           { key: 'overview', label: 'Overview' },
           { key: 'attention', label: 'Needs attention', badge: openCount || undefined },
           { key: 'assets', label: 'Asset insights' },
@@ -646,14 +661,16 @@ export function OverviewDashboard({
             : []),
           { key: 'spend', label: 'Spend insights' },
           ...(depreciation ? [{ key: 'depreciation' as const, label: 'Depreciation' }] : []),
-          { key: 'tickets', label: 'Tickets' },
+          ...(showTickets ? [{ key: 'tickets' as const, label: 'Tickets' }] : []),
         ]}
       />
 
       {/* Switching sections replays the page's opening animation (slide up, bars grow, numbers count). */}
       <PageReveal revealKey={section} onMount={false}>
         <div className="flex flex-col gap-6">
-          {section === 'assets' ? (
+          {section === 'work' && work ? (
+            work.content
+          ) : section === 'assets' ? (
             assetInsights ? (
               <div className="[&>section]:mt-0">{assetInsights}</div>
             ) : (
@@ -731,13 +748,13 @@ export function OverviewDashboard({
                         label="Open tickets"
                         value={plain(k?.openTickets ?? 0)}
                         detail={`${plain(summary.data?.tickets?.unassigned ?? 0)} without an owner`}
-                        to="/tickets"
+                        to={showTickets ? '/tickets' : undefined}
                       />
                       <StatTile
                         label="High-priority tickets"
                         value={plain(attention?.openHighTickets ?? 0)}
                         detail="Open, high or urgent"
-                        to="/tickets"
+                        to={showTickets ? '/tickets' : undefined}
                       />
                       <StatTile
                         label="Held by people who left"
@@ -922,7 +939,7 @@ export function OverviewDashboard({
                 </section>
               ) : null}
 
-              {section === 'tickets' ? (
+              {section === 'tickets' && showTickets ? (
                 <section aria-label="Support tickets" className="flex flex-col gap-4">
                   <div className="grid gap-6 lg:grid-cols-5">
                     <div className="grid gap-3 sm:grid-cols-3 lg:col-span-5">
@@ -930,7 +947,7 @@ export function OverviewDashboard({
                         label="Open tickets"
                         value={plain(k?.openTickets ?? 0)}
                         detail="Support requests"
-                        to="/tickets"
+                        to={showTickets ? '/tickets' : undefined}
                       />
                       <StatTile
                         label="High-priority open"

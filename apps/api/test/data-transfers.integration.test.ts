@@ -13,6 +13,14 @@ import { ADM_TEAM_ID, IT_TEAM_ID, joinTeam } from './team-fixtures';
 const connection = process.env.TEST_DATABASE_URL;
 if (!connection || !new URL(connection).pathname.endsWith('_test'))
   throw new Error('Transfer integration requires an isolated _test database');
+// The shared .env may point at a real mail server. This suite must only ever reach the local
+// Mailpit container (docker maps its SMTP port to 11025), so set that here; the check below
+// stays as a guard.
+process.env.SMTP_HOST = '127.0.0.1';
+process.env.SMTP_PORT = '11025';
+process.env.SMTP_SECURE = 'false';
+delete process.env.SMTP_USER;
+delete process.env.SMTP_PASSWORD;
 if (process.env.SMTP_HOST !== '127.0.0.1' || process.env.SMTP_USER || process.env.SMTP_PASSWORD)
   throw new Error('Transfer integration requires local Mailpit without external SMTP credentials');
 const tag = `transfer-${randomUUID()}`;

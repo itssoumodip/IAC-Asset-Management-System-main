@@ -82,6 +82,8 @@ export function TicketList() {
   const ownership = params.get('ownership') ?? '';
   const q = params.get('q') ?? '';
   const unowned = params.get('unowned') === '1' ? '1' : '';
+  // Home page "Waiting on you": tickets assigned to one person.
+  const ownerId = params.get('ownerId') ?? '';
   const [search, setSearch] = useState(q);
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -96,6 +98,7 @@ export function TicketList() {
     ownership: ownership || undefined,
     q: q || undefined,
     unowned: unowned || undefined,
+    ownerId: ownerId || undefined,
   });
   const items = query.data?.pages.flatMap((page) => page.items) ?? [];
   function filter(name: string, value: string) {

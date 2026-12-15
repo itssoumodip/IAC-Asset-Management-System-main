@@ -25,6 +25,7 @@ import { Categories } from './components/Categories';
 import { MyAssets } from './components/MyAssets';
 import { Requests } from './components/Requests';
 import { Approvals, canOpenApprovals } from './components/Approvals';
+import { PendingCount } from './components/WaitingOnYou';
 import { Inventory } from './components/Inventory';
 import { Empty, ErrorNotice, Field, Loading, Avatar, cx, useCardTableLabels } from './components/ui';
 import { BrandMark } from './components/BrandMark';
@@ -548,6 +549,7 @@ function Shell() {
           <NavGroup label="Workspace" ariaLabel="Main navigation">
             <SideLink to="/dashboard" icon="overview">
               {employeeHome(user) ? 'Home' : 'Dashboard'}
+              <PendingCount />
             </SideLink>
             <SideLink to="/my-assets" icon="myAssets">
               My assets

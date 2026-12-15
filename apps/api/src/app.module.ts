@@ -47,6 +47,7 @@ import { EmailCentreController, EmailCentreService } from './email-centre';
 import { SubscriptionInvoiceController, SubscriptionInvoiceService } from './subscription-invoices';
 import { PersonProfileController, PersonProfileService } from './person-profile';
 import { VendorController, VendorService } from './vendors';
+import { PendingController, PendingService } from './pending';
 import {
   DirectoryController,
   UserPhotoController,
@@ -100,6 +101,7 @@ import {
     SubscriptionInvoiceController,
     PersonProfileController,
     VendorController,
+    PendingController,
   ],
   providers: [
     Db,
@@ -135,6 +137,7 @@ import {
     SubscriptionInvoiceService,
     PersonProfileService,
     VendorService,
+    PendingService,
     ProcurementService,
     ApprovalsService,
     ExportJobsService,

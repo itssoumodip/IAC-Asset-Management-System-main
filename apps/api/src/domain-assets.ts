@@ -193,6 +193,9 @@ export class AssetDomain extends MasterDomain {
       no_warranty: 'a.warranty_expiry IS NULL',
       left_holder: `EXISTS(SELECT 1 FROM assignments lh JOIN users lu ON lu.id=lh.user_id WHERE lh.asset_id=a.id AND lh.ended_at IS NULL AND lu.left_at IS NOT NULL)`,
       finance_pending: `a.finance_status<>'APPROVED'`,
+      // Home page "Waiting on you": Finance sent it back / the holder disputed the handover.
+      finance_rejected: `a.finance_status='REJECTED'`,
+      disputed: `EXISTS(SELECT 1 FROM assignments dis WHERE dis.asset_id=a.id AND dis.ended_at IS NULL AND dis.acknowledgement='DISPUTED')`,
     };
     if (p.attention) where.push(attention[p.attention]!);
     // Verified column: checked in the last 12 months, longer ago, or never.

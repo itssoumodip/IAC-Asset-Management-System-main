@@ -12,6 +12,7 @@ import { BarList, Card, EmptyChart, StatTile } from './charts';
 import { Badge, ErrorNotice, Loading, buttonClass, displayDate } from './ui';
 import { AssetPicture } from './AssetPicture';
 import { useCareSummary } from './AssetCare';
+import { WaitingOnYou } from './WaitingOnYou';
 import {
   currentFy,
   depreciationHref,
@@ -104,9 +105,17 @@ export function DashboardTabs({
     else out.set('section', key);
     setParams(out, { replace: true });
   };
-  if (all.length === 1) return <div className="flex flex-col gap-6">{overviewContent}</div>;
+  if (all.length === 1)
+    return (
+      <div className="flex flex-col gap-6">
+        <WaitingOnYou />
+        {overviewContent}
+      </div>
+    );
   return (
     <>
+      {/* Above the tabs, so it shows whichever section is open. */}
+      <WaitingOnYou />
       <SectionTabs
         sections={all.map(({ key, label, badge }) => ({ key, label, badge }))}
         value={current.key}
@@ -228,6 +237,11 @@ interface FinanceQueueSummary {
 }
 
 export function FinanceDashboard() {
+  return <FinanceWork shell />;
+}
+
+/** Finance's own work (review queue, invoices, book checks). With shell, as a page of its own. */
+export function FinanceWork({ shell = false }: { shell?: boolean } = {}) {
   const pending = useQuery({
     queryKey: ['finance-dash', 'PENDING'],
     queryFn: ({ signal }) =>
@@ -288,15 +302,8 @@ export function FinanceDashboard() {
     bookGaps > 0 ||
     (books.data?.openingMissingBlocks.length ?? 0) > 0;
 
-  return (
-    <Shell
-      title="Finance"
-      line={summaryLine([
-        { label: 'waiting for your review', count: pendingAssets },
-        { label: 'without a cost', count: missingCost },
-        { label: 'sent back to teams', count: rejectedAssets },
-      ])}
-    >
+  const body = (
+    <>
       <ErrorNotice
         error={
           pending.error ??
@@ -479,6 +486,19 @@ export function FinanceDashboard() {
           </div>
         </>
       )}
+    </>
+  );
+  if (!shell) return body;
+  return (
+    <Shell
+      title="Finance"
+      line={summaryLine([
+        { label: 'waiting for your review', count: pendingAssets },
+        { label: 'without a cost', count: missingCost },
+        { label: 'sent back to teams', count: rejectedAssets },
+      ])}
+    >
+      {body}
     </Shell>
   );
 }

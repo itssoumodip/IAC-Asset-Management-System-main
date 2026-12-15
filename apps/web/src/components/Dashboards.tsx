@@ -17,6 +17,7 @@ import {
   DashboardSlots,
   DashboardTabs,
   FinanceDashboard,
+  FinanceWork,
   FinanceOverviewCard,
   InsurerDashboard,
   ProcurementDashboard,
@@ -26,6 +27,7 @@ import { Badge, ErrorNotice, Loading, buttonClass, cx, displayDate } from './ui'
 import { AssetPicture } from './AssetPicture';
 import { DepreciationOverview } from './FinanceDashboard';
 import { dashboardFy } from '../finance-dashboard';
+import { WaitingOnYou } from './WaitingOnYou';
 
 interface Summary {
   assets?: {
@@ -224,7 +226,7 @@ export function UserDashboard() {
       );
     if (as === 'team') return withInsights(<TeamDashboard />, 'team');
     if (as === 'employee') return <EmployeeDashboard />;
-    if (as === 'finance') return withInsights(<FinanceDashboard />, 'finance', true);
+    if (as === 'finance') return <FinanceHome />;
     if (as === 'store') return withInsights(<StoreDashboard />, 'store');
     if (as === 'auditor')
       return withInsights(<AuditorDashboard />, 'auditor', can(user, 'finance.dashboard_view'));
@@ -236,8 +238,9 @@ export function UserDashboard() {
   // Finance and Auditor can also open warranty reporting (report.view), but their dashboard
   // fits their daily work better than the organisation overview.
   const overview = roles.includes('SUPER_ADMIN') || roles.includes('EXECUTIVE');
-  if (!overview && roles.includes('FINANCE'))
-    return withInsights(<FinanceDashboard />, 'finance', true);
+  // Finance sees the same dashboard as admins (Overview, Needs attention, insights, Depreciation),
+  // with its own review queue as the first tab and no Tickets tab.
+  if (!overview && roles.includes('FINANCE')) return <FinanceHome />;
   if (!overview && roles.includes('AUDITOR') && !can(user, 'ticket.work'))
     return withInsights(<AuditorDashboard />, 'auditor', can(user, 'finance.dashboard_view'));
   if (can(user, 'report.view'))
@@ -261,6 +264,25 @@ export function UserDashboard() {
   if (roles.includes('INSURER')) return withInsights(<InsurerDashboard />, 'insurer');
   // Employees only hold items and raise requests: a simple home page, no dashboard or charts.
   return <EmployeeDashboard />;
+}
+
+/** Finance's home: the organisation dashboard with Finance work first and no Tickets. */
+function FinanceHome() {
+  const { user } = useSession();
+  return (
+    <OverviewDashboard
+      work={{ label: 'Finance work', content: <FinanceWork /> }}
+      showTickets={can(user, 'ticket.work')}
+      assetCare={<AssetCareCard />}
+      subscriptions={canViewSubscriptions(user) ? <SubscriptionsCard /> : undefined}
+      assetInsights={<AssetInsights variant="finance" pickers={false} />}
+      depreciation={
+        can(user, 'finance.dashboard_view')
+          ? (fy, team) => <DepreciationOverview fy={dashboardFy(fy, new Date())} teamId={team} />
+          : undefined
+      }
+    />
+  );
 }
 
 /** Team members and leads (IT, Admin…): their queue, their team's assets and what needs action. */
@@ -681,6 +703,9 @@ function EmployeeDashboard() {
         error={summary.error ?? assets.error ?? tickets.error}
         retry={() => void assets.refetch()}
       />
+
+      {/* Approvals as a reporting manager or named approver, requests sent back, items to confirm. */}
+      <WaitingOnYou />
 
       {toConfirm.length ? (
         <section className="rounded-xl border border-yellow-200 bg-yellow-50 p-5">

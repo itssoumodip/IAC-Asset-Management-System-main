@@ -107,6 +107,10 @@ export function localTextExtractor(
   return new Promise((resolve, reject) => {
     const worker = new Worker(WORKER_SOURCE, {
       eval: true,
+      // The worker is plain JavaScript and loads modules by absolute path. Do not inherit the
+      // parent's flags: a preload such as tsx's `--import ./x.ts` cannot load in the worker and
+      // makes every extraction crash.
+      execArgv: [],
       workerData: {
         bytes,
         mime,

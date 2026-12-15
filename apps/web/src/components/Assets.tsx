@@ -183,6 +183,8 @@ const attentionLabels: Record<string, string> = {
   no_warranty: 'Assets with no warranty end date',
   left_holder: 'Assets held by people who have left',
   finance_pending: 'Waiting for Finance review',
+  finance_rejected: 'Sent back by Finance to fix',
+  disputed: 'Handover disputed by the holder',
 };
 
 /** Small row of live numbers above the catalog; each one opens the matching list. */
