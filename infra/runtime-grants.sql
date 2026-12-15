@@ -46,6 +46,11 @@ GRANT INSERT ON maintenance_records TO iac_runtime;
 -- Item requests: people create and cancel requests; teams decide and fulfil each line.
 GRANT INSERT,UPDATE ON asset_requests TO iac_runtime;
 GRANT INSERT,UPDATE ON asset_request_items TO iac_runtime;
+-- Approval flow (migration 079): a request sent back for changes may have its lines replaced; the
+-- history is append-only evidence; the step-2 approver is one settings row that admins update.
+GRANT DELETE ON asset_request_items TO iac_runtime;
+GRANT INSERT ON asset_request_events TO iac_runtime;
+GRANT UPDATE ON request_approval_settings TO iac_runtime;
 -- People & access "Delete user": only people with no history (the API checks every reference
 -- first), together with their own read receipts. Everyone else is disabled, never deleted.
 GRANT DELETE ON users TO iac_runtime;
