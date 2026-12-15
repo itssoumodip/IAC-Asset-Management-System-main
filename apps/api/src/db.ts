@@ -6,6 +6,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { configuration, encrypt, requestContext } from './config';
 import type { Actor } from './security';
 import { emailType, placeholdersIn, renderEmail } from './email-catalog';
+import { notificationText, notificationTitle, portalPath } from './user-notifications';
 @Injectable()
 export class Db implements OnModuleDestroy {
   readonly pool: Pool;
@@ -124,7 +125,8 @@ export class Db implements OnModuleDestroy {
       client,
     );
     if (!rows[0]) return;
-    for (const recipient of new Set(recipients.map((v) => v.trim().toLowerCase()))) {
+    const addresses = [...new Set(recipients.map((v) => v.trim().toLowerCase()))];
+    for (const recipient of addresses) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient))
         throw new Error('Invalid notification recipient');
       await this.query(
@@ -133,6 +135,24 @@ export class Db implements OnModuleDestroy {
         client,
       );
     }
+    // The same message on each recipient's portal Notifications page, for those who are app users.
+    // Sign-in emails carry one-time links and are for people not signed in, so they get none.
+    if (type?.required || !addresses.length) return;
+    await this.query(
+      `INSERT INTO user_notifications(user_id,outbox_id,template,title,message,path)
+       SELECT u.id,$1,$2,$3,$4,$5 FROM users u
+       WHERE u.email=ANY($6::text[]) AND u.state<>'DISABLED'
+       ON CONFLICT (outbox_id,user_id) DO NOTHING`,
+      [
+        rows[0].id,
+        template,
+        notificationTitle(message.subject),
+        notificationText(data.text),
+        portalPath(data.vars?.link ?? data.vars?.LINK, origin),
+        addresses,
+      ],
+      client,
+    );
   }
   async onModuleDestroy() {
     await this.pool.end();

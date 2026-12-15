@@ -96,6 +96,29 @@ test('runtime role can read application data but cannot erase inventory, mutate 
       await c.query('SELECT state FROM data_transfers WHERE id=$1', [transferId])
     ).rows;
     assert.equal(transferState, 'COMMITTED');
+    // Portal notifications (migration 082): written with each email, then read or dismissed.
+    const [{ id: personalNoticeId }] = (
+      await c.query(
+        `INSERT INTO user_notifications(user_id,template,title,message,path)
+         VALUES($1,'ASSIGNMENT_CREATED','Synthetic notice','Synthetic runtime permission check','/my-assets') RETURNING id`,
+        [photoUserId],
+      )
+    ).rows;
+    await c.query('UPDATE user_notifications SET read_at=now(),dismissed_at=now() WHERE id=$1', [
+      personalNoticeId,
+    ]);
+    // An IT notice is removed by marking it deleted, never by erasing it.
+    const [{ id: noticeId }] = (
+      await c.query(
+        `INSERT INTO in_app_announcements(title,message,path,created_by)
+         VALUES('Synthetic notice','Synthetic runtime permission check','/dashboard',$1) RETURNING id`,
+        [photoUserId],
+      )
+    ).rows;
+    await c.query('UPDATE in_app_announcements SET deleted_at=now(),deleted_by=$2 WHERE id=$1', [
+      noticeId,
+      photoUserId,
+    ]);
     const [{ id: qrTicketId }] = (
       await c.query(
         `INSERT INTO tickets(reporter_id,subject,description,category,priority)
@@ -128,6 +151,10 @@ test('runtime role can read application data but cannot erase inventory, mutate 
       'DELETE FROM reference_values WHERE false',
       'UPDATE audit_events SET action=action WHERE false',
       'DELETE FROM ticket_updates WHERE false',
+      'DELETE FROM user_notifications WHERE false',
+      "UPDATE user_notifications SET title='Changed' WHERE false",
+      'DELETE FROM in_app_announcements WHERE false',
+      "UPDATE in_app_announcements SET title='Changed' WHERE false",
       'CREATE TABLE forbidden_test_table(id int)',
     ]) {
       await c.query('SAVEPOINT denied');

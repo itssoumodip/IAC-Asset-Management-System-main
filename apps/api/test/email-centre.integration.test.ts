@@ -95,7 +95,7 @@ describe('email centre and renewal reminders', { skip: !connection, concurrency:
     );
     const payload = await payloadOf(key);
     assert.equal(payload.subject, 'Asset IAC-IT-000123 was sent back by Finance');
-    assert.match(payload.text, /^Hello,\n\nFinance has sent asset IAC-IT-000123 back for correction\./);
+    assert.match(payload.text, /^Hello,\n\nFinance has sent an asset back for correction\.\n\nAsset: IAC-IT-000123\n/);
     assert.match(payload.text, /Reason: Invoice is missing/);
     assert.match(payload.text, /https?:\/\/[^\s]+\/assets\/abc/);
     assert.match(payload.text, /Regards,\nIT Team/);

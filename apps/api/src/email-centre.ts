@@ -1,11 +1,12 @@
-import { Body, ConflictException, Controller, Get, Inject, Injectable, NotFoundException, Param, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, HttpCode, Inject, Injectable, NotFoundException, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { Db } from './db';
 import { parse } from './domain-helpers';
 import { assertCan } from './policy';
-import { outboundNotificationsEnabled } from './config';
+import { configuration, outboundNotificationsEnabled } from './config';
 import { AuthRequest, SessionGuard } from './security';
-import { EMAIL_TYPES, emailType } from './email-catalog';
+import { EMAIL_TYPES, emailType, exampleValues, renderEmail } from './email-catalog';
+import { emailHtml } from './email-layout';
 
 const settingInput = z
   .object({
@@ -14,6 +15,14 @@ const settingInput = z
     subject: z.union([z.string().trim().max(200), z.null()]).optional().transform((v) => (v ? v : null)),
     body: z.union([z.string().trim().max(5000), z.null()]).optional().transform((v) => (v ? v : null)),
     version: z.number().int().min(0),
+  })
+  .strict();
+
+const previewInput = z
+  .object({
+    // The text being edited (not yet saved); empty or missing = the built-in text.
+    subject: z.union([z.string().max(200), z.null()]).optional(),
+    body: z.union([z.string().max(5000), z.null()]).optional(),
   })
   .strict();
 
@@ -65,6 +74,34 @@ export class EmailCentreService {
     };
   }
 
+  /**
+   * What one email looks like, filled in with example details: the subject, the plain text and
+   * the branded HTML, exactly as the worker would send it. Takes the text being edited, so the
+   * preview follows the boxes before anything is saved. Sends nothing.
+   */
+  preview(req: AuthRequest, key: string, body: unknown) {
+    assertCan(req.user, 'system.admin');
+    const type = emailType(key);
+    if (!type) throw new NotFoundException('Unknown email');
+    const input = parse(previewInput, body ?? {});
+    const origin = configuration().origin;
+    const values = exampleValues(type, origin);
+    let subject: string;
+    let text: string;
+    if (type.required || !type.template) {
+      // Sign-in emails are fixed: their sample, with an example link.
+      const sample = type.sample ?? { subject: type.name, text: '' };
+      subject = sample.subject;
+      text = sample.text
+        .replace(/\[link\]/g, `${origin}/reset-password#token=example`)
+        .replace(/\[new email\]/g, 'new.address@example.org');
+    } else {
+      subject = renderEmail(input.subject?.trim() || type.template.subject, values).trim();
+      text = renderEmail(input.body?.trim() || type.template.body, values).trim();
+    }
+    return { subject, text, html: emailHtml({ subject, text, origin, action: type.action, why: type.why }) };
+  }
+
   async save(req: AuthRequest, key: string, body: unknown) {
     assertCan(req.user, 'system.admin');
     const type = emailType(key);
@@ -102,6 +139,12 @@ export class EmailCentreController {
   @Get()
   list(@Req() req: AuthRequest) {
     return this.service.list(req);
+  }
+
+  @Post(':key/preview')
+  @HttpCode(200)
+  preview(@Req() req: AuthRequest, @Param('key') key: string, @Body() body: unknown) {
+    return this.service.preview(req, key, body);
   }
 
   @Put(':key')

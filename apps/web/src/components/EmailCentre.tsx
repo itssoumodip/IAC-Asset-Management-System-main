@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { useAction } from '../hooks';
 import { ErrorNotice, Field, Loading, PageTitle, Panel, buttonClass, cx, displayDate, inputClass, noticeClass } from './ui';
+import { EmailPreview } from './EmailPreview';
 
 interface EmailItem {
   key: string;
@@ -117,7 +118,7 @@ function EmailRow({ item, open, onOpen }: { item: EmailItem; open: boolean; onOp
             To: {item.to}. When: {item.when}.
           </p>
           <p className="mt-0.5 text-xs text-gray-500">
-            Last 30 days: {c.sent} sent{c.failed ? `, ${c.failed} failed` : ''}{c.held ? `, ${c.held} not sent (sending was off)` : ''}{c.waiting ? `, ${c.waiting} waiting` : ''}
+            Last 30 days: {c.sent} sent{c.failed ? `, ${c.failed} failed` : ''}{c.held ? `, ${c.held} skipped while this email was turned off` : ''}{c.waiting ? `, ${c.waiting} waiting` : ''}
             {item.updatedAt ? ` · changed ${displayDate(item.updatedAt)}${item.updatedBy ? ` by ${item.updatedBy}` : ''}` : ''}
           </p>
         </div>
@@ -156,7 +157,14 @@ function EmailRow({ item, open, onOpen }: { item: EmailItem; open: boolean; onOp
         </div>
       </div>
       <ErrorNotice error={action.error} />
-      {open && item.required && item.sample ? <BuiltIn sample={item.sample} /> : null}
+      {open && item.required && item.sample ? (
+        <>
+          <BuiltIn sample={item.sample} />
+          <div className="mt-4 rounded-lg border border-gray-200 bg-gray-50 p-4">
+            <EmailPreview emailKey={item.key} />
+          </div>
+        </>
+      ) : null}
       {open && !item.required ? (
         <div className="mt-4 rounded-lg border border-gray-200 bg-gray-50 p-4">
           <div className="grid gap-4">
@@ -214,6 +222,9 @@ function EmailRow({ item, open, onOpen }: { item: EmailItem; open: boolean; onOp
                 Save text
               </button>
             </div>
+          </div>
+          <div className="mt-6 border-t border-gray-200 pt-4">
+            <EmailPreview emailKey={item.key} subject={subject} body={body} />
           </div>
         </div>
       ) : null}

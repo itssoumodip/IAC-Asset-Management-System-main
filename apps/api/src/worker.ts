@@ -7,6 +7,8 @@ import { processPendingInvoices } from './invoice-ocr';
 import { refreshDashboardSummary } from './dashboard-summary';
 import { processNextExport, purgeExpiredExports } from './export-jobs';
 import { queueMissingInvoiceReminders, queueRenewalReminders } from './subscription-reminders';
+import { emailHtml } from './email-layout';
+import { emailType } from './email-catalog';
 const retryMinutes = [1, 5, 15, 60, 360];
 export async function dispatchOnce(db: Db): Promise<boolean> {
   if (!outboundNotificationsEnabled()) {
@@ -42,7 +44,7 @@ export async function dispatchOnce(db: Db): Promise<boolean> {
     return row;
   });
   if (!delivery) return false;
-  const [outbox] = await db.query('SELECT payload FROM notification_outbox WHERE id=$1', [
+  const [outbox] = await db.query('SELECT payload,template FROM notification_outbox WHERE id=$1', [
     delivery.outbox_id,
   ]);
   let accepted = false,
@@ -65,11 +67,21 @@ export async function dispatchOnce(db: Db): Promise<boolean> {
     const from = process.env.SMTP_FROM || 'IAC Portal <portal@example.org>';
     const host = from.match(/@([^>\s]+)/)?.[1] || 'iac.portal';
     sentMessageId = `<${delivery.id}@${host}>`;
+    // The plain text as written, plus the same message in the branded HTML layout.
+    const type = emailType(outbox.template ?? '');
+    const html = emailHtml({
+      subject: data.subject,
+      text: data.text,
+      origin: configuration().origin,
+      action: type?.action,
+      why: type?.why,
+    });
     const result = await transport.sendMail({
       from,
       to: delivery.recipient,
       subject: data.subject,
       text: data.text,
+      html,
       messageId: sentMessageId,
       disableFileAccess: true,
       disableUrlAccess: true,

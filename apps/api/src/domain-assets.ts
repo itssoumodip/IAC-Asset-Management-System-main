@@ -948,6 +948,34 @@ export class AssetDomain extends MasterDomain {
       await this.db.audit(c, req.user, 'assignment', assignmentId, 'ASSIGNMENT_ACKNOWLEDGED', {
         decision: data.decision,
       });
+      if (data.decision === 'DISPUTED') {
+        // The asset's team is told so it can correct the record (off by default in the Email centre).
+        const [asset] = await this.db.query(
+          'SELECT id,asset_code,description,owning_team_id FROM assets WHERE id=$1',
+          [hint.asset_id],
+          c,
+        );
+        const team = (
+          await this.db.query(
+            `SELECT DISTINCT u.email FROM team_memberships m JOIN users u ON u.id=m.user_id
+             WHERE m.team_id=$1 AND u.state='ACTIVE' AND u.id<>$2`,
+            [asset.owning_team_id, req.user.id],
+            c,
+          )
+        ).map((r) => r.email);
+        if (team.length)
+          await this.db.notify(c, `assignment:${assignmentId}:disputed`, 'ASSIGNMENT_DISPUTED', team, {
+            subject: `Asset ${asset.asset_code} was disputed by ${req.user.displayName}`,
+            text: `${req.user.displayName} disputed the assignment of asset ${asset.asset_code}.\n\nReason: ${data.reason || 'none given'}`,
+            vars: {
+              holder: req.user.displayName,
+              asset_code: asset.asset_code,
+              asset_description: asset.description ?? '',
+              reason: data.reason || 'none given',
+              link: `/assets/${asset.id}`,
+            },
+          });
+      }
       return camel(after);
     });
   }

@@ -86,3 +86,9 @@ GRANT INSERT,UPDATE ON companies_act_classes TO iac_runtime;
 GRANT INSERT,UPDATE ON it_block_years TO iac_runtime;
 GRANT INSERT,UPDATE ON depreciation_years TO iac_runtime;
 GRANT INSERT,UPDATE ON finance_confirmations TO iac_runtime;
+-- Portal notifications (migration 082): one per emailed app user, written with the email; the
+-- person marks them read or dismisses them. Never edited or deleted otherwise.
+GRANT INSERT ON user_notifications TO iac_runtime;
+GRANT UPDATE(read_at, dismissed_at) ON user_notifications TO iac_runtime;
+-- A Super Admin removes an IT notice by marking it deleted; the notice itself is never erased.
+GRANT UPDATE(deleted_at, deleted_by) ON in_app_announcements TO iac_runtime;

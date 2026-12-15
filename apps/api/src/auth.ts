@@ -923,6 +923,25 @@ export class AuthService {
           await this.issueEmailChange(client, { id }, data.email);
         }
       }
+      // Tell the person when their roles or on/off state really changed (an invitation not yet
+      // accepted has nobody to tell). Off by default in the Email centre.
+      const rolesChanged = [...new Set(newRoles)].sort().join() !== [...new Set(roles)].sort().join();
+      if (accessChanged && user.state !== 'INVITED' && (rolesChanged || newState !== user.state)) {
+        const roleNames = [...new Set(newRoles)]
+          .map((r: string) => r.toLowerCase().split('_').map((w) => w[0]!.toUpperCase() + w.slice(1)).join(' '))
+          .join(', ');
+        const active = newState === 'ACTIVE';
+        await this.db.notify(client, `access-changed:${id}:${Date.now()}`, 'ACCESS_CHANGED', [user.email], {
+          subject: 'Your IAC portal access has changed',
+          text: `Your access to the IAC Asset portal has been changed by ${req.user.displayName}.\n\nAccount: ${active ? 'Active' : 'Switched off'}\nRoles: ${roleNames || 'none'}\n\nIf you think this is a mistake, contact the IT team.`,
+          vars: {
+            changed_by: req.user.displayName,
+            account_state: active ? 'Active' : 'Switched off — you can no longer sign in',
+            roles: roleNames || 'none',
+            link: '/',
+          },
+        });
+      }
       await this.db.audit(client, req.user, 'USER', id, accessChanged ? 'ACCESS_CHANGED' : 'STAFF_PROFILE_UPDATED', {
         state: newState,
         roles: newRoles,
@@ -959,7 +978,7 @@ export class AuthService {
   }
   /**
    * Lost authenticator: clear the user's MFA so they enrol a new authenticator at their next
-   * sign-in. Their recovery codes and every open session end. Audited; no email is sent.
+   * sign-in. Their recovery codes and every open session end. Audited; the person gets the MFA_RESET email when it is switched on.
    */
   async adminMfaReset(req: AuthRequest, id: string, body: unknown) {
     requireRole(req, 'SUPER_ADMIN');
@@ -969,7 +988,7 @@ export class AuthService {
       throw new HttpException('Ask another Super Admin to reset your own authenticator', 409);
     await this.db.tx(async (client) => {
       const [user] = await this.db.query(
-        'SELECT id,mfa_enrolled_at FROM users WHERE id=$1 FOR UPDATE',
+        'SELECT id,email,mfa_enrolled_at FROM users WHERE id=$1 FOR UPDATE',
         [id],
         client,
       );
@@ -985,6 +1004,13 @@ export class AuthService {
       await this.db.audit(client, req.user, 'USER', id, 'ADMIN_MFA_RESET', {
         reason: data.reason,
         hadAuthenticator: !!user.mfa_enrolled_at,
+      });
+      // A security notice to the person (off by default in the Email centre).
+      const when = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }).format(new Date());
+      await this.db.notify(client, `mfa-reset:${id}:${Date.now()}`, 'MFA_RESET', [user.email], {
+        subject: 'Your IAC portal authenticator was reset',
+        text: `A Super Admin (${req.user.displayName}) reset the authenticator on your IAC Asset portal account on ${when}. You will set up your authenticator app again the next time you sign in.\n\nIf you did not ask for this, contact the IT team straight away.`,
+        vars: { reset_by: req.user.displayName, when, link: '/' },
       });
     });
     return { message: 'Authenticator reset. They will set up a new one the next time they sign in.' };
@@ -1003,6 +1029,8 @@ export class AuthService {
       'users', 'sessions', 'user_roles', 'auth_tokens', 'mfa_enrollments', 'mfa_recovery_codes',
       'web_push_subscriptions', 'user_photos', 'in_app_announcement_reads', 'idempotency_keys',
       'team_memberships', 'approved_emails',
+      // Their own portal notifications go with them (removed by the users foreign key).
+      'user_notifications',
     ]);
     return this.db.tx(async (client) => {
       const [user] = await this.db.query(
