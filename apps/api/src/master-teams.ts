@@ -39,7 +39,12 @@ export async function teamLists(db: Db) {
   const [teams, assetTypePolicies, categoryTeams] = await Promise.all([
     db.query(
       `SELECT t.id,t.code,t.name,t.asset_code_prefix,t.active,t.version,
-              EXISTS(SELECT 1 FROM assets a WHERE a.asset_code LIKE 'IAC-'||t.asset_code_prefix||'-%') AS prefix_in_use
+              EXISTS(SELECT 1 FROM assets a WHERE a.asset_code LIKE 'IAC-'||t.asset_code_prefix||'-%') AS prefix_in_use,
+              -- Members with an active account (for the Teams page): everyone, and how many are leads.
+              (SELECT count(*)::int FROM team_memberships m JOIN users u ON u.id=m.user_id AND u.state='ACTIVE'
+                WHERE m.team_id=t.id) AS member_count,
+              (SELECT count(*)::int FROM team_memberships m JOIN users u ON u.id=m.user_id AND u.state='ACTIVE'
+                WHERE m.team_id=t.id AND m.level='LEAD') AS lead_count
        FROM teams t ORDER BY t.name`,
     ),
     db.query(

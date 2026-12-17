@@ -6,6 +6,24 @@ import { EMAIL_TYPES, exampleValues, placeholdersIn, renderEmail } from '../src/
 const origin = 'https://indiaautismcenter.in';
 const hrefs = (html: string) => [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]!);
 
+test('a request update with no comment leaves the Comment row out', () => {
+  const body = EMAIL_TYPES.find((t) => t.key === 'request_update')!.template!.body;
+  const values = {
+    request_number: '6',
+    update: 'Your request has been approved.',
+    comment: '',
+    next_step: 'The IT team will hand it over.',
+    link: `${origin}/requests/1`,
+    portal_link: origin,
+  };
+  const rows = (text: string) => emailBlocks(text, origin).flatMap((b) => (b.kind === 'details' ? b.rows : []));
+  assert.deepEqual(rows(renderEmail(body, values)), [['Request', '#6']]);
+  assert.deepEqual(rows(renderEmail(body, { ...values, comment: 'Approved for the new hire' })), [
+    ['Request', '#6'],
+    ['Comment', 'Approved for the new hire'],
+  ]);
+});
+
 test('escapeHtml escapes every HTML-significant character', () => {
   assert.equal(escapeHtml(`<a href="x" onclick='y'>&</a>`), '&lt;a href=&quot;x&quot; onclick=&#39;y&#39;&gt;&amp;&lt;/a&gt;');
 });

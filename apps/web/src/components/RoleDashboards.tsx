@@ -42,7 +42,7 @@ const viewLink = (to: string, label = 'Open') => (
 export const DashboardSlots = createContext<{
   top?: ReactNode;
   extras?: ReactNode;
-  /** A short depreciation summary, shown on the Overview tab (the full report is its own page). */
+  /** A short depreciation summary, shown as its own Depreciation tab (the full report is its own page). */
   depreciation?: ReactNode;
   /** Warranty / insurance and subscriptions: a tab each (left out when the person has no access). */
   care?: ReactNode;
@@ -76,7 +76,6 @@ export function DashboardTabs({
   const overviewContent = (
     <>
       {overview}
-      {slots.depreciation}
       {footer}
     </>
   );
@@ -92,6 +91,10 @@ export function DashboardTabs({
         ]
       : []),
     ...sections,
+    // Depreciation is a tab of its own, not a card on the Overview tab.
+    ...(slots.depreciation
+      ? [{ key: 'depreciation', label: 'Depreciation', content: slots.depreciation }]
+      : []),
 
     ...(slots.care ? [{ key: 'care', label: 'Warranty & insurance', content: slots.care }] : []),
     ...(slots.subscriptions

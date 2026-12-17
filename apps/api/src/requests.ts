@@ -410,7 +410,8 @@ export class RequestsService {
       vars: {
         request_number: String(r.request_number),
         update: m.update,
-        comment: m.comment || 'none',
+        // Empty when nobody wrote one: the email then leaves the Comment row out.
+        comment: m.comment || '',
         next_step: m.next,
         link: requestLink(r.id),
       },
@@ -753,7 +754,7 @@ export class RequestsService {
           vars: {
             request_number: String(r.request_number),
             requester: r.requester_name,
-            comment: input.comment || 'none',
+            comment: input.comment || '',
             link: requestLink(r.id),
           },
         });

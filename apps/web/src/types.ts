@@ -235,6 +235,9 @@ export interface TeamReference {
   active: boolean;
   version: number;
   prefixInUse: boolean;
+  /** People with an active account in the team, and how many of them are leads. */
+  memberCount?: number;
+  leadCount?: number;
 }
 export interface AssetTypePolicy {
   assetTypeCode: string;

@@ -62,10 +62,14 @@ export function UserAdmin() {
   // Team membership management (Super Admin only)
   const [teamToAdd, setTeamToAdd] = useState('');
   const [teamLevel, setTeamLevel] = useState('MEMBER');
-  const [teamReason, setTeamReason] = useState('');
   const [teamMessage, setTeamMessage] = useState('');
   const teamAction = useAction<{ message?: string }>();
   const users = query.data?.pages.flatMap((page) => page.items) ?? [];
+  // The selected person as last fetched, so team changes show straight away.
+  const selectedTeams = (users.find((u) => u.id === selected?.id) ?? selected)?.teams ?? [];
+  // Team changes save straight away and use the one Reason box below; when it is empty the audit
+  // log still records where the change was made.
+  const teamReason = () => reason.trim() || 'Team membership changed in People & access';
   async function approve(event: FormEvent) {
     event.preventDefault();
     setMessage('');
@@ -217,13 +221,13 @@ export function UserAdmin() {
     }
   }
   async function addToTeam() {
-    if (!selected || !teamToAdd || !teamReason.trim() || teamAction.isPending) return;
+    if (!selected || !teamToAdd || teamAction.isPending) return;
     setTeamMessage('');
     const result = await teamAction
       .mutateAsync({
         path: `/teams/${teamToAdd}/members`,
         method: 'POST',
-        body: { email: selected.email, level: teamLevel, reason: teamReason.trim() },
+        body: { email: selected.email, level: teamLevel, reason: teamReason() },
         idempotent: true,
       })
       .then((value) => value.message ?? 'Added to team.')
@@ -235,18 +239,17 @@ export function UserAdmin() {
       setTeamMessage(result);
       setTeamToAdd('');
       setTeamLevel('MEMBER');
-      setTeamReason('');
       void query.refetch();
     }
   }
   async function changeTeamLevel(teamId: string, level: 'LEAD' | 'MEMBER') {
-    if (!selected || !teamReason.trim() || teamAction.isPending) return;
+    if (!selected || teamAction.isPending) return;
     setTeamMessage('');
     const result = await teamAction
       .mutateAsync({
         path: `/teams/${teamId}/members/${selected.id}`,
         method: 'PUT',
-        body: { level, reason: teamReason.trim() },
+        body: { level, reason: teamReason() },
         idempotent: true,
       })
       .then((value) => value.message ?? 'Team level updated.')
@@ -260,13 +263,13 @@ export function UserAdmin() {
     }
   }
   async function removeFromTeam(teamId: string) {
-    if (!selected || !teamReason.trim() || teamAction.isPending) return;
+    if (!selected || teamAction.isPending) return;
     setTeamMessage('');
     const result = await teamAction
       .mutateAsync({
         path: `/teams/${teamId}/members/${selected.id}`,
         method: 'DELETE',
-        body: { reason: teamReason.trim() },
+        body: { reason: teamReason() },
         idempotent: true,
       })
       .then((value) => value.message ?? 'Removed from team.')
@@ -458,7 +461,7 @@ export function UserAdmin() {
                 maxLength={254}
               />
             </Field>
-            <fieldset className="m-0 rounded-lg border border-gray-200 px-4 pt-2 pb-3">
+            <fieldset className="m-0 block rounded-lg border border-gray-200 px-4 pt-2 pb-3">
               <legend className="px-1 text-sm font-medium text-gray-700">Roles</legend>
               <div className="flex flex-wrap gap-x-6 gap-y-2">
                 {(['EMPLOYEE', 'FINANCE', 'EXECUTIVE', 'SUPER_ADMIN'] as Role[]).map((role) => (
@@ -507,7 +510,8 @@ export function UserAdmin() {
                 })) ?? []),
               ]}
             />
-            <fieldset className="m-0 min-w-0 rounded-lg border border-gray-200 px-4 pt-2 pb-4">
+            {/* block: an old global rule makes every fieldset a wrapping flex row. */}
+            <fieldset className="m-0 block min-w-0 rounded-lg border border-gray-200 px-4 pt-2 pb-4">
               <legend className="px-1 text-sm font-medium text-gray-700">Teams</legend>
               <p className="m-0 text-xs text-gray-500">
                 Team membership gives this person access to team assets. Adding or removing a team
@@ -516,18 +520,18 @@ export function UserAdmin() {
               {teamMessage ? (
                 <div className={cx(noticeClass(), 'mt-3')} role="status">{teamMessage}</div>
               ) : null}
-              {(selected.teams ?? []).length ? (
+              {selectedTeams.length ? (
                 <ul className="m-0 mt-3 grid list-none gap-2 p-0">
-                  {(selected.teams ?? []).map((membership) => {
+                  {selectedTeams.map((membership) => {
                     const team = (refs.data?.teams ?? []).find((t) => t.id === membership.teamId);
                     return (
                       <li
                         key={membership.teamId}
-                        className="flex flex-wrap items-center gap-3 rounded-lg border border-gray-200 px-3 py-2"
+                        className="flex w-full flex-wrap items-center gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2"
                       >
                         <span className="min-w-0 flex-1">
                           <strong className="block text-sm text-gray-900">{team ? team.name : membership.teamCode}</strong>
-                          <span className="block text-xs text-gray-500">{membership.teamCode}</span>
+                          <span className="block font-mono text-xs text-gray-500">{membership.teamCode}</span>
                         </span>
                         <div className="w-32">
                           <Select
@@ -547,8 +551,7 @@ export function UserAdmin() {
                         <button
                           className={buttonClass('secondary', 'sm')}
                           type="button"
-                          disabled={!teamReason.trim() || teamAction.isPending}
-                          title={teamReason.trim() ? undefined : 'Write a reason for the team change first'}
+                          disabled={teamAction.isPending}
                           onClick={() => void removeFromTeam(membership.teamId)}
                         >
                           Remove
@@ -560,7 +563,7 @@ export function UserAdmin() {
               ) : (
                 <p className="m-0 mt-3 text-sm text-gray-500">Not a member of any team yet.</p>
               )}
-              <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+              <div className="mt-4 grid items-end gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
                 <Select
                   label="Add to team"
                   htmlFor="team-to-add"
@@ -584,41 +587,28 @@ export function UserAdmin() {
                     { value: 'LEAD', label: 'Lead' },
                   ]}
                 />
-              </div>
-              <div className="mt-3">
-                <Field
-                  label="Reason for team change"
-                  htmlFor="team-reason"
-                  hint="Needed to add, remove or change the level of a team."
+                <button
+                  className={cx(buttonClass('secondary'), 'h-10 max-sm:w-full')}
+                  type="button"
+                  disabled={
+                    !teamToAdd ||
+                    selectedTeams.some((t) => t.teamId === teamToAdd) ||
+                    teamAction.isPending
+                  }
+                  onClick={addToTeam}
                 >
-                  <textarea
-                    id="team-reason"
-                    className={cx(inputClass, 'h-auto min-h-20 resize-y py-2')}
-                    value={teamReason}
-                    onChange={(event) => setTeamReason(event.target.value)}
-                    maxLength={5000}
-                  />
-                </Field>
+                  {teamAction.isPending ? 'Saving…' : 'Add to team'}
+                </button>
               </div>
-              <button
-                className={cx(buttonClass('secondary'), 'mt-3')}
-                type="button"
-                disabled={
-                  !teamToAdd ||
-                  !teamReason.trim() ||
-                  (selected.teams ?? []).some((t) => t.teamId === teamToAdd) ||
-                  teamAction.isPending
-                }
-                onClick={addToTeam}
-              >
-                Add to team
-              </button>
+              <p className="m-0 mt-2 text-xs text-gray-500">
+                Team changes save straight away. The reason below, if filled in, is recorded with them.
+              </p>
             </fieldset>
             <div>
               <Field
-                label="Reason for access change"
+                label="Reason"
                 htmlFor="access-reason"
-                hint="Needed to save, send a password reset link, reset the authenticator or delete."
+                hint="Needed to save, send a password reset link, reset the authenticator or delete. Also recorded with team changes."
               >
                 <textarea
                   id="access-reason"

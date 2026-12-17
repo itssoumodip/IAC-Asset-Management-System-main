@@ -82,6 +82,7 @@ export function TeamsAndProjects() {
               <thead>
                 <tr>
                   <th>Team</th>
+                  <th>Members</th>
                   <th>Asset code prefix</th>
                   <th>Status</th>
                   <th>
@@ -176,6 +177,8 @@ interface TeamRowData {
   name: string;
   assetCodePrefix: string;
   prefixInUse?: boolean;
+  memberCount?: number;
+  leadCount?: number;
   active: boolean;
   version: number;
 }
@@ -198,6 +201,18 @@ function TeamRow({ team, save }: { team: TeamRowData; save: SaveFn }) {
         {confirmDialog}
         <span className="block font-medium text-gray-900">{team.name}</span>
         <span className="font-mono text-xs text-gray-500">{team.code}</span>
+      </td>
+      <td>
+        <Link
+          to={`/team/${team.id}`}
+          className="text-sm font-medium text-gray-900 tabular-nums no-underline hover:text-navy-700 hover:underline"
+          aria-label={`${team.memberCount ?? 0} members in ${team.name}`}
+        >
+          {team.memberCount ?? 0} {team.memberCount === 1 ? 'member' : 'members'}
+        </Link>
+        <span className="block text-xs text-gray-500">
+          {team.leadCount ? `${team.leadCount} ${team.leadCount === 1 ? 'lead' : 'leads'}` : 'No lead yet'}
+        </span>
       </td>
       <td>
         {editing ? (
