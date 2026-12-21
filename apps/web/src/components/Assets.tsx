@@ -2098,8 +2098,9 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
           method: 'POST',
           body: { dataUrl: await readDataUrl(invoiceFile), fileName: invoiceFile.name },
         });
-      } catch {
+      } catch (error) {
         // The asset exists now; do not let a second save create a duplicate.
+        setInvoiceError(error);
         setSavedWithoutInvoice(result);
         return;
       }

@@ -143,7 +143,8 @@ export class PushService {
         sha256: image.sha256,
       };
     } else if (input.attachment) {
-      const match = /^data:application\/pdf;base64,([A-Za-z0-9+/]+={0,2})$/.exec(
+      // Any declared type: phones often send PDFs as application/octet-stream. The bytes decide.
+      const match = /^data:[^,]*;base64,([A-Za-z0-9+/]+={0,2})$/.exec(
         input.attachment.dataUrl,
       );
       if (!match) throw new HttpException('Choose a valid PDF attachment.', 422);
@@ -153,7 +154,7 @@ export class PushService {
         !content.length ||
         content.length > ATTACHMENT_LIMIT ||
         content.toString('base64') !== encoded ||
-        content.subarray(0, 5).toString('ascii') !== '%PDF-'
+        !content.subarray(0, 1024).includes('%PDF-', 0, 'latin1')
       )
         throw new HttpException('Choose a valid PDF attachment up to 4 MiB.', 422);
       attachment = {

@@ -70,8 +70,12 @@ const approveInput = z.object({ fields: approveFields.optional(), reason: text(1
 const rejectInput = z.object({ reason: text(1000) }).strict();
 const financeCommentInput = z.object({ body: text(2000) }).strict();
 
-function sniff(bytes: Buffer): (typeof MIMES)[number] | null {
-  if (bytes.subarray(0, 5).toString('latin1') === '%PDF-') return 'application/pdf';
+/**
+ * What the file really is, from its first bytes. A PDF's header may follow a few junk bytes
+ * (some scanners and accounting exports add them); readers accept it anywhere in the first 1 KB.
+ */
+export function sniff(bytes: Buffer): (typeof MIMES)[number] | null {
+  if (bytes.subarray(0, 1024).includes('%PDF-', 0, 'latin1')) return 'application/pdf';
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
   if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])))
     return 'image/png';
@@ -80,6 +84,9 @@ function sniff(bytes: Buffer): (typeof MIMES)[number] | null {
 
 const invalidFile = () =>
   new UnprocessableEntityException('Upload a PDF, JPEG or PNG invoice up to 10 MB');
+const notSupported = () =>
+  new UnprocessableEntityException('This file is not a PDF, JPEG or PNG. Save it as a PDF and try again.');
+const tooLarge = () => new UnprocessableEntityException('This file is larger than 10 MB.');
 
 /**
  * Validates an uploaded invoice (declared type, size, real content, decodable image) and returns
@@ -87,12 +94,15 @@ const invalidFile = () =>
  */
 export async function readInvoiceUpload(body: unknown) {
   const input = parse(uploadInput, body);
-  const match = input.dataUrl.match(/^data:([a-z/+.-]+);base64,([A-Za-z0-9+/=\s]+)$/);
-  if (!match || !match[1] || !match[2] || !(MIMES as readonly string[]).includes(match[1])) throw invalidFile();
-  const bytes = Buffer.from(match[2], 'base64');
-  if (!bytes.length || bytes.length > INVOICE_MAX_BYTES) throw invalidFile();
+  // The declared type is not trusted either way: phones and some PCs send PDFs as
+  // application/octet-stream, x-pdf or nothing at all. The content decides.
+  const match = input.dataUrl.match(/^data:[^,]*;base64,([A-Za-z0-9+/=\s]+)$/);
+  if (!match || !match[1]) throw invalidFile();
+  const bytes = Buffer.from(match[1], 'base64');
+  if (!bytes.length) throw invalidFile();
+  if (bytes.length > INVOICE_MAX_BYTES) throw tooLarge();
   const mime = sniff(bytes);
-  if (!mime || mime !== match[1]) throw invalidFile();
+  if (!mime) throw notSupported();
   if (mime !== 'application/pdf') {
     try {
       const info = await sharp(bytes, { limitInputPixels: 40_000_000 }).metadata();
@@ -131,25 +141,9 @@ export class FinanceService {
     return can(req.user, 'asset.edit', teamId) || can(req.user, 'asset.finance_edit');
   }
 
-  /** Validates an uploaded invoice (type, size, real content) and returns its bytes. */
-  private async readUpload(body: unknown) {
-    const input = parse(uploadInput, body);
-    const match = input.dataUrl.match(/^data:([a-z/+.-]+);base64,([A-Za-z0-9+/=\s]+)$/);
-    if (!match || !match[1] || !match[2] || !(MIMES as readonly string[]).includes(match[1]))
-      throw invalidFile();
-    const bytes = Buffer.from(match[2], 'base64');
-    if (!bytes.length || bytes.length > INVOICE_MAX_BYTES) throw invalidFile();
-    const mime = sniff(bytes);
-    if (!mime || mime !== match[1]) throw invalidFile();
-    if (mime !== 'application/pdf') {
-      try {
-        const info = await sharp(bytes, { limitInputPixels: 40_000_000 }).metadata();
-        if (!info.width || !info.height) throw invalidFile();
-      } catch {
-        throw invalidFile();
-      }
-    }
-    return { bytes, mime, fileName: input.fileName };
+  /** Validates an uploaded invoice (size, real content) and returns its bytes. */
+  private readUpload(body: unknown) {
+    return readInvoiceUpload(body);
   }
 
   private previews = 0;
@@ -182,9 +176,7 @@ export class FinanceService {
 
   async upload(req: AuthRequest, assetId: string, body: unknown) {
     id(assetId);
-    const { bytes, mime, fileName } = await this.readUpload(body);
-    const sha256 = createHash('sha256').update(bytes).digest('hex');
-    const name = (fileName ?? 'invoice').replace(/[^\w.\- ()]/g, '_').slice(0, 200);
+    const { bytes, mime, fileName: name, sha256 } = await this.readUpload(body);
     return this.db.tx(async (c) => {
       const asset = found(
         (

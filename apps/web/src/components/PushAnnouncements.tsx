@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { useAction } from '../hooks';
 import { useReferences } from './References';
+import { readFileDataUrl } from './invoice-access';
 import {
   Checkbox,
   ErrorNotice,
@@ -30,18 +31,6 @@ type AnnouncementResult = {
 };
 const MAX_PDF_BYTES = 4 * 1024 * 1024;
 const IMAGE_LIMITS = { maxBytes: 2 * 1024 * 1024, maxEdge: 1800 };
-
-function readDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read this file. Try another one.'));
-    reader.onload = () =>
-      typeof reader.result === 'string'
-        ? resolve(reader.result)
-        : reject(new Error('Could not read this file. Try another one.'));
-    reader.readAsDataURL(file);
-  });
-}
 
 function safeFileName(name: string, extension: string) {
   const stem =
@@ -88,13 +77,17 @@ export function PushAnnouncements() {
     setAttachmentError('');
     setPreparingAttachment(true);
     try {
-      if (file.type === 'application/pdf') {
+      // Phones often give PDFs no type or application/octet-stream: go by the name too.
+      const isPdf =
+        file.type === 'application/pdf' ||
+        (/\.pdf$/i.test(file.name) && !file.type.startsWith('image/'));
+      if (isPdf) {
         if (!file.size || file.size > MAX_PDF_BYTES)
           throw new Error('PDFs must be 4 MiB or smaller.');
         setAttachment({
           name: safeFileName(file.name, 'pdf'),
           type: 'application/pdf',
-          dataUrl: await readDataUrl(file),
+          dataUrl: await readFileDataUrl(file),
         });
       } else if (file.type === 'image/jpeg' || file.type === 'image/png') {
         const { preparePhoto } = await import('../photo-prepare');
@@ -234,7 +227,7 @@ export function PushAnnouncements() {
                 id="announcement-attachment"
                 className="announcement-file-input"
                 type="file"
-                accept="image/jpeg,image/png,application/pdf"
+                accept="image/jpeg,image/png,application/pdf,.pdf,.jpg,.jpeg,.png"
                 onChange={(event) => void chooseAttachment(event)}
                 disabled={preparingAttachment || action.isPending}
               />

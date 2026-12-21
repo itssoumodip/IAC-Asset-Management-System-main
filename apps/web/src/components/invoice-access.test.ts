@@ -7,6 +7,8 @@ import {
   invoiceStateLabel,
   mayUploadInvoice,
   mayViewInvoices,
+  readFileDataUrl,
+  sniffFileType,
 } from './invoice-access';
 
 function makeUser(capabilities: User['capabilities']): User {
@@ -76,6 +78,31 @@ describe('invoice file rules', () => {
 
   it('leaves files without a reported type to the server check', () => {
     expect(invoiceFileProblem({ size: 1000, type: '' })).toBeNull();
+  });
+
+  it('accepts a PDF the device reports as octet-stream, going by its name', () => {
+    expect(invoiceFileProblem({ size: 1000, type: 'application/octet-stream', name: 'Bill.PDF' })).toBeNull();
+    expect(invoiceFileProblem({ size: 1000, type: 'application/octet-stream', name: 'notes.docx' })).toMatch(
+      /PDF, JPEG or PNG/,
+    );
+    expect(invoiceFileProblem({ size: 0, type: 'application/pdf', name: 'a.pdf' })).toMatch(/empty/);
+  });
+});
+
+describe('reading a file as its real type', () => {
+  it('spots PDFs (even after a few junk bytes), JPEGs and PNGs', () => {
+    expect(sniffFileType('%PDF-1.7\n')).toBe('application/pdf');
+    expect(sniffFileType('\r\n\xef\xbb\xbf%PDF-1.4')).toBe('application/pdf');
+    expect(sniffFileType('\xff\xd8\xff\xe0')).toBe('image/jpeg');
+    expect(sniffFileType('\x89PNG\r\n\x1a\n')).toBe('image/png');
+    expect(sniffFileType('PK\x03\x04')).toBeNull();
+  });
+
+  it('labels a PDF sent as octet-stream as application/pdf', async () => {
+    const file = new Blob(['%PDF-1.4 test'], { type: 'application/octet-stream' });
+    const url = await readFileDataUrl(file);
+    expect(url.startsWith('data:application/pdf;base64,')).toBe(true);
+    expect(atob(url.split(',')[1]!)).toBe('%PDF-1.4 test');
   });
 });
 

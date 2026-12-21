@@ -4,7 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { useAction } from '../hooks';
 import { formatInr } from '../admin-insights';
-import { INVOICE_MAX_BYTES, readDataUrl } from './FinanceReview';
+import { readDataUrl } from './FinanceReview';
+import { INVOICE_ACCEPT, invoiceFileProblem } from './invoice-access';
 import { Badge, ErrorNotice, Field, Panel, Select, buttonClass, cx, displayDate, fileInputClass, inputClass, useReasonDialog } from './ui';
 import { DatePicker } from './DatePicker';
 
@@ -253,12 +254,13 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
               <input
                 id="sub-invoice-file"
                 type="file"
-                accept="application/pdf,image/jpeg,image/png"
+                accept={INVOICE_ACCEPT}
                 className={fileInputClass}
                 onChange={(e) => {
                   const f = e.target.files?.[0] ?? null;
-                  setFileError(f && f.size > INVOICE_MAX_BYTES ? 'Choose a file up to 10 MB.' : '');
-                  setFile(f && f.size <= INVOICE_MAX_BYTES ? f : null);
+                  const problem = f ? invoiceFileProblem(f) : null;
+                  setFileError(problem ?? '');
+                  setFile(f && !problem ? f : null);
                 }}
               />
             </Field>

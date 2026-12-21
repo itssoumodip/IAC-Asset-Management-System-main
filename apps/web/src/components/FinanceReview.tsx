@@ -29,7 +29,13 @@ import {
 import { MissingSubscriptionInvoices, SubscriptionInvoiceQueue } from './SubscriptionInvoices';
 import { AssetPicture } from './AssetPicture';
 
-import { invoiceFileUrl, invoiceStateLabel, mayUploadInvoice, mayViewInvoices } from './invoice-access';
+import {
+  invoiceFileUrl,
+  invoiceStateLabel,
+  mayUploadInvoice,
+  mayViewInvoices,
+  readFileDataUrl,
+} from './invoice-access';
 import { Link } from 'react-router-dom';
 
 export { INVOICE_ACCEPT, INVOICE_MAX_BYTES } from './invoice-access';
@@ -46,14 +52,8 @@ export function FinanceBadge({
   return null;
 }
 
-export function readDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('The file could not be read'));
-    reader.readAsDataURL(file);
-  });
-}
+/** A file as a data URL labelled with its real type (see readFileDataUrl). */
+export const readDataUrl = (file: File): Promise<string> => readFileDataUrl(file);
 
 export const useInvoices = (assetId: string, watchForUpdates = false, enabled = true) =>
   useQuery({
