@@ -216,6 +216,13 @@ describe('item requests: approval flow', { skip: !connection, concurrency: false
     assert.equal(laptop.status, 'APPROVED');
     assert.equal(mat.handling_team_id, ADM_TEAM_ID, 'a typed-in non-IT item goes to the Admin team');
 
+    // Nothing like it is in store, so Procurement lists it; the menu count is that same list.
+    const toBuy = await call(admin, 'GET', '/requests/to-buy');
+    assert.equal(toBuy.status, 200, JSON.stringify(toBuy.body));
+    assert.equal(toBuy.body.items.find((i: any) => i.id === mat.id)?.requestId, requestId);
+    const menu = await call(admin, 'GET', '/me/pending');
+    assert.equal(menu.body.items.find((i: any) => i.key === 'to_buy').count, toBuy.body.items.length);
+
     const itAfter = await call(member, 'GET', '/requests/all?stage=FULFILMENT');
     assert.ok(itAfter.body.items.some((r: any) => r.id === requestId), 'IT sees it after the CCO');
     assert.equal((await call(member, 'GET', `/requests/${requestId}`)).status, 200);

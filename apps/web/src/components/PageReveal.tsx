@@ -4,28 +4,38 @@ import { useLocation, useNavigationType } from 'react-router-dom';
 import gsap from 'gsap';
 import { GooLoader } from './ui';
 
-/** Longest we wait for a page's first data before showing it anyway. */
-const MAX_WAIT_MS = 1200;
+/** A page is shown only when all of it has loaded; this is the limit if a request never answers. */
+const MAX_WAIT_MS = 10_000;
 /** Only show the loader if the wait is longer than this; quicker pages open without one. */
 const LOADER_DELAY_MS = 400;
+/**
+ * One full loader cycle (one dot opens into three and closes back to one), matching the 1.2s
+ * animations in tailwind.css. Once shown, the loader always ends on a whole cycle.
+ */
+const LOADER_CYCLE_MS = 1200;
 /** Data counts as settled once nothing has been loading for this long (child queries start late). */
-const SETTLE_MS = 50;
+const SETTLE_MS = 100;
 
 const reducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-/** Queries that are fetching for the first time (no data yet). Background refreshes don't count. */
+const PICTURES = /photo|picture/i;
+
+/**
+ * Queries that are fetching for the first time (no data yet). Background refreshes don't count,
+ * nor do pictures: those fill their own fixed space and must not hold up a page.
+ */
 function firstLoads(client: ReturnType<typeof useQueryClient>) {
   return client
     .getQueryCache()
     .findAll({ type: 'active' })
-    .filter((q) => q.state.status === 'pending' && q.state.fetchStatus === 'fetching').length;
+    .filter((q) => q.state.status === 'pending' && q.state.fetchStatus === 'fetching' && !PICTURES.test(String(q.queryKey[0]))).length;
 }
 
 /**
  * Opens each page as one piece instead of letting sections pop in as their data arrives:
- * the page stays hidden until its first data has loaded (a loader appears only if that takes
- * longer than 0.4s, and never holds back data that has arrived), then sections slide up, chart
+ * the page stays hidden until all its first data has loaded (a loader appears only if that takes
+ * longer than 0.4s, and then always plays whole cycles), then sections slide up, chart
  * bars grow and headline numbers count up. Going back or forward shows the page at once, unanimated.
  *
  * Only runs when the page (path) changes; filters and background refreshes update in place.
@@ -77,29 +87,42 @@ export function PageReveal({
     if (quiet(key)) return;
     const started = performance.now();
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    let finishTimer: ReturnType<typeof setTimeout> | undefined;
     let done = false;
+    let loaderShownAt: number | null = null;
     const loaderTimer = setTimeout(() => {
       if (done) return;
+      loaderShownAt = performance.now();
       setShowLoader(true);
     }, LOADER_DELAY_MS);
 
     const finish = () => {
+      done = true;
+      clearTimeout(loaderTimer);
+      clearTimeout(settleTimer);
+      clearTimeout(maxTimer);
+      unsubscribe();
       setShowLoader(false);
       setWaiting(false);
       if (returning) gsap.set(el, { clearProps: 'opacity,visibility' });
       else animateIn(el);
     };
+    const late = () => performance.now() - started >= MAX_WAIT_MS;
     const reveal = () => {
-      if (done) return;
-      done = true;
-      clearTimeout(loaderTimer);
-      clearTimeout(settleTimer);
-      unsubscribe();
-      finish();
+      if (done || finishTimer) return;
+      if (loaderShownAt === null) return finish();
+      // Let the loader finish the cycle it is in (back to a single dot) before the page shows. A
+      // part of the page that started loading meanwhile gets another cycle.
+      const into = (performance.now() - loaderShownAt) % LOADER_CYCLE_MS;
+      finishTimer = setTimeout(() => {
+        finishTimer = undefined;
+        if (firstLoads(client) === 0 || late()) finish();
+        else check();
+      }, LOADER_CYCLE_MS - into);
     };
     const check = () => {
       if (done) return;
-      if (performance.now() - started >= MAX_WAIT_MS) return reveal();
+      if (late()) return reveal();
       clearTimeout(settleTimer);
       if (firstLoads(client) === 0) settleTimer = setTimeout(() => firstLoads(client) === 0 && reveal(), SETTLE_MS);
     };
@@ -113,6 +136,7 @@ export function PageReveal({
       clearTimeout(loaderTimer);
       clearTimeout(settleTimer);
       clearTimeout(maxTimer);
+      clearTimeout(finishTimer);
       unsubscribe();
     };
   }, [key, client]);

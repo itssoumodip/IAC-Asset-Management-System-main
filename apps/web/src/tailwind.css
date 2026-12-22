@@ -129,11 +129,11 @@
 @layer components {
   .goo-loader { position: relative; display: inline-block; flex: none; }
   .goo-loader-stage { position: absolute; top: 50%; left: 50%; width: 200px; height: 200px; }
-  .goo-loader-spin { position: absolute; inset: 0; animation: goo-rotate 2s ease-in-out infinite; }
+  .goo-loader-spin { position: absolute; inset: 0; animation: goo-rotate 1.2s ease-in-out infinite; }
   .goo-dot { position: absolute; inset: 0; margin: auto; width: 70px; height: 70px; border-radius: 9999px; }
-  .goo-dot-1 { background-color: var(--color-yellow-500); animation: goo-dot-1 2s ease infinite, goo-index 6s -2s ease infinite; }
-  .goo-dot-2 { background-color: var(--color-navy-700); animation: goo-dot-2 2s ease infinite, goo-index 6s -4s ease infinite; }
-  .goo-dot-3 { background-color: var(--color-red-600); animation: goo-dot-3 2s ease infinite, goo-index 6s ease infinite; }
+  .goo-dot-1 { background-color: var(--color-yellow-500); animation: goo-dot-1 1.2s ease infinite, goo-index 3.6s -1.2s ease infinite; }
+  .goo-dot-2 { background-color: var(--color-navy-700); animation: goo-dot-2 1.2s ease infinite, goo-index 3.6s -2.4s ease infinite; }
+  .goo-dot-3 { background-color: var(--color-red-600); animation: goo-dot-3 1.2s ease infinite, goo-index 3.6s ease infinite; }
   @media (prefers-reduced-motion: reduce) {
     .goo-loader-spin, .goo-dot { animation: none; }
   }

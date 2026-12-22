@@ -1166,12 +1166,15 @@ export class RequestsService {
     return { toDecide: [...approvals, ...toDecide.map(map)], toFulfil: toFulfil.map(map) };
   }
 
-  /** Procurement: approved lines with nothing in store, oldest first ("approved requests to buy"). */
+  /**
+   * Procurement: approved lines with nothing in store, oldest first ("approved requests to buy").
+   * The menu count (pending.ts, to_buy) uses the same rule.
+   */
   async toBuy(req: AuthRequest) {
     assertCan(req.user, 'procurement.view');
     const rows = await this.db.query(
-      `SELECT i.id,i.asset_type_code,i.category_code,i.quantity,t.code AS team_code,
-              r.request_number,r.needed_by,i.decided_at,u.display_name AS requester_name
+      `SELECT i.id,i.asset_type_code,i.category_code,i.quantity,i.specification,t.code AS team_code,
+              r.id AS request_id,r.request_number,r.needed_by,i.decided_at,u.display_name AS requester_name
          FROM asset_request_items i JOIN asset_requests r ON r.id=i.request_id
          JOIN users u ON u.id=r.requester_id LEFT JOIN teams t ON t.id=i.handling_team_id
         WHERE i.status='APPROVED' AND r.stage='FULFILMENT'

@@ -2,6 +2,7 @@ import { formatInr } from '../admin-insights';
 import { BarList, Card, ColumnChart, StatTile } from './charts';
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAction } from '../hooks';
 import { useSession } from '../session';
@@ -17,6 +18,8 @@ import {
   tableWrapClass,
   tableClass,
   cx,
+  displayDate,
+  linkClass,
 } from './ui';
 import { DatePicker } from './DatePicker';
 
@@ -31,6 +34,80 @@ interface PurchaseRow {
   notes: string | null;
   createdByName: string;
   createdAt: string;
+}
+
+interface ToBuyRow {
+  id: string;
+  requestId: string;
+  requestNumber: number;
+  assetTypeCode: string;
+  quantity: number;
+  specification: string | null;
+  teamCode: string | null;
+  requesterName: string;
+  neededBy: string | null;
+  decidedAt: string | null;
+}
+
+/** The items behind the count in the menu: approved requests with nothing in store. */
+function ToBuy() {
+  const { user } = useSession();
+  // Team requests is open to Super Admin and team members; others see the number only.
+  const opens = user?.roles.includes('SUPER_ADMIN') || (user?.teams?.length ?? 0) > 0;
+  const query = useQuery({
+    queryKey: ['procurement', 'to-buy'],
+    queryFn: ({ signal }) => api<{ items: ToBuyRow[] }>('/requests/to-buy', { signal }),
+  });
+  const items = query.data?.items ?? [];
+  if (query.error) return <ErrorNotice error={query.error} />;
+  if (!items.length) return null;
+  return (
+    <Panel title={`To buy · ${items.length}`}>
+      <p className="mt-0 mb-4 text-sm text-gray-500">
+        Approved requests with nothing in store. An item leaves this list once one is in store, or the request is handed over or declined.
+      </p>
+      <div className={tableWrapClass}>
+        <table className={tableClass}>
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th>Asked by</th>
+              <th>Request</th>
+              <th>Needed by</th>
+              <th>Approved on</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((item) => (
+              <tr key={item.id}>
+                <td>
+                  <div className="max-w-96 min-w-0 whitespace-normal">
+                    <span className="font-medium text-gray-900">{item.quantity} × {item.assetTypeCode}</span>
+                    {item.specification ? (
+                      <p className="m-0 mt-0.5 text-xs break-words text-gray-500">{item.specification}</p>
+                    ) : null}
+                  </div>
+                </td>
+                <td>{item.requesterName}</td>
+                <td>
+                  <div>
+                    {opens ? (
+                      <Link to={`/requests?tab=team&open=${item.requestId}`} className={linkClass}>#{item.requestNumber}</Link>
+                    ) : (
+                      <>#{item.requestNumber}</>
+                    )}
+                    {item.teamCode ? <p className="m-0 mt-0.5 text-xs text-gray-500">For {item.teamCode}</p> : null}
+                  </div>
+                </td>
+                <td className="whitespace-nowrap">{item.neededBy ? displayDate(item.neededBy) : 'Not given'}</td>
+                <td className="whitespace-nowrap">{item.decidedAt ? displayDate(item.decidedAt) : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
+  );
 }
 
 /** Numbers and charts over the purchase record: this financial year, month by month, suppliers. */
@@ -169,9 +246,10 @@ export function Procurement() {
       <PageTitle
         eyebrow="FINANCE & REPORTS"
         title="Procurement"
-        description="A record of what was bought: supplier, date, quantity and amount."
+        description="Approved items to buy, and a record of what was bought."
       />
       <ErrorNotice error={action.error ?? query.error} />
+      <ToBuy />
       {query.data ? <ProcurementInsights data={data} /> : null}
 
       <Panel title="Record a purchase">
