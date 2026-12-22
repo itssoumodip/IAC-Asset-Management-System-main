@@ -13,7 +13,7 @@ import { AssetDetailZoho as AssetDetail } from './components/AssetDetailZoho';
 import { ScanPage } from './components/Scan';
 import { LabelPrintPage } from './components/Labels';
 import { rememberReturnTo, clearReturnTo } from './return-to';
-import { InstallAppPage, InstallMenuItem, OfflineScreen } from './components/Pwa';
+import { InstallAppPage, InstallBar, InstallHeaderButton, OfflineScreen } from './components/Pwa';
 import { ScanButton } from './components/Scanner';
 import { TicketForm, TicketList, TicketDetail } from './components/Tickets';
 import { UserDashboard, employeeHome } from './components/Dashboards';
@@ -785,6 +785,10 @@ function Shell() {
               {menuOpen ? <path d="m6 6 12 12M18 6 6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
             </svg>
           </button>
+          {/* Phones have no room for the greeting; the name keeps the bar from looking empty. */}
+          <Link to="/dashboard" className="min-w-0 truncate text-sm font-semibold text-navy-900 no-underline sm:hidden">
+            IAC Assets
+          </Link>
           <TopbarGreeting name={user.displayName} />
           <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-2 max-[650px]:gap-0.5">
             <ViewAsMenu />
@@ -810,8 +814,8 @@ function Shell() {
                 </span>
               ) : null}
             </NavLink>
+            <InstallHeaderButton />
             <ScanButton />
-            <InstallMenuItem className="install-header-button" />
             <ProfileMenu user={user} onSignOut={() => void logout()} signingOut={signingOut} />
           </div>
         </header>
@@ -828,6 +832,7 @@ function Shell() {
         >
           {logoutError ? <ErrorNotice error={logoutError} /> : null}
           <OfflineScreen />
+          <InstallBar />
           <PageReveal>
             <PageErrorBoundary>
               <Outlet />

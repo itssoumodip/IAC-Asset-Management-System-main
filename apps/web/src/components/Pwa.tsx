@@ -1,19 +1,28 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { api } from '../api';
 import { PageTitle, Panel, buttonClass, cx, noticeClass } from './ui';
 
 type InstallPromptEvent = Event & { prompt(): Promise<void> };
 
-let deferredInstallPrompt: InstallPromptEvent | null = null;
+/** The browser's own install prompt, kept from the moment it is offered (often before sign-in). */
+let installPrompt: InstallPromptEvent | null = null;
+let justInstalled = false;
+const installListeners = new Set<() => void>();
+const setInstallPrompt = (event: InstallPromptEvent | null) => {
+  installPrompt = event;
+  installListeners.forEach((listener) => listener());
+};
 
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e: Event) => {
     e.preventDefault();
-    deferredInstallPrompt = e as InstallPromptEvent;
+    setInstallPrompt(e as InstallPromptEvent);
   });
   window.addEventListener('appinstalled', () => {
-    deferredInstallPrompt = null;
+    justInstalled = true;
+    setInstallPrompt(null);
   });
 }
 
@@ -22,6 +31,30 @@ function isStandalone() {
     window.matchMedia?.('(display-mode: standalone)').matches ||
     (navigator as Navigator & { standalone?: boolean }).standalone === true
   );
+}
+
+/** Whether the browser offers a direct install now, and a function that opens its install box. */
+function useInstall() {
+  const event = useSyncExternalStore(
+    (listener) => {
+      installListeners.add(listener);
+      return () => installListeners.delete(listener);
+    },
+    () => installPrompt,
+  );
+  return {
+    offered: !!event,
+    installed: justInstalled || isStandalone(),
+    /** False when the browser has no direct install. A prompt works once, so it is dropped after use. */
+    install: async () => {
+      if (!event) return false;
+      setInstallPrompt(null);
+      return event.prompt().then(
+        () => true,
+        () => false,
+      );
+    },
+  };
 }
 
 export function UpdatePrompt() {
@@ -66,39 +99,82 @@ export function UpdatePrompt() {
   );
 }
 
-export function InstallMenuItem({
-  alwaysShow = false,
-  onUnavailable,
-  className,
-}: {
-  alwaysShow?: boolean;
-  onUnavailable?: () => void;
-  className?: string;
-}) {
-  const [event, setEvent] = useState<InstallPromptEvent | null>(deferredInstallPrompt);
-  const [installed, setInstalled] = useState(isStandalone);
-  useEffect(() => {
-    const onPrompt = (e: Event) => {
-      e.preventDefault();
-      const installEvent = e as InstallPromptEvent;
-      deferredInstallPrompt = installEvent;
-      setEvent(installEvent);
-    };
-    const onInstalled = () => {
-      setEvent(null);
-      setInstalled(true);
-    };
-    window.addEventListener('beforeinstallprompt', onPrompt);
-    window.addEventListener('appinstalled', onInstalled);
-    // The global listener may have received the event before this page mounted.
-    setEvent(deferredInstallPrompt);
-    return () => {
-      window.removeEventListener('beforeinstallprompt', onPrompt);
-      window.removeEventListener('appinstalled', onInstalled);
-    };
-  }, []);
-  if (!event && !alwaysShow) return null;
-  if (installed && alwaysShow)
+const installIcon = (
+  <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 3v12M7 10l5 5 5-5M5 20h14" />
+  </svg>
+);
+
+/** Laptop header: shown only while the browser offers a direct install. */
+export function InstallHeaderButton() {
+  const { offered, installed, install } = useInstall();
+  if (!offered || installed) return null;
+  return (
+    <button
+      type="button"
+      className={cx(buttonClass('secondary', 'sm'), 'max-[900px]:hidden')}
+      title="Install IAC Assets as an app on this device"
+      onClick={() => void install()}
+    >
+      {installIcon}
+      Install app
+    </button>
+  );
+}
+
+const INSTALL_BAR_KEY = 'iac-install-bar-closed';
+
+/** Phones: a slim bar above the page, until the app is installed or the bar is closed. */
+export function InstallBar() {
+  const { offered, installed, install } = useInstall();
+  const [closed, setClosed] = useState(() => {
+    try {
+      return localStorage.getItem(INSTALL_BAR_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  // Apple allows no direct install, so an iPhone gets the two taps to make instead of a button.
+  const [ios] = useState(() => installPlatform() === 'ios');
+  const { pathname } = useLocation();
+  if (pathname === '/install' || closed || installed || (!offered && !ios)) return null;
+  return (
+    <div className="mb-4 flex items-center gap-3 rounded-xl border border-gray-200 bg-white py-1.5 pr-1.5 pl-3 min-[901px]:hidden print:hidden">
+      <img src="/pwa-192.png" alt="" className="size-9 shrink-0 rounded-lg" />
+      <p className="m-0 min-w-0 flex-1 text-xs text-gray-500">
+        <span className="block text-sm font-medium text-navy-900">Install the app</span>
+        {ios ? 'In Safari tap Share, then Add to Home Screen' : 'Opens in one tap'}
+      </p>
+      {offered ? (
+        <button type="button" className={buttonClass('primary', 'sm')} onClick={() => void install()}>
+          Install
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className="grid size-9 shrink-0 place-items-center rounded-lg text-gray-500 hover:bg-gray-100"
+        aria-label="Close install message"
+        onClick={() => {
+          setClosed(true);
+          try {
+            localStorage.setItem(INSTALL_BAR_KEY, '1');
+          } catch {
+            // Private browsing: it stays closed until the page is reloaded.
+          }
+        }}
+      >
+        <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+/** The Install page's button. */
+function InstallButton({ onUnavailable }: { onUnavailable: () => void }) {
+  const { installed, install } = useInstall();
+  if (installed)
     return (
       <p className={noticeClass('success')} role="status">
         IAC Assets is already installed on this device.
@@ -107,22 +183,12 @@ export function InstallMenuItem({
   return (
     <button
       type="button"
-      className={`${alwaysShow ? 'button' : 'button text small'}${className ? ` ${className}` : ''}`}
+      className={cx(buttonClass(), 'max-[650px]:w-full')}
       onClick={async () => {
-        if (!event) {
-          onUnavailable?.();
-          return;
-        }
-        const pending = event;
-        setEvent(null);
-        deferredInstallPrompt = null;
-        try {
-          await pending.prompt();
-        } catch {
-          onUnavailable?.();
-        }
+        if (!(await install())) onUnavailable();
       }}
     >
+      {installIcon}
       Install app
     </button>
   );
@@ -352,18 +418,15 @@ export function InstallAppPage() {
       />
       <div className="install-guide-grid">
         <Panel title="App installation" className="install-guide-card">
-          <InstallMenuItem
-            alwaysShow
+          <InstallButton
             onUnavailable={() => setInstallHint(installFallback[platform])}
           />
           {installHint ? (
-            <p className="muted" role="status">
+            <p className="mt-3 mb-0 text-sm text-gray-700" role="status">
               {installHint}
             </p>
           ) : null}
-          <p className="muted">
-            Your browser will show its native install confirmation when available.
-          </p>
+          <p className="mt-3 mb-0 text-sm text-gray-500">Your browser asks you to confirm, then the app opens from your home screen or desktop.</p>
         </Panel>
         <Panel title="Notifications on this device" className="install-guide-card">
           <p className="muted">
@@ -395,7 +458,7 @@ export function InstallAppPage() {
           {pushSupported ? (
             <button
               type="button"
-              className={buttonClass()}
+              className={cx(buttonClass(), 'max-[650px]:w-full')}
               disabled={!!working || permission === 'denied'}
               onClick={() => void (subscribed ? disableNotifications() : enableNotifications())}
             >
@@ -413,7 +476,7 @@ export function InstallAppPage() {
             </p>
           ) : null}
           {pushSupported && permission === 'default' ? (
-            <p className="muted">Your browser will ask for permission when you tap Enable.</p>
+            <p className="mt-3 mb-0 text-sm text-gray-500">Your browser will ask for permission when you tap Enable.</p>
           ) : null}
         </Panel>
       </div>

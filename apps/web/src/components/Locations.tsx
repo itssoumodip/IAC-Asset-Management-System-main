@@ -584,7 +584,7 @@ export function Locations() {
               />
               {showMoney ? (
                 <>
-                  <StatTile label="Purchase value" value={money(selectedNode.subtreePurchaseValue)} />
+                  <StatTile label="Purchase value" value={money(selectedNode.subtreePurchaseValue)} detail="What was paid" />
                   <StatTile label="Current value" value={money(selectedNode.subtreeCurrentValue)} detail="After depreciation" />
                 </>
               ) : null}

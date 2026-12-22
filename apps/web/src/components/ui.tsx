@@ -229,9 +229,9 @@ export function PageTitle({
             {eyebrow}
           </p>
         ) : null}
-        <h1 className="text-2xl font-semibold tracking-tight text-navy-900">{title}</h1>
+        <h1 className="m-0 text-2xl font-semibold tracking-tight text-navy-900 max-[650px]:text-xl">{title}</h1>
         {description ? (
-          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-gray-500">{description}</p>
+          <p className="mt-1 mb-0 max-w-2xl text-sm leading-relaxed text-gray-500">{description}</p>
         ) : null}
       </div>
       {action ? (
@@ -466,11 +466,11 @@ export function Panel({
   // `panel` stays as a layout hook for page grids (spans, ordering).
   return (
     <section
-      className={cx('panel rounded-xl border border-gray-200 bg-white p-5 shadow-none', className)}
+      className={cx('panel rounded-xl border border-gray-200 bg-white p-5 shadow-none max-[650px]:p-4', className)}
     >
       {title ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-base font-semibold text-navy-900">{title}</h2>
+          <h2 className="m-0 text-base font-semibold text-navy-900">{title}</h2>
           {action}
         </div>
       ) : null}

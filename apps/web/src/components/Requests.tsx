@@ -534,14 +534,14 @@ function AllRequests({ onOpen, admin }: { onOpen: (id: string) => void; admin: b
       title: 'Closed in the last 30 days',
       list: pick((r) => ['COMPLETED', 'REJECTED', 'CANCELLED'].includes(r.stage) && !!r.closedAt && Date.parse(r.closedAt) >= monthAgo),
     },
-  ].filter((g) => g.key !== 'held' || g.list.items.length);
+  ].filter((g) => g.list.items.length);
   return (
     <div className="flex flex-col gap-6">
-      <div className={cx('grid grid-cols-2 gap-3', admin ? 'md:grid-cols-5' : 'max-w-xl')}>
+      <div className={cx('grid grid-cols-2 gap-3', admin ? 'max-md:[&>:last-child]:col-span-2 md:grid-cols-5' : 'max-w-xl')}>
         {admin ? (
           <>
-            <StatTile label="With reporting manager" value={n.manager} />
-            <StatTile label={`With ${title}`} value={n.approver} />
+            <StatTile label="With reporting manager" value={n.manager} detail={n.manager ? 'Waiting to approve' : 'All clear'} />
+            <StatTile label={`With ${title}`} value={n.approver} detail={n.approver ? 'Waiting to approve' : 'All clear'} />
             <StatTile label="Needs an admin" value={n.held} detail={n.held ? 'Nobody can approve yet' : 'All clear'} />
           </>
         ) : null}
@@ -549,6 +549,7 @@ function AllRequests({ onOpen, admin }: { onOpen: (id: string) => void; admin: b
         <StatTile label="Completed" value={n.completedRecent} detail="Last 30 days" />
       </div>
       {!admin ? <p className="-mt-3 text-xs text-gray-500">Requests appear here once the {title} has approved them.</p> : null}
+      {groups.length ? null : <Empty title="No requests to show" />}
       {groups.map((g) => (
         <section key={g.key} aria-labelledby={`req-group-${g.key}`}>
           <h2 id={`req-group-${g.key}`} className="mb-2 flex items-center gap-2 text-sm font-semibold text-navy-900">

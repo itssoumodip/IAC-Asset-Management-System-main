@@ -1173,8 +1173,8 @@ export class RequestsService {
   async toBuy(req: AuthRequest) {
     assertCan(req.user, 'procurement.view');
     const rows = await this.db.query(
-      `SELECT i.id,i.asset_type_code,i.category_code,i.quantity,i.specification,t.code AS team_code,
-              r.id AS request_id,r.request_number,r.needed_by,i.decided_at,u.display_name AS requester_name
+      `SELECT i.id,i.asset_type_code,i.category_code,i.quantity,i.specification,i.handling_team_id,t.code AS team_code,
+              r.id AS request_id,r.requester_id,r.request_number,r.needed_by,i.decided_at,u.display_name AS requester_name
          FROM asset_request_items i JOIN asset_requests r ON r.id=i.request_id
          JOIN users u ON u.id=r.requester_id LEFT JOIN teams t ON t.id=i.handling_team_id
         WHERE i.status='APPROVED' AND r.stage='FULFILMENT'
@@ -1182,7 +1182,13 @@ export class RequestsService {
         ORDER BY i.decided_at`,
     );
     return {
-      items: rows.map((r: any) => ({ ...camel(r), requestNumber: Number(r.request_number) })),
+      items: rows.map((r: any) => ({
+        ...camel(r),
+        requestNumber: Number(r.request_number),
+        // The same rules as fulfil() and decide() below, so a button is never shown to be refused.
+        canClose: isSuper(req) || memberOf(req, r.handling_team_id),
+        canDecline: isSuper(req) || (leadOf(req, r.handling_team_id) && r.requester_id !== req.user.id),
+      })),
     };
   }
 

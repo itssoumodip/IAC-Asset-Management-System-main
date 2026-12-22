@@ -182,12 +182,12 @@ export function AssetDetailZoho() {
       <Link to={catalogHref()} className={backLinkClass}>
         ← Asset catalog
       </Link>
-      <header className="zoho-header">
+      <header className="zoho-header max-[650px]:p-4">
         <div className="zoho-header-main">
           <div className="zoho-header-id">{asset.assetCode}</div>
-          <h1 className="zoho-header-name">{asset.description}</h1>
+          <h1 className="zoho-header-name max-[650px]:text-xl">{asset.description}</h1>
           <p className="zoho-header-sub">
-            {referenceLabel(refs.data, 'CATEGORY', asset.category)} ·
+            {referenceLabel(refs.data, 'CATEGORY', asset.category)} ·{' '}
             {referenceLabel(refs.data, 'ASSET_TYPE', asset.assetType)}
           </p>
           <div className="zoho-header-badges">
@@ -200,7 +200,7 @@ export function AssetDetailZoho() {
             ) : null}
           </div>
         </div>
-        <div className="zoho-header-actions">
+        <div className="zoho-header-actions max-[650px]:grid max-[650px]:grid-cols-2 max-[650px]:gap-2">
           {manage && mayEdit ? (
             <Link className={buttonClass('secondary')} to={`/assets/${id}/edit`} state={{ from: `/assets/${id}` }}>
               Edit

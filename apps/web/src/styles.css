@@ -2170,12 +2170,6 @@ td {
 }
 
 /* Responsive shell */
-@media (min-width: 651px) {
-  .install-header-button {
-    display: none !important;
-  }
-}
-
 @media (max-width: 1200px) {
   .sidebar {
     width: 216px;
@@ -2826,10 +2820,6 @@ body:has(.access-layout) {
     min-width: 40px;
     min-height: 40px;
     padding-inline: 9px;
-  }
-  /* The install option is also available in the mobile navigation drawer. */
-  .install-header-button {
-    display: none !important;
   }
 }
 @media (max-width: 400px) {

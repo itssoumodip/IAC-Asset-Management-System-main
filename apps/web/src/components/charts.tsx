@@ -25,12 +25,12 @@ export function Card({
       className={cx('flex min-w-0 flex-col rounded-xl border border-gray-200 bg-white', className)}
     >
       {title ? (
-        <header className="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-3.5">
+        <header className="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-3.5 max-[650px]:px-4">
           <h2 className="m-0 text-sm font-semibold text-navy-900">{title}</h2>
           {action}
         </header>
       ) : null}
-      <div className="flex flex-1 flex-col px-5 py-4">{children}</div>
+      <div className="flex flex-1 flex-col px-5 py-4 max-[650px]:px-4">{children}</div>
     </section>
   );
 }
@@ -76,7 +76,7 @@ export function StatTile({
 
 export function EmptyChart({ children }: { children: ReactNode }) {
   return (
-    <p className="flex flex-1 items-center justify-center py-8 text-center text-sm text-gray-400">
+    <p className="m-0 flex flex-1 items-center justify-center py-8 text-center text-sm text-gray-400">
       {children}
     </p>
   );

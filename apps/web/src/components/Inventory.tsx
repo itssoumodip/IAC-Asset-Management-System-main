@@ -312,11 +312,12 @@ export function Inventory() {
             {
               view: 'all',
               label: 'Product types',
+              detail: 'Kinds of item',
               value: summary?.productTypes,
               tone: 'text-navy-900',
             },
-            { view: 'low', label: 'Low stock', value: summary?.low, tone: 'text-yellow-800' },
-            { view: 'out', label: 'Out of stock', value: summary?.out, tone: 'text-red-700' },
+            { view: 'low', label: 'Low stock', detail: 'Below the minimum', value: summary?.low, tone: 'text-yellow-800' },
+            { view: 'out', label: 'Out of stock', detail: 'None available', value: summary?.out, tone: 'text-red-700' },
           ] as const
         ).map((chip) => (
           <button
@@ -342,6 +343,7 @@ export function Inventory() {
             >
               {chip.value ?? '—'}
             </strong>
+            <span className="mt-0.5 text-xs text-gray-500">{chip.detail}</span>
           </button>
         ))}
       </div>
@@ -389,10 +391,10 @@ export function Inventory() {
       ) : null}
       <Panel title="Stock by product type">
         {/* Same toolbar as the asset catalog: search, sort, columns; filters on each column. */}
-        <div className="mb-4 flex flex-wrap items-center gap-3">
+        <div className="mb-4 flex flex-wrap items-center gap-3 max-[650px]:gap-2">
           <input
             type="search"
-            className={cx(inputClass, 'min-w-56 flex-1')}
+            className={cx(inputClass, 'min-w-56 flex-1 max-[650px]:basis-full')}
             placeholder="Search category or product type"
             value={q}
             onChange={(event) => setQ(event.target.value)}

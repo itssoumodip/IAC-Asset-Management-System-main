@@ -219,7 +219,9 @@ describe('item requests: approval flow', { skip: !connection, concurrency: false
     // Nothing like it is in store, so Procurement lists it; the menu count is that same list.
     const toBuy = await call(admin, 'GET', '/requests/to-buy');
     assert.equal(toBuy.status, 200, JSON.stringify(toBuy.body));
-    assert.equal(toBuy.body.items.find((i: any) => i.id === mat.id)?.requestId, requestId);
+    const matLine = toBuy.body.items.find((i: any) => i.id === mat.id);
+    assert.equal(matLine?.requestId, requestId);
+    assert.deepEqual([matLine.canClose, matLine.canDecline], [true, true], 'a Super Admin can close or decline it');
     const menu = await call(admin, 'GET', '/me/pending');
     assert.equal(menu.body.items.find((i: any) => i.key === 'to_buy').count, toBuy.body.items.length);
 

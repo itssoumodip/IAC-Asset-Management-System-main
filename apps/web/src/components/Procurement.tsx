@@ -20,6 +20,8 @@ import {
   cx,
   displayDate,
   linkClass,
+  useConfirmDialog,
+  useReasonDialog,
 } from './ui';
 import { DatePicker } from './DatePicker';
 
@@ -47,6 +49,8 @@ interface ToBuyRow {
   requesterName: string;
   neededBy: string | null;
   decidedAt: string | null;
+  canClose: boolean;
+  canDecline: boolean;
 }
 
 /** The items behind the count in the menu: approved requests with nothing in store. */
@@ -59,12 +63,38 @@ function ToBuy() {
     queryFn: ({ signal }) => api<{ items: ToBuyRow[] }>('/requests/to-buy', { signal }),
   });
   const items = query.data?.items ?? [];
+  const act = useAction();
+  const [askConfirm, confirmDialog] = useConfirmDialog();
+  const [askReason, reasonDialog] = useReasonDialog();
+  const name = (item: ToBuyRow) => `${item.quantity} × ${item.assetTypeCode}`;
+  const close = async (item: ToBuyRow) => {
+    const sure = await askConfirm({
+      title: `${name(item)} already given?`,
+      message: `This closes the item in request #${item.requestNumber} without linking an asset. ${item.requesterName} is told it was handed over.`,
+      confirmLabel: 'Yes, close it',
+    });
+    if (sure) act.mutate({ path: `/requests/items/${item.id}/fulfil`, body: {} });
+  };
+  const decline = async (item: ToBuyRow) => {
+    const reason = await askReason({
+      title: `Not buying ${name(item)}?`,
+      message: `Request #${item.requestNumber}. ${item.requesterName} is told why.`,
+      label: 'Why is it not being bought?',
+      confirmLabel: 'Decline item',
+      danger: true,
+    });
+    if (reason) act.mutate({ path: `/requests/items/${item.id}/decision`, body: { decision: 'REJECT', reason } });
+  };
+  const anyAction = items.some((item) => item.canClose || item.canDecline);
   if (query.error) return <ErrorNotice error={query.error} />;
   if (!items.length) return null;
   return (
     <Panel title={`To buy · ${items.length}`}>
+      {confirmDialog}
+      {reasonDialog}
+      <ErrorNotice error={act.error} />
       <p className="mt-0 mb-4 text-sm text-gray-500">
-        Approved requests with nothing in store. An item leaves this list once one is in store, or the request is handed over or declined.
+        Approved requests with nothing in store. Once you buy one, add it as an asset with status In Store and it leaves this list.
       </p>
       <div className={tableWrapClass}>
         <table className={tableClass}>
@@ -75,6 +105,7 @@ function ToBuy() {
               <th>Request</th>
               <th>Needed by</th>
               <th>Approved on</th>
+              {anyAction ? <th>Action</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -101,6 +132,22 @@ function ToBuy() {
                 </td>
                 <td className="whitespace-nowrap">{item.neededBy ? displayDate(item.neededBy) : 'Not given'}</td>
                 <td className="whitespace-nowrap">{item.decidedAt ? displayDate(item.decidedAt) : '—'}</td>
+                {anyAction ? (
+                  <td data-label="">
+                    <div className="flex items-center gap-2">
+                      {item.canClose ? (
+                        <button type="button" className={buttonClass('secondary', 'sm')} disabled={act.isPending} onClick={() => void close(item)}>
+                          Already given
+                        </button>
+                      ) : null}
+                      {item.canDecline ? (
+                        <button type="button" className={buttonClass('ghost', 'sm')} disabled={act.isPending} onClick={() => void decline(item)}>
+                          Not buying
+                        </button>
+                      ) : null}
+                    </div>
+                  </td>
+                ) : null}
               </tr>
             ))}
           </tbody>
@@ -250,11 +297,10 @@ export function Procurement() {
       />
       <ErrorNotice error={action.error ?? query.error} />
       <ToBuy />
-      {query.data ? <ProcurementInsights data={data} /> : null}
+      {data.length ? <ProcurementInsights data={data} /> : null}
 
       <Panel title="Record a purchase">
-        <p className="muted">Record a purchase with its supplier, date, quantity and amount.</p>
-        <div className="form-grid">
+        <div className="grid gap-4 min-[651px]:grid-cols-2">
           <Field label="Purchase code" htmlFor="procurement-code">
             <input
               id="procurement-code"
@@ -305,9 +351,9 @@ export function Procurement() {
               maxLength={1000}
             />
           </Field>
-          <div className="form-actions">
+          <div className="flex justify-end min-[651px]:col-span-2">
             <button
-              className={buttonClass()}
+              className={cx(buttonClass(), 'max-[650px]:w-full')}
               type="button"
               disabled={
                 !purchaseCode.trim() ||
@@ -326,11 +372,11 @@ export function Procurement() {
       </Panel>
 
       <Panel title="Purchase history">
-        <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <StatTile label="Purchases" value={<>{data.length}</>} />
-          <StatTile label="Total amount" value={<>{formatInr(totalAmount)}</>} />
-          <StatTile label="Total quantity" value={<>{totalQty}</>} />
-        </div>
+        {data.length ? (
+          <p className="mt-0 mb-4 text-sm text-gray-500">
+            {data.length} {data.length === 1 ? 'purchase' : 'purchases'} · {formatInr(totalAmount)} · {totalQty.toLocaleString('en-IN')} units
+          </p>
+        ) : null}
         {query.isPending ? (
           <Loading />
         ) : data.length ? (
