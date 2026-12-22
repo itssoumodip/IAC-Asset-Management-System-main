@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Db } from '../src/db';
 import { SubscriptionService, websiteDomain } from '../src/subscriptions';
+import { SubscriptionInsightsService, groupPlans } from '../src/subscription-insights';
 import { ADM_TEAM_ID, IT_TEAM_ID } from './team-fixtures';
 
 const connection = process.env.TEST_DATABASE_URL;
@@ -111,5 +112,32 @@ describe('subscriptions', { skip: !connection, concurrency: false }, () => {
     const summary = await service.summary({ user: finance } as any);
     assert.ok(summary.monthlySpend >= 3000 && summary.months.length === 12);
     await assert.rejects(service.list({ user: admMember } as any, {}), /permission/i);
+  });
+
+  it('gives the dashboard a year of payments, unused seats and gaps, and guards invoices', async () => {
+    const insights = new SubscriptionInsightsService(db);
+    const before = await insights.read({ user: finance } as any);
+    const day = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
+    const vendor = `${tag} Dear vendor`;
+    await service.create({ user: itMember } as any, {
+      name: `${tag} Dear plan`, vendor, category: 'Software', billingCycle: 'YEARLY', cost: 99000000, seatsTotal: 4, renewalDate: day, userIds: [userA.id],
+    });
+    await service.create({ user: itMember } as any, { name: `${tag} Bare plan`, category: 'Software', billingCycle: 'MONTHLY' });
+    const after = await insights.read({ user: finance } as any);
+    assert.equal(after.payments!.months.length, 12);
+    assert.equal(Math.round(after.payments!.total - before.payments!.total), 99000000);
+    assert.equal(after.dearest![0]!.yearly, 99000000);
+    assert.deepEqual(after.vendors!.find((v) => v.label === vendor), { label: vendor, yearly: 99000000, count: 1 });
+    assert.equal(after.seats!.seats - before.seats!.seats, 3);
+    for (const key of ['cost', 'renewal', 'vendor'] as const) assert.equal(after.missing[key]! - before.missing[key]!, 1, key);
+    assert.equal(after.billed!.length, 12);
+    // Executives see the plans but not the invoices; people without the page see nothing.
+    const executive = await insights.read({ user: person(['EXECUTIVE']) } as any);
+    assert.deepEqual([executive.billed, executive.invoices], [null, null]);
+    await assert.rejects(insights.read({ user: admMember } as any), /permission/i);
+    assert.deepEqual(groupPlans([{ v: 'Zoho ', yearly: 5 }, { v: 'zoho', yearly: 7 }, { v: null, yearly: null }], (x) => x.v), [
+      { label: 'Zoho', yearly: 12, count: 2 },
+      { label: null, yearly: 0, count: 1 },
+    ]);
   });
 });

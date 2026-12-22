@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAction } from '../hooks';
 import { can, useSession } from '../session';
-import type { Asset } from '../types';
+import type { Asset, User } from '../types';
 import { useReferences } from './References';
 import {
   Checkbox,
@@ -141,6 +141,11 @@ export function AssetTransferPanel({ asset }: { asset: Asset }) {
       )}
     </Panel>
   );
+}
+
+/** People who move assets, and team leads and Super Admin, who answer transfers. */
+export function canOpenTransfers(user: User | null | undefined) {
+  return !!user && (can(user, 'asset.edit') || can(user, 'approvals.act') || can(user, 'system.admin'));
 }
 
 /** /transfers: incoming and outgoing team transfer requests. */

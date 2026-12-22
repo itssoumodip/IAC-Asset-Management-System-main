@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAction } from '../hooks';
 import type { User } from '../types';
-import { Empty, ErrorNotice, Loading, buttonClass, displayDate, inputClass } from './ui';
+import { Empty, ErrorNotice, Loading, PageTitle, buttonClass, displayDate, inputClass } from './ui';
 
 type ChangeRequest = {
   id: string;
@@ -29,10 +29,19 @@ function displayField(field: string) {
 }
 
 /**
- * Asset edits waiting for the role that owns the changed field. Shown as the "Asset edits" tab of
- * the Approvals page (it used to be a separate "Change approvals" page).
+ * /admin/change-requests: asset edits waiting for the role that owns the changed field. The menu
+ * links here only while something is waiting.
  */
-export function AssetEditApprovals() {
+export function AssetEditsPage() {
+  return (
+    <>
+      <PageTitle eyebrow="ASSETS" title="Asset edits" description="Edits to protected fields that need your decision." />
+      <AssetEditApprovals />
+    </>
+  );
+}
+
+function AssetEditApprovals() {
   const query = useQuery({
     queryKey: ['asset-change-requests'],
     queryFn: ({ signal }) => api<ChangeRequest[]>('/asset-change-requests', { signal }),

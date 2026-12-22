@@ -225,7 +225,6 @@ export const PORTAL_PAGES: PortalPage[] = [
     [...keysOf('person'), 'category', 'assetType', 'description', 'manufacturer', 'model', 'serialNumber', 'departmentId', 'status', 'warrantyExpiry', 'purchaseCost'],
     'The list and a person’s page. Everyone always sees their own page in full.'),
   page('Assets', 'vendors', 'Vendors', keysOf('vendor'), 'The list, a vendor’s page and its add/edit form.'),
-  page('Assets', 'approvals', 'Approvals', []),
   page('Assets', 'transfers', 'Transfers', []),
   page('Assets', 'labels', 'Print labels',
     ['category', 'assetType', 'description', 'manufacturer', 'model', 'serialNumber', 'departmentId', 'locationId', 'owningTeamId', 'status', 'lastLabelPrintedAt']),

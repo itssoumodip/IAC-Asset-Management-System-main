@@ -66,6 +66,7 @@ function ticketExportRow(ticket: Ticket) {
   );
 }
 export function TicketList() {
+  const navigate = useNavigate();
   const refs = useReferences();
   const { user } = useSession();
   const staff = isStaff(user);
@@ -290,7 +291,15 @@ export function TicketList() {
               </thead>
               <tbody>
                 {items.map((ticket) => (
-                  <tr key={ticket.id}>
+                  <tr
+                    key={ticket.id}
+                    className="cursor-pointer"
+                    onClick={(event) => {
+                      // Links and selected text inside the row keep their own behaviour.
+                      if ((event.target as HTMLElement).closest('a,button') || window.getSelection()?.toString()) return;
+                      navigate(`/tickets/${ticket.id}`);
+                    }}
+                  >
                     <td>
                       <Link className="asset-code" to={`/tickets/${ticket.id}`}>
                         #{ticket.ticketNumber}

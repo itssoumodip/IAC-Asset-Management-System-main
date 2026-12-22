@@ -24,7 +24,7 @@ import { Locations } from './components/Locations';
 import { Categories } from './components/Categories';
 import { MyAssets } from './components/MyAssets';
 import { Requests } from './components/Requests';
-import { Approvals, canOpenApprovals } from './components/Approvals';
+import { AssetEditsPage, canReviewAssetEdits } from './components/ChangeRequests';
 import { MenuCount, usePending, waitingByPage } from './components/WaitingOnYou';
 import { Inventory } from './components/Inventory';
 import { Empty, ErrorNotice, Field, Loading, Avatar, cx, useCardTableLabels } from './components/ui';
@@ -36,7 +36,7 @@ import { ManagementReport } from './components/ManagementReport';
 import { ReportAssetsPage } from './components/ReportAssets';
 import { DepreciationSettings } from './components/DepreciationSettings';
 import { Store } from './components/Store';
-import { TeamTransfers } from './components/TeamTransfers';
+import { TeamTransfers, canOpenTransfers } from './components/TeamTransfers';
 import { Maintenance } from './components/Maintenance';
 import { Verification } from './components/Verification';
 import { Directory } from './components/Directory';
@@ -62,6 +62,13 @@ import { useAction } from './hooks';
 import { IMPORT_TOOLS_ENABLED } from './components/DataTransfer';
 import { greeting, todayLabel } from './executive';
 import type { Action, User } from './types';
+/** Old /approvals links (emails, notifications, bookmarks) open the page that took over that tab. */
+function ApprovalsMoved() {
+  const tab = new URLSearchParams(useLocation().search).get('tab');
+  const to = tab === 'transfers' ? '/transfers' : tab === 'asset-edits' ? '/admin/change-requests' : '/requests?tab=approve';
+  return <Navigate to={to} replace />;
+}
+
 function Guard({
   action,
   anyOf,
@@ -597,15 +604,14 @@ function Shell() {
                 Vendors
               </SideLink>
             )}
-            {/* One page for every decision: requests and transfers (team leads, Super Admin) and
-                edits to protected asset fields (the role that owns the field). */}
-            {canOpenApprovals(user) && (
-              <SideLink to="/approvals" count={waiting['/approvals']} icon="approvals">
-                Approvals
+            {/* Rare: an edit to a protected field waiting for the role that owns it. Only then is there a link. */}
+            {canReviewAssetEdits(user) && !!waiting['/admin/change-requests'] && (
+              <SideLink to="/admin/change-requests" count={waiting['/admin/change-requests']} icon="approvals">
+                Asset edits
               </SideLink>
             )}
-            {(can(user, 'asset.edit') || can(user, 'system.admin')) && (
-              <SideLink to="/transfers" icon="transfers">
+            {canOpenTransfers(user) && (
+              <SideLink to="/transfers" count={waiting['/transfers']} icon="transfers">
                 Transfers
               </SideLink>
             )}
@@ -1076,7 +1082,11 @@ export function App() {
             <Route path="/profile" element={<Profile />} />
             <Route path="/notifications" element={<NotificationsPage />} />
             {/* Store, Auditor and Technician review edits to fields they own; the API scopes by role. */}
-            <Route path="/admin/change-requests" element={<Navigate to="/approvals?tab=asset-edits" replace />} />
+            <Route element={<Guard allow={canReviewAssetEdits} />}>
+              <Route path="/admin/change-requests" element={<AssetEditsPage />} />
+            </Route>
+            {/* The Approvals page was merged into Requests and Transfers; old links still work. */}
+            <Route path="/approvals" element={<ApprovalsMoved />} />
             <Route path="/install" element={<InstallAppPage />} />
             <Route element={<Guard action="announcement.send" />}>
               <Route path="/admin/announcements" element={<PushAnnouncements />} />
@@ -1178,9 +1188,6 @@ export function App() {
               <Route path="/admin/directory" element={<Directory />} />
               <Route path="/admin/users" element={<UserAdmin />} />
               <Route path="/admin/audit" element={<AuditView />} />
-            </Route>
-            <Route element={<Guard allow={canOpenApprovals} />}>
-              <Route path="/approvals" element={<Approvals />} />
             </Route>
             <Route element={<Guard action="asset.view_all" />}>
               <Route path="/locations" element={<Locations />} />

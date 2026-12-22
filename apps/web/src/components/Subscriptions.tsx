@@ -132,7 +132,7 @@ interface SubscriptionDetailData extends Subscription {
   canViewInvoices?: boolean;
   lockedFields?: string[];
 }
-interface SubscriptionSummary {
+export interface SubscriptionSummary {
   live: number;
   trials: number;
   monthlySpend: number | null; // null when Field permissions hide cost
@@ -147,7 +147,7 @@ interface SubscriptionSummary {
   byCategory: { label: string; count: number; monthly: number }[];
   months: { month: string; renewals: number; cost: number }[];
   upcoming: { id: string; name: string; vendor: string | null; renewalDate: string; days: number; cost: number | null; costInr: number | null; currency: string; autoRenew: boolean }[];
-  topPeople: { userId: string; name: string; hasPhoto: boolean; count: number; monthlyShare: number }[];
+  topPeople: { userId: string; name: string; hasPhoto: boolean; count: number; monthlyShare: number | null }[];
 }
 
 const CYCLE_LABEL: Record<Cycle, string> = {

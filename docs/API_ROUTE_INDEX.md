@@ -206,6 +206,7 @@ Generated from NestJS controller and HTTP method decorators in `apps/api/src`. P
 | role-field.ts | PUT | /api/v1/admin/roles/fields |
 | scan.ts | GET | /api/v1/scan/:assetCode |
 | scan.ts | GET | /api/v1/scan/:assetCode/photo |
+| spend-insights.ts | GET | /api/v1/dashboard/spend |
 | store.ts | GET | /api/v1/store |
 | store.ts | POST | /api/v1/store/receive |
 | store.ts | POST | /api/v1/store/issue |
@@ -213,6 +214,7 @@ Generated from NestJS controller and HTTP method decorators in `apps/api/src`. P
 | store.ts | POST | /api/v1/store/returns/:assignmentId/receive |
 | store.ts | GET | /api/v1/store/summary |
 | store.ts | GET | /api/v1/store/activity |
+| subscription-insights.ts | GET | /api/v1/subscription-insights |
 | subscription-invoices.ts | GET | /api/v1/subscriptions/:id/invoices |
 | subscription-invoices.ts | POST | /api/v1/subscriptions/:id/invoices |
 | subscription-invoices.ts | GET | /api/v1/finance/subscription-invoices/missing |
@@ -266,4 +268,4 @@ Generated from NestJS controller and HTTP method decorators in `apps/api/src`. P
 | zoho.ts | POST | /api/v1/directory/unlink |
 | zoho.ts | GET | /api/v1/users/:id/photo |
 
-261 registered method/path pairs from 254 source HTTP decorators; multi-path decorators are expanded into separate rows.
+263 registered method/path pairs from 256 source HTTP decorators; multi-path decorators are expanded into separate rows.

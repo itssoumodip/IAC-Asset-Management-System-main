@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import {
   Badge,
@@ -103,6 +103,7 @@ export function WarrantyExpiry() {
 }
 
 export function TicketResponseTimes() {
+  const navigate = useNavigate();
   const query = useQuery({
     queryKey: ['ticket-response-times'],
     queryFn: ({ signal }) =>
@@ -137,7 +138,15 @@ export function TicketResponseTimes() {
               </thead>
               <tbody>
                 {query.data.items.map((row) => (
-                  <tr key={row.id}>
+                  <tr
+                    key={row.id}
+                    className="cursor-pointer"
+                    onClick={(event) => {
+                      // Links and selected text inside the row keep their own behaviour.
+                      if ((event.target as HTMLElement).closest('a,button') || window.getSelection()?.toString()) return;
+                      navigate(`/tickets/${row.id}`);
+                    }}
+                  >
                     <td>
                       <Link to={`/tickets/${row.id}`} className="mono">
                         #{row.ticketNumber}

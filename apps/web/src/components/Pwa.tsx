@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { api } from '../api';
+import { IosInstallGuide } from './IosInstallGuide';
 import { PageTitle, Panel, buttonClass, cx, noticeClass } from './ui';
 
 type InstallPromptEvent = Event & { prompt(): Promise<void> };
@@ -42,11 +43,19 @@ function useInstall() {
     },
     () => installPrompt,
   );
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [ios] = useState(() => installPlatform() === 'ios');
   return {
-    offered: !!event,
+    /** The browser can install directly, or this is an iPhone or iPad, where a guide shows the taps. */
+    offered: !!event || ios,
+    guide: guideOpen ? <IosInstallGuide onClose={() => setGuideOpen(false)} /> : null,
     installed: justInstalled || isStandalone(),
     /** False when the browser has no direct install. A prompt works once, so it is dropped after use. */
     install: async () => {
+      if (!event && ios) {
+        setGuideOpen(true);
+        return true;
+      }
       if (!event) return false;
       setInstallPrompt(null);
       return event.prompt().then(
@@ -107,18 +116,21 @@ const installIcon = (
 
 /** Laptop header: shown only while the browser offers a direct install. */
 export function InstallHeaderButton() {
-  const { offered, installed, install } = useInstall();
+  const { offered, installed, install, guide } = useInstall();
   if (!offered || installed) return null;
   return (
+    <>
+    {guide}
     <button
       type="button"
-      className={cx(buttonClass('secondary', 'sm'), 'max-[900px]:hidden')}
+      className={cx(buttonClass('secondary', 'sm'), 'max-[1199px]:hidden')}
       title="Install IAC Assets as an app on this device"
       onClick={() => void install()}
     >
       {installIcon}
       Install app
     </button>
+    </>
   );
 }
 
@@ -126,7 +138,7 @@ const INSTALL_BAR_KEY = 'iac-install-bar-closed';
 
 /** Phones: a slim bar above the page, until the app is installed or the bar is closed. */
 export function InstallBar() {
-  const { offered, installed, install } = useInstall();
+  const { offered, installed, install, guide } = useInstall();
   const [closed, setClosed] = useState(() => {
     try {
       return localStorage.getItem(INSTALL_BAR_KEY) === '1';
@@ -134,22 +146,19 @@ export function InstallBar() {
       return false;
     }
   });
-  // Apple allows no direct install, so an iPhone gets the two taps to make instead of a button.
-  const [ios] = useState(() => installPlatform() === 'ios');
   const { pathname } = useLocation();
-  if (pathname === '/install' || closed || installed || (!offered && !ios)) return null;
+  if (pathname === '/install' || closed || installed || !offered) return null;
   return (
-    <div className="mb-4 flex items-center gap-3 rounded-xl border border-gray-200 bg-white py-1.5 pr-1.5 pl-3 min-[901px]:hidden print:hidden">
+    <div className="mb-4 flex items-center gap-3 rounded-xl border border-gray-200 bg-white py-1.5 pr-1.5 pl-3 min-[1200px]:hidden print:hidden">
+      {guide}
       <img src="/pwa-192.png" alt="" className="size-9 shrink-0 rounded-lg" />
       <p className="m-0 min-w-0 flex-1 text-xs text-gray-500">
         <span className="block text-sm font-medium text-navy-900">Install the app</span>
-        {ios ? 'In Safari tap Share, then Add to Home Screen' : 'Opens in one tap'}
+        Opens in one tap
       </p>
-      {offered ? (
-        <button type="button" className={buttonClass('primary', 'sm')} onClick={() => void install()}>
-          Install
-        </button>
-      ) : null}
+      <button type="button" className={buttonClass('primary', 'sm')} onClick={() => void install()}>
+        Install
+      </button>
       <button
         type="button"
         className="grid size-9 shrink-0 place-items-center rounded-lg text-gray-500 hover:bg-gray-100"
@@ -173,7 +182,7 @@ export function InstallBar() {
 
 /** The Install page's button. */
 function InstallButton({ onUnavailable }: { onUnavailable: () => void }) {
-  const { installed, install } = useInstall();
+  const { installed, install, guide } = useInstall();
   if (installed)
     return (
       <p className={noticeClass('success')} role="status">
@@ -181,6 +190,8 @@ function InstallButton({ onUnavailable }: { onUnavailable: () => void }) {
       </p>
     );
   return (
+    <>
+    {guide}
     <button
       type="button"
       className={cx(buttonClass(), 'max-[650px]:w-full')}
@@ -191,6 +202,7 @@ function InstallButton({ onUnavailable }: { onUnavailable: () => void }) {
       {installIcon}
       Install app
     </button>
+    </>
   );
 }
 
@@ -426,7 +438,11 @@ export function InstallAppPage() {
               {installHint}
             </p>
           ) : null}
-          <p className="mt-3 mb-0 text-sm text-gray-500">Your browser asks you to confirm, then the app opens from your home screen or desktop.</p>
+          <p className="mt-3 mb-0 text-sm text-gray-500">
+            {platform === 'ios'
+              ? 'Shows you the three taps that put the app on your home screen.'
+              : 'Your browser asks you to confirm, then the app opens from your home screen or desktop.'}
+          </p>
         </Panel>
         <Panel title="Notifications on this device" className="install-guide-card">
           <p className="muted">

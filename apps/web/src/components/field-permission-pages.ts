@@ -1,9 +1,9 @@
 import { can } from '../session';
 import type { RoleAccessPreview, User } from '../types';
-import { canOpenApprovals } from './Approvals';
 import { canSeeInsurance, canSeeWarranty } from './AssetCare';
 import { canBrowsePeople } from './People';
 import { IT_TEAM_ID, canViewSubscriptions } from './Subscriptions';
+import { canOpenTransfers } from './TeamTransfers';
 import { canViewVendors } from './Vendors';
 
 /**
@@ -20,9 +20,7 @@ const OPENS: Record<string, (user: User) => boolean> = {
   subscriptions: (u) => canViewSubscriptions(u),
   people: (u) => canBrowsePeople(u),
   vendors: (u) => canViewVendors(u),
-  // Includes the Asset edits tab, which replaced the separate Change approvals page.
-  approvals: (u) => canOpenApprovals(u),
-  transfers: (u) => can(u, 'asset.edit') || can(u, 'system.admin'),
+  transfers: (u) => canOpenTransfers(u),
   labels: (u) => can(u, 'asset.label'),
   inventory: (u) => can(u, 'system.admin') || can(u, 'store.operations'),
   store: (u) => can(u, 'store.operations'),

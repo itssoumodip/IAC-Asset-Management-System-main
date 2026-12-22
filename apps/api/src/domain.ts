@@ -43,12 +43,13 @@ export class DomainService extends ImportDomain {
     const assetValues: any[] = [];
     const assetWhere = `${assetScope(req.user, assetValues)} AND a.removed_at IS NULL`;
     const [assets] = await this.db.query(
-      `SELECT count(*)::int AS total,count(*) FILTER(WHERE a.status IN ('Assigned','In Use'))::int AS assigned,count(*) FILTER(WHERE a.status='In Store')::int AS in_store,count(*) FILTER(WHERE a.warranty_expiry BETWEEN (now() AT TIME ZONE 'Asia/Kolkata')::date AND (now() AT TIME ZONE 'Asia/Kolkata')::date+30)::int AS warranty_expiring,count(*) FILTER(WHERE a.warranty_expiry IS NULL)::int AS unknown_warranty,count(*) FILTER(WHERE a.amc_applies AND a.amc_expiry IS NULL)::int AS unknown_amc${can(req.user, 'asset.view_private') ? ',count(*) FILTER(WHERE a.finance_pending)::int AS finance_pending' : ''} FROM assets a WHERE ${assetWhere}`,
+      // Pieces, as on every dashboard (61 chairs under one Asset ID count 61); records = Asset IDs.
+      `SELECT coalesce(sum(a.pieces),0)::int AS total,count(*)::int AS records,coalesce(sum(a.pieces) FILTER(WHERE a.status IN ('Assigned','In Use')),0)::int AS assigned,coalesce(sum(a.pieces) FILTER(WHERE a.status='In Store'),0)::int AS in_store,coalesce(sum(a.pieces) FILTER(WHERE a.warranty_expiry BETWEEN (now() AT TIME ZONE 'Asia/Kolkata')::date AND (now() AT TIME ZONE 'Asia/Kolkata')::date+30),0)::int AS warranty_expiring,coalesce(sum(a.pieces) FILTER(WHERE a.warranty_expiry IS NULL),0)::int AS unknown_warranty,coalesce(sum(a.pieces) FILTER(WHERE a.amc_applies AND a.amc_expiry IS NULL),0)::int AS unknown_amc${can(req.user, 'asset.view_private') ? ',count(*) FILTER(WHERE a.finance_pending)::int AS finance_pending' : ''} FROM assets a WHERE ${assetWhere}`,
       assetValues,
     );
     const pendingValues: any[] = [req.user.id];
     const [{ pending }] = await this.db.query(
-      `SELECT count(*)::int AS pending FROM assignments WHERE ended_at IS NULL AND acknowledgement='PENDING' ${can(req.user, 'asset.view_all') ? '' : 'AND user_id=$1'}`,
+      `SELECT coalesce(sum(a.pieces),0)::int AS pending FROM assignments s JOIN assets a ON a.id=s.asset_id WHERE s.ended_at IS NULL AND s.acknowledgement='PENDING' ${can(req.user, 'asset.view_all') ? '' : 'AND s.user_id=$1'}`,
       can(req.user, 'asset.view_all') ? [] : pendingValues,
     );
     const ticketValues: any[] = [];
@@ -68,6 +69,7 @@ export class DomainService extends ImportDomain {
       role: primaryRole(req.user),
       assets: {
         total: assets.total,
+        records: assets.records,
         assigned: assets.assigned,
         inStore: assets.in_store,
         pendingAcknowledgements: pending,

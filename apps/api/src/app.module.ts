@@ -16,6 +16,8 @@ import { FieldPermissionController, FieldPermissionService } from './field-permi
 import { LabelController, LabelService } from './labels';
 import { DataTransferController, DataTransferService } from './data-transfers';
 import { AdminDashboardController, AdminDashboardService } from './admin-dashboard';
+import { SpendInsightsController, SpendInsightsService } from './spend-insights';
+import { SubscriptionInsightsController, SubscriptionInsightsService } from './subscription-insights';
 import { ExecutiveDashboardController, ExecutiveDashboardService } from './executive-dashboard';
 import { RoleFieldController, RoleFieldService } from './role-field';
 import { LocationsController, LocationsService } from './locations';
@@ -67,6 +69,8 @@ import {
     LabelController,
     DataTransferController,
     AdminDashboardController,
+    SpendInsightsController,
+    SubscriptionInsightsController,
     ExecutiveDashboardController,
     RoleFieldController,
     LocationsController,
@@ -117,6 +121,8 @@ import {
     LabelService,
     DataTransferService,
     AdminDashboardService,
+    SpendInsightsService,
+    SubscriptionInsightsService,
     ExecutiveDashboardService,
     RoleFieldService,
     LocationsService,

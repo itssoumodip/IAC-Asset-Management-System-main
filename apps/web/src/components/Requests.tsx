@@ -474,7 +474,7 @@ function MyRequests({ onOpen }: { onOpen: (id: string) => void }) {
   );
 }
 
-function ToApprove({ onOpen }: { onOpen: (id: string) => void }) {
+function ToApprove({ onOpen, team, teamWaiting }: { onOpen: (id: string) => void; team: boolean; teamWaiting: number }) {
   const inbox = useQuery({
     queryKey: ['request-inbox'],
     queryFn: ({ signal }) => api<RequestList & { sentBack?: RequestSummary[] }>('/requests/inbox', { signal }),
@@ -484,12 +484,15 @@ function ToApprove({ onOpen }: { onOpen: (id: string) => void }) {
   return (
     <div className="flex flex-col gap-6">
       <ErrorNotice error={inbox.error} retry={() => void inbox.refetch()} />
-      <RequestCards
-        list={inbox.data}
-        showRequester
-        onOpen={onOpen}
-        empty={<Empty title="Nothing to approve">Requests from people who report to you, or that need your approval, appear here.</Empty>}
-      />
+      {inbox.data?.items.length || !teamWaiting ? (
+        <RequestCards
+          list={inbox.data}
+          showRequester
+          onOpen={onOpen}
+          empty={<Empty title="Nothing to approve">Requests from people who report to you, or that need your approval, appear here.</Empty>}
+        />
+      ) : null}
+      {team ? <TeamRequests onOpen={onOpen} part="decide" /> : null}
       {sentBack.length && inbox.data ? (
         <section aria-labelledby="req-sent-back">
           <h2 id="req-sent-back" className="mb-1 flex items-center gap-2 text-sm font-semibold text-navy-900">
@@ -1099,10 +1102,15 @@ function HandOverDrawer({ line, onClose, onDone }: { line: QueueLine; onClose: (
   );
 }
 
-function TeamRequests({ onOpen }: { onOpen: (id: string) => void }) {
+type TeamQueue = { toDecide: (QueueLine | { kind: 'APPROVAL' })[]; toFulfil: QueueLine[] };
+const decidableLines = (queue: TeamQueue | undefined) =>
+  (queue?.toDecide ?? []).filter((l): l is QueueLine => 'id' in l && l.kind === 'LINE');
+
+/** The team's request lines: `decide` = older ones waiting for the team lead, `fulfil` = approved, to hand over. */
+function TeamRequests({ onOpen, part }: { onOpen: (id: string) => void; part: 'decide' | 'fulfil' }) {
   const queue = useQuery({
     queryKey: ['request-queue'],
-    queryFn: ({ signal }) => api<{ toDecide: (QueueLine | { kind: 'APPROVAL' })[]; toFulfil: QueueLine[] }>('/requests/queue', { signal }),
+    queryFn: ({ signal }) => api<TeamQueue>('/requests/queue', { signal }),
   });
   const act = useAction();
   const { user } = useSession();
@@ -1162,13 +1170,15 @@ function TeamRequests({ onOpen }: { onOpen: (id: string) => void }) {
       <div className="flex flex-wrap items-center gap-2 sm:justify-end">{actions}</div>
     </li>
   );
+  const toDecide = decidableLines(queue.data);
+  if (part === 'decide' && !toDecide.length && !queue.error) return null;
   if (queue.isPending) return <Loading label="Loading team requests…" />;
-  const toDecide = (queue.data?.toDecide ?? []).filter((l): l is QueueLine => l.kind === 'LINE');
   const toFulfil = queue.data?.toFulfil ?? [];
   return (
     <div className="flex flex-col gap-6">
       {reasonDialog}
       <ErrorNotice error={queue.error ?? act.error} />
+      {part === 'fulfil' ? (
       <Panel title={`Approved, to hand over${toFulfil.length ? ` · ${toFulfil.length}` : ''}`}>
         {toFulfil.length ? (
           <ul className="divide-y divide-gray-100">
@@ -1200,8 +1210,9 @@ function TeamRequests({ onOpen }: { onOpen: (id: string) => void }) {
           store, assigns it to the requester and closes the line. Items marked To buy need to be purchased first.
         </p>
       </Panel>
-      {toDecide.length ? (
-        <Panel title={`Older requests waiting for the team lead · ${toDecide.length}`}>
+      ) : null}
+      {part === 'decide' && toDecide.length ? (
+        <Panel title={`Items waiting for the team lead · ${toDecide.length}`}>
           <ul className="divide-y divide-gray-100">
             {toDecide.map((line) =>
               row(
@@ -1374,7 +1385,14 @@ export function Requests() {
     queryKey: ['request-inbox'],
     queryFn: ({ signal }) => api<RequestList>('/requests/inbox', { signal }),
   });
-  const waiting = inbox.data?.items.length ?? 0;
+  // Older items the team lead decides sit in the same list, so every decision is in one place.
+  const queue = useQuery({
+    queryKey: ['request-queue'],
+    enabled: team,
+    queryFn: ({ signal }) => api<TeamQueue>('/requests/queue', { signal }),
+  });
+  const teamWaiting = decidableLines(queue.data).length;
+  const waiting = (inbox.data?.items.length ?? 0) + teamWaiting;
   const tabs: { key: Tab; label: string; badge?: number }[] = [
     { key: 'new', label: 'New request' },
     { key: 'mine', label: 'My requests' },
@@ -1410,8 +1428,8 @@ export function Requests() {
         <div>
           {tab === 'new' ? <NewRequest onSent={() => undefined} /> : null}
           {tab === 'mine' ? <MyRequests onOpen={openRequest} /> : null}
-          {tab === 'approve' ? <ToApprove onOpen={openRequest} /> : null}
-          {tab === 'team' ? <TeamRequests onOpen={openRequest} /> : null}
+          {tab === 'approve' ? <ToApprove onOpen={openRequest} team={team} teamWaiting={teamWaiting} /> : null}
+          {tab === 'team' ? <TeamRequests onOpen={openRequest} part="fulfil" /> : null}
           {tab === 'all' ? (
             <AllRequests onOpen={openRequest} admin={admin} />
           ) : null}

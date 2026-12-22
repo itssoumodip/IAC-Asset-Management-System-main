@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigationType } from 'react-router-dom';
 import gsap from 'gsap';
-import { GooLoader } from './ui';
+import { GooLoader, cx } from './ui';
 
 /** A page is shown only when all of it has loaded; this is the limit if a request never answers. */
 const MAX_WAIT_MS = 10_000;
@@ -38,6 +38,9 @@ function firstLoads(client: ReturnType<typeof useQueryClient>) {
  * longer than 0.4s, and then always plays whole cycles), then sections slide up, chart
  * bars grow and headline numbers count up. Going back or forward shows the page at once, unanimated.
  *
+ * Sections of a page (`revealKey`) go one step further: the section being left stays on screen until
+ * the next one is ready, so a quick switch never shows an empty page. Only a slow one gets the loader.
+ *
  * Only runs when the page (path) changes; filters and background refreshes update in place.
  * Every inline style GSAP adds is cleared afterwards, so nothing is left that could affect
  * layout or pop-overs. People who ask for reduced motion get the page without animation.
@@ -62,18 +65,26 @@ export function PageReveal({
   const key = revealKey ?? pathname;
   const client = useQueryClient();
   const box = useRef<HTMLDivElement>(null);
-  // The first key is shown without a reveal when onMount is false. Keys are compared (not
-  // "first run" flags) so React's development double-run of effects changes nothing.
-  const firstKey = useRef<string | null>(key);
-  const quiet = (k: string) => !onMount && k === firstKey.current;
-  const [waiting, setWaiting] = useState(!quiet(key));
+  // The key now on screen. It starts as the first one when onMount is false, which is then shown
+  // without a reveal. Keys are compared (not "first run" flags) so React's development double-run
+  // of effects changes nothing.
+  const [settled, setSettled] = useState<string | null>(onMount ? null : key);
+  const quiet = revealKey !== undefined && key === settled;
+  const [waiting, setWaiting] = useState(!quiet);
   const [showLoader, setShowLoader] = useState(false);
+  const onScreen = useRef<{ key: string; children: ReactNode } | null>(null);
+  if (quiet) onScreen.current = { key, children };
+  const leaving = revealKey !== undefined && !quiet && !showLoader ? onScreen.current : null;
 
   // Hide the new page before it paints.
   useLayoutEffect(() => {
     if (!box.current) return;
-    if (quiet(key)) return;
-    firstKey.current = null; // Coming back to the first key later animates like any other.
+    if (quiet) {
+      // Back to the section still on screen before the other one had loaded.
+      setWaiting(false);
+      setShowLoader(false);
+      return;
+    }
     setWaiting(true);
     setShowLoader(false);
     gsap.killTweensOf(box.current.querySelectorAll('*'));
@@ -83,8 +94,7 @@ export function PageReveal({
   // Wait for the page's first data, then reveal.
   useEffect(() => {
     const el = box.current;
-    if (!el) return;
-    if (quiet(key)) return;
+    if (!el || quiet) return;
     const started = performance.now();
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
     let finishTimer: ReturnType<typeof setTimeout> | undefined;
@@ -104,6 +114,7 @@ export function PageReveal({
       unsubscribe();
       setShowLoader(false);
       setWaiting(false);
+      setSettled(key);
       if (returning) gsap.set(el, { clearProps: 'opacity,visibility' });
       else animateIn(el);
     };
@@ -142,13 +153,25 @@ export function PageReveal({
   }, [key, client]);
 
   return (
-    <div className="relative">
+    // Full height while the loader shows, so the page does not shrink and jump.
+    <div className={cx('relative', showLoader && waiting && revealKey !== undefined && 'min-h-screen')}>
+      {leaving ? (
+        <div key={leaving.key} inert>
+          {leaving.children}
+        </div>
+      ) : null}
       {showLoader && waiting ? (
         <div className="absolute inset-x-0 top-0 z-10 flex min-h-[50vh] items-center justify-center" aria-hidden="true">
           <GooLoader size={110} />
         </div>
       ) : null}
-      <div ref={box} aria-busy={waiting || undefined}>
+      {/* The key keeps the section's own elements when it moves from waiting to on screen. */}
+      <div
+        key={revealKey === undefined ? 'page' : key}
+        ref={box}
+        aria-busy={waiting || undefined}
+        className={leaving ? 'absolute inset-x-0 top-0 h-full overflow-hidden' : undefined}
+      >
         {children}
       </div>
     </div>

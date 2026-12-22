@@ -46,8 +46,8 @@ export class ExecutiveDashboardService {
            (SELECT count(*)::int FROM assets WHERE finance_status<>'APPROVED') AS "pendingFinance",
            (SELECT count(DISTINCT g.asset_id)::int FROM assignments g JOIN users u ON u.id=g.user_id
              WHERE g.ended_at IS NULL AND u.left_at IS NOT NULL) AS "leftHoldersWithAssets",
-           (SELECT count(*)::int FROM assets WHERE warranty_expiry BETWEEN ${TODAY} AND ${TODAY}+30) AS "warrantyExpiring30",
-           (SELECT count(*)::int FROM assets WHERE amc_applies AND amc_expiry BETWEEN ${TODAY} AND ${TODAY}+30) AS "amcExpiring30",
+           (SELECT coalesce(sum(pieces),0)::int FROM assets WHERE warranty_expiry BETWEEN ${TODAY} AND ${TODAY}+30) AS "warrantyExpiring30",
+           (SELECT coalesce(sum(pieces),0)::int FROM assets WHERE amc_applies AND amc_expiry BETWEEN ${TODAY} AND ${TODAY}+30) AS "amcExpiring30",
            (SELECT count(*)::int FROM tickets WHERE status<>'COMPLETED' AND priority='HIGH') AS "openHighTickets"`,
       ),
       this.db.query(
@@ -185,8 +185,8 @@ export class ExecutiveDashboardService {
            (SELECT count(*)::int FROM assets a WHERE a.finance_status<>'APPROVED' ${assetFilterAnd}) AS "pendingFinance",
            (SELECT count(DISTINCT g.asset_id)::int FROM assignments g JOIN users u ON u.id=g.user_id JOIN assets a ON a.id=g.asset_id
              WHERE g.ended_at IS NULL AND u.left_at IS NOT NULL ${assetFilterAnd}) AS "leftHoldersWithAssets",
-           (SELECT count(*)::int FROM assets a WHERE a.warranty_expiry BETWEEN ${TODAY} AND ${TODAY}+30 ${assetFilterAnd}) AS "warrantyExpiring30",
-           (SELECT count(*)::int FROM assets a WHERE a.amc_applies AND a.amc_expiry BETWEEN ${TODAY} AND ${TODAY}+30 ${assetFilterAnd}) AS "amcExpiring30"`,
+           (SELECT coalesce(sum(a.pieces),0)::int FROM assets a WHERE a.warranty_expiry BETWEEN ${TODAY} AND ${TODAY}+30 ${assetFilterAnd}) AS "warrantyExpiring30",
+           (SELECT coalesce(sum(a.pieces),0)::int FROM assets a WHERE a.amc_applies AND a.amc_expiry BETWEEN ${TODAY} AND ${TODAY}+30 ${assetFilterAnd}) AS "amcExpiring30"`,
         values,
       ),
       this.db.query(

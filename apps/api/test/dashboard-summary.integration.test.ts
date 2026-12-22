@@ -21,7 +21,7 @@ const letters = () =>
 
 describe('dashboard summary integration', { skip: !connection, concurrency: false }, () => {
   let app: INestApplication, db: Db, base: string;
-  let executive: any, member: any;
+  let executive: any, member: any, auditor: any;
   const teams: { id: string; code: string; prefix: string; n: number }[] = [];
   const get = async (user: any, path: string) => {
     const response = await fetch(`${base}${path}`, {
@@ -99,6 +99,7 @@ describe('dashboard summary integration', { skip: !connection, concurrency: fals
     };
     executive = await user(['EXECUTIVE']);
     member = await user(['TEAM_MEMBER']);
+    auditor = await user(['AUDITOR']);
   });
 
   after(async () => {
@@ -205,5 +206,34 @@ describe('dashboard summary integration', { skip: !connection, concurrency: fals
     assert.ok(body.asOf);
     assert.ok(body.kpis.totalAssets >= 4);
     assert.ok(await stored('ORG'));
+  });
+
+  it('details spend by month, team, supplier and size, and guards single prices', async () => {
+    const t = await team();
+    await asset(t, 'In Store', 900, 'Laptops');
+    await asset(t, 'In Store', 100, 'Chairs');
+    await asset(t, 'In Store', null, 'Chairs');
+    const path = `/dashboard/spend?teamId=${t.id}&fy=2024`;
+    const { status, body } = await get(executive, path);
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.deepEqual([body.totals.spend, body.totals.pieces, body.totals.noInvoice], [1000, 2, 2]);
+    assert.deepEqual([body.year, body.running, body.months.length], [2024, false, 12]);
+    // Bought on 15 June 2024: the third month of the April-to-March year.
+    assert.deepEqual(body.months[2], { month: '2024-06', spend: 1000, lastYear: 0 });
+    assert.equal(body.months.reduce((n: number, m: any) => n + m.spend, 0), body.totals.yearSpend);
+    assert.deepEqual(body.teams.map((r: any) => [r.spend, r.count]), [[1000, 2]]);
+    assert.deepEqual(body.suppliers, [{ label: null, spend: 1000, count: 2 }]);
+    assert.deepEqual(body.biggest.map((b: any) => b.cost), [900, 100]);
+    // The next year has nothing of its own and compares with this one.
+    const next = (await get(executive, `/dashboard/spend?teamId=${t.id}&fy=2025`)).body;
+    assert.equal(next.totals.spend, 0);
+    assert.equal(next.months[2].lastYear, 1000);
+    // All years: the asset without a price is counted as a gap.
+    assert.equal((await get(executive, `/dashboard/spend?teamId=${t.id}`)).body.totals.noCost, 1);
+    // An auditor sees totals, not what each item cost; a team member has no report access.
+    const seen = (await get(auditor, path)).body;
+    assert.equal(seen.totals.spend, 1000);
+    assert.deepEqual([seen.biggest, seen.suppliers, seen.types, seen.brands], [null, null, null, null]);
+    assert.equal((await get(member, path)).status, 403);
   });
 });

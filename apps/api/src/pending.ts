@@ -44,7 +44,7 @@ export const PENDING_KEYS = [
 ] as const;
 export type PendingKey = (typeof PENDING_KEYS)[number];
 
-/** The roles that own protected asset fields and review edits to them (as the Approvals page). */
+/** The roles that own protected asset fields and review edits to them (as the Asset edits page). */
 const EDIT_REVIEWER_ROLES = ['SUPER_ADMIN', 'STORE', 'AUDITOR', 'TECHNICIAN'];
 
 type PendingActor = Pick<Actor, 'id' | 'roles' | 'teams'>;
@@ -76,7 +76,7 @@ export function pendingChecks(actor: PendingActor): Set<PendingKey> {
   if (superAdmin || teams.length) keys.add('request_handover');
   // Requests nobody can approve until an admin reassigns them.
   if (can(actor, 'system.admin')) keys.add('request_held');
-  // Team transfers wait on the receiving team (Approvals → Transfers).
+  // Team transfers wait on the receiving team (Transfers page).
   if (decider && (superAdmin || teams.length)) keys.add('transfers');
   // Disputed handovers: the team that holds custody of the asset sorts them out.
   const custody = teamsFor(actor, 'asset.custody');
@@ -137,11 +137,11 @@ export function pendingHref(key: PendingKey, actor: PendingActor): string {
     case 'request_held':
       return '/requests?tab=all';
     case 'request_lines_decide':
-      return '/approvals?tab=requests';
+      return '/requests?tab=approve';
     case 'transfers':
-      return '/approvals?tab=transfers';
+      return '/transfers';
     case 'asset_edits':
-      return '/approvals?tab=asset-edits';
+      return '/admin/change-requests';
     case 'assets_to_confirm':
     case 'assets_reported':
       return '/my-assets';

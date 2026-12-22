@@ -63,10 +63,12 @@ interface LoginResult {
 }
 export function AccessLayout({ children }: PropsWithChildren) {
   return (
-    <div className="access-layout">
-      <main className="access-content" id="main">
+    // Phones: pinned to the visible screen, so the page itself never scrolls under the browser's
+    // address bar. A form taller than the screen scrolls inside its card.
+    <div className="access-layout max-[650px]:fixed max-[650px]:inset-0 max-[650px]:min-h-0 max-[650px]:overflow-hidden">
+      <main className="access-content max-[650px]:min-h-0" id="main">
         {/* Phones: tighter padding and spacing, and no closing line, so the card stays short. */}
-        <div className="access-sheet sm:-ml-4 max-sm:px-5 max-sm:pt-6 max-sm:pb-4">
+        <div className="access-sheet overscroll-contain sm:-ml-4 max-sm:px-5 max-sm:pt-6 max-sm:pb-4">
           <Link to="/login" className="access-brand max-sm:mb-4 max-sm:gap-0.5">
             <img
               className="access-logo max-sm:mb-1 max-sm:h-11 max-sm:w-11"

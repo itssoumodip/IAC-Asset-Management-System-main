@@ -332,7 +332,7 @@ export function page(
   rows: any[],
   limit: number,
   fields: string[],
-): { items: any[]; nextCursor: string | null; totalCount?: number } {
+): { items: any[]; nextCursor: string | null; totalCount?: number; totalPieces?: number } {
   const hasMore = rows.length > limit;
   const items = rows.slice(0, limit);
   const last = items.at(-1);

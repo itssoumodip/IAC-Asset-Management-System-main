@@ -81,9 +81,16 @@ describe('asset quantity and room-kept In Use', { skip: !connection, concurrency
   });
 
   it('records a batch with its quantity and unit', async () => {
+    const before: any = await domain.dashboard(req(admin));
     const asset: any = await domain.createAsset(req(admin), base(refs.ROOM_TYPE, { quantity: 61, quantityUnit: 'pcs' }));
     assert.equal(asset.quantity, 61);
     assert.equal(asset.quantityUnit, 'pcs');
+    // The catalog's cards and its total count pieces, as the dashboards do, and say how many records hold them.
+    const after: any = await domain.dashboard(req(admin));
+    assert.deepEqual([after.assets.total - before.assets.total, after.assets.records - before.assets.records], [61, 1]);
+    assert.equal(after.unknownCounts.warrantyExpiry - before.unknownCounts.warrantyExpiry, 61, 'no warranty date on any of them');
+    const listed: any = await domain.assets(req(admin), { asset: asset.assetCode });
+    assert.deepEqual([listed.totalPieces, listed.totalCount], [61, 1]);
     const single: any = await domain.createAsset(req(admin), base(refs.PERSONAL_TYPE));
     assert.equal(single.quantity, 1);
   });

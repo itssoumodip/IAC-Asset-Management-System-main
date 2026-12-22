@@ -69,7 +69,7 @@ export class CategoriesService {
         `SELECT at.asset_type_code AS "assetTypeCode", at.category_code AS "categoryCode",
                 at.requires_custodian AS "requiresCustodian", at.owning_team_id AS "owningTeamId",
                 at.handling_team_id AS "handlingTeamId", coalesce(rv.label, at.asset_type_code) AS label,
-                (SELECT count(*)::int FROM assets a WHERE a.asset_type = at.asset_type_code AND a.removed_at IS NULL) AS "assetCount"
+                (SELECT coalesce(sum(a.pieces),0)::int FROM assets a WHERE a.asset_type = at.asset_type_code AND a.removed_at IS NULL) AS "assetCount"
          FROM asset_type_policies at
          LEFT JOIN reference_values rv ON rv.kind = 'ASSET_TYPE' AND rv.code = at.asset_type_code
         WHERE coalesce(rv.active, true)
@@ -357,11 +357,11 @@ export class CategoryService {
               coalesce((SELECT jsonb_agg(jsonb_build_object(
                 'code',rv.code,'label',rv.label,'active',rv.active,
                 'requiresCustodian',atp.requires_custodian,
-                'assetCount',(SELECT count(*)::int FROM assets a WHERE a.asset_type=rv.code AND a.category=p.category_code)))
+                'assetCount',(SELECT coalesce(sum(a.pieces),0)::int FROM assets a WHERE a.asset_type=rv.code AND a.category=p.category_code)))
                 FROM asset_type_policies atp
                 JOIN reference_values rv ON rv.kind='ASSET_TYPE' AND rv.code=atp.asset_type_code
                 WHERE atp.category_code=p.category_code),'[]') AS subcategories,
-              (SELECT count(*)::int FROM assets a WHERE a.category=p.category_code) AS asset_count
+              (SELECT coalesce(sum(a.pieces),0)::int FROM assets a WHERE a.category=p.category_code) AS asset_count
        FROM category_policies p LEFT JOIN category_teams ct USING(category_code)
        GROUP BY p.category_code,p.handling_team_id,p.version
        ORDER BY p.category_code`,

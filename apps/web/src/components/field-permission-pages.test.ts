@@ -86,7 +86,7 @@ describe('pages a role opens', () => {
     const lead = preview(['EMPLOYEE'], ['asset.view_all', 'approvals.act', 'ticket.work', 'announcement.send'],
       [{ teamId: 'own-team', teamCode: 'TEAM', level: 'LEAD' }], ['asset.edit', 'asset.label']);
     const pages = opened(lead);
-    expect(pages).toEqual(expect.arrayContaining(['approvals', 'warranty', 'insurance', 'transfers', 'labels', 'catalog']));
+    expect(pages).toEqual(expect.arrayContaining(['warranty', 'insurance', 'transfers', 'labels', 'catalog']));
     expect(pages).not.toContain('finance');
   });
 });

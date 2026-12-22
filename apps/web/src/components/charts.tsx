@@ -210,6 +210,8 @@ export function ColumnChart({
   // Many columns (12 months, say) in a narrow card: tighter gaps, values only on the highlighted
   // columns, and every other label, so nothing is cut to "J…" on a phone (container query).
   const dense = items.length > 7;
+  // A value such as ₹45,000 is wider than a twelfth of a half-width card.
+  const valuesFrom = items.length > 9 ? 'hidden @3xl:inline' : 'hidden @lg:inline';
   return (
     <div className="@container">
       <div
@@ -224,7 +226,7 @@ export function ColumnChart({
       >
         {items.map((item, index) => {
           const columnClass =
-            'relative flex h-full flex-1 flex-col items-center justify-end no-underline';
+            'relative flex h-full min-w-0 flex-1 flex-col items-center justify-end no-underline';
           const hoverProps = {
             onMouseEnter: () => setHover(index),
             onMouseLeave: () => setHover(null),
@@ -236,7 +238,7 @@ export function ColumnChart({
                   'mb-1 text-[11px] whitespace-nowrap tabular-nums',
                   hover === index || item.selected || index === items.length - 1
                     ? 'font-medium text-gray-700'
-                    : cx('text-gray-400', dense && 'hidden @lg:inline'),
+                    : cx('text-gray-400', dense && valuesFrom),
                 )}
               >
                 {shortFormat(item.value)}
@@ -514,11 +516,16 @@ export function PairedColumnChart({
   series,
   xLabel,
   empty = 'No activity yet',
+  format = (n) => n.toLocaleString('en-IN'),
+  period = 'week',
 }: {
   points: { key: string; label: string; a: number; b: number }[];
   series: [string, string];
   xLabel: (key: string) => string;
   empty?: string;
+  format?: (value: number) => string;
+  /** What one pair of columns covers, for screen readers. */
+  period?: string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   if (!points.some((p) => p.a || p.b)) return <EmptyChart>{empty}</EmptyChart>;
@@ -527,7 +534,7 @@ export function PairedColumnChart({
   const magnitude = 10 ** Math.floor(Math.log10(max));
   const niceMax = [1, 2, 4, 5, 10].map((m) => m * magnitude).find((v) => v >= max)!;
   const ticks = niceMax % 2 === 0 ? [niceMax, niceMax / 2, 0] : [niceMax, 0];
-  const tickLabels = ticks.map((value) => ({ value, label: value.toLocaleString('en-IN') }));
+  const tickLabels = ticks.map((value) => ({ value, label: format(value) }));
   const axisWidth = Math.max(24, ...tickLabels.map(({ label }) => label.length * 6));
   const top = (v: number) => `${(1 - v / niceMax) * 100}%`;
   const height = (v: number) => (v ? `${Math.max(2, (v / niceMax) * 100)}%` : '0%');
@@ -542,7 +549,7 @@ export function PairedColumnChart({
             <span className={cx('size-2.5 rounded-sm', swatches[i])} aria-hidden="true" />
             {name}
             <span className="font-medium text-gray-900 tabular-nums">
-              {totals[i]!.toLocaleString('en-IN')}
+              {format(totals[i]!)}
             </span>
           </span>
         ))}
@@ -565,7 +572,7 @@ export function PairedColumnChart({
         <div
           className="relative h-44 min-w-0 flex-1 border-b border-gray-200"
           role="img"
-          aria-label={`${series[0]} and ${series[1]} per week. Total ${series[0].toLowerCase()} ${totals[0]}, ${series[1].toLowerCase()} ${totals[1]}.`}
+          aria-label={`${series[0]} and ${series[1]} per ${period}. Total ${series[0].toLowerCase()} ${format(totals[0]!)}, ${series[1].toLowerCase()} ${format(totals[1]!)}.`}
           onMouseLeave={() => setHover(null)}
         >
           {ticks
@@ -606,10 +613,10 @@ export function PairedColumnChart({
                   >
                     <div className="font-medium">{xLabel(p.key)}</div>
                     <div>
-                      {series[0]}: {p.a}
+                      {series[0]}: {format(p.a)}
                     </div>
                     <div>
-                      {series[1]}: {p.b}
+                      {series[1]}: {format(p.b)}
                     </div>
                   </div>
                 ) : null}

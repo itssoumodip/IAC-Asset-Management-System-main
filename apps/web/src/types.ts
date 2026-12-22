@@ -44,7 +44,7 @@ export interface Capabilities {
   global: Action[];
   teams: Record<string, Action[]>;
 }
-export type Page<T> = { items: T[]; nextCursor: string | null; totalCount?: number };
+export type Page<T> = { items: T[]; nextCursor: string | null; totalCount?: number; totalPieces?: number };
 export interface AssignablePerson {
   id: string;
   displayName: string;

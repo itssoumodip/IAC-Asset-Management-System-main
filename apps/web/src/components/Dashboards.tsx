@@ -11,6 +11,7 @@ import { OverviewDashboard, RegisterCharts } from './OverviewDashboard';
 import { SupportInsights } from './SupportInsights';
 import { AssetInsights, type InsightsVariant } from './Insights';
 import { AssetCareCard, canSeeInsurance, canSeeWarranty } from './AssetCare';
+import { SubscriptionInsights } from './SubscriptionInsights';
 import { SubscriptionsCard, canViewSubscriptions } from './Subscriptions';
 import {
   AuditorDashboard,
@@ -174,7 +175,7 @@ function WithInsights({
         // A short summary on the Overview tab; the full report is the Depreciation page.
         depreciation: showDepreciation ? <FinanceOverviewCard /> : undefined,
         care: canSeeWarranty(user) || canSeeInsurance(user) ? <AssetCareCard /> : undefined,
-        subscriptions: canViewSubscriptions(user) ? <SubscriptionsCard /> : undefined,
+        subscriptions: canViewSubscriptions(user) ? <SubscriptionInsights /> : undefined,
         extras: (
           <>
             {/* Warranty, AMC and insurance needing attention; hides itself for people without access. */}
@@ -215,7 +216,7 @@ export function UserDashboard() {
       return (
         <OverviewDashboard
           assetCare={<AssetCareCard />}
-          subscriptions={canViewSubscriptions(user) ? <SubscriptionsCard /> : undefined}
+          subscriptions={canViewSubscriptions(user) ? <SubscriptionInsights /> : undefined}
           assetInsights={<AssetInsights variant="overview" pickers={false} />}
           depreciation={
             can(user, 'finance.dashboard_view')
@@ -247,7 +248,7 @@ export function UserDashboard() {
     return (
       <OverviewDashboard
         assetCare={<AssetCareCard />}
-        subscriptions={canViewSubscriptions(user) ? <SubscriptionsCard /> : undefined}
+        subscriptions={canViewSubscriptions(user) ? <SubscriptionInsights /> : undefined}
         assetInsights={<AssetInsights variant="overview" pickers={false} />}
           depreciation={
             can(user, 'finance.dashboard_view')
@@ -274,7 +275,7 @@ function FinanceHome() {
       work={{ label: 'Finance work', content: <FinanceWork /> }}
       showTickets={can(user, 'ticket.work')}
       assetCare={<AssetCareCard />}
-      subscriptions={canViewSubscriptions(user) ? <SubscriptionsCard /> : undefined}
+      subscriptions={canViewSubscriptions(user) ? <SubscriptionInsights /> : undefined}
       assetInsights={<AssetInsights variant="finance" pickers={false} />}
       depreciation={
         can(user, 'finance.dashboard_view')

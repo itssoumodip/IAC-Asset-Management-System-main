@@ -198,7 +198,7 @@ function CatalogSnapshot({ active }: { active?: string }) {
     queryKey: ['dashboard'],
     queryFn: ({ signal }) =>
       api<{
-        assets?: { total: number; assigned: number; inStore?: number; pendingAcknowledgements: number; warrantyExpiring: number };
+        assets?: { total: number; records?: number; assigned: number; inStore?: number; pendingAcknowledgements: number; warrantyExpiring: number };
         unknownCounts?: { warrantyExpiry: number };
       }>('/dashboard', { signal }),
   });
@@ -221,7 +221,7 @@ function CatalogSnapshot({ active }: { active?: string }) {
   );
   return (
     <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-      {tile('All assets', n(a.total), 'In the register', '/assets', !active)}
+      {tile('All assets', n(a.total), a.records != null && a.records !== a.total ? `In ${n(a.records)} rows` : 'In the register', '/assets', !active)}
       {tile('In use', n(a.assigned), a.total ? `${Math.round((a.assigned / a.total) * 100)}% of assets` : 'Assigned', '/assets?status=In%20Use,Assigned')}
       {tile('In store', n(a.inStore), 'Ready to issue', '/assets?status=In%20Store')}
       {tile('Not confirmed', n(a.pendingAcknowledgements), 'Holder has not confirmed', '/assets?attention=unconfirmed', active === 'unconfirmed', a.pendingAcknowledgements > 0)}
@@ -489,6 +489,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
   }
   const loadedItems = query.data?.pages.flatMap((page) => page.items) ?? [];
   const matchingCount = query.data?.pages[0]?.totalCount;
+  const matchingPieces = query.data?.pages[0]?.totalPieces;
   const items = assignmentMode ? loadedItems.filter(canAssign) : loadedItems;
   const allowedCatalogColumns = catalogColumns.filter(
     (column) =>
@@ -833,7 +834,10 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
         />
         {!assignmentMode && !query.isPending && !query.error ? (
           <p className="mb-3 text-sm text-gray-500" aria-live="polite">
-            Total matching assets: {matchingCount?.toLocaleString('en-IN') ?? 'unavailable'}
+            {(matchingPieces ?? matchingCount)?.toLocaleString('en-IN') ?? 'Unknown number of'} assets
+            {matchingPieces !== undefined && matchingPieces !== matchingCount
+              ? ` in ${matchingCount?.toLocaleString('en-IN')} rows. One row can hold many, such as 61 chairs.`
+              : ''}
           </p>
         ) : null}
         <ErrorNotice

@@ -266,11 +266,12 @@ export class AssetDomain extends MasterDomain {
       values.push(amount);
       where.push(`a.purchase_cost=$${values.length}`);
     }
-    const totalCount = p.after
-      ? undefined
-      : Number(
-          (await this.db.query(`SELECT count(*)::int AS total FROM assets a WHERE ${where.join(' AND ')}`, values))[0]
-            ?.total ?? 0,
+    // Records (rows of this list) and the pieces in them: one record can cover 61 chairs.
+    const [totals] = p.after
+      ? []
+      : await this.db.query(
+          `SELECT count(*)::int AS records,coalesce(sum(a.pieces),0)::int AS pieces FROM assets a WHERE ${where.join(' AND ')}`,
+          values,
         );
     // Sort order. The page cursor is (sort key, id); dates are compared as full-precision
     // text so paging never skips or repeats rows that share a timestamp.
@@ -292,7 +293,10 @@ export class AssetDomain extends MasterDomain {
       values,
     );
     const result = page(rows, p.limit, ['sort_key', 'id']);
-    if (totalCount !== undefined) result.totalCount = totalCount;
+    if (totals) {
+      result.totalCount = Number(totals.records);
+      result.totalPieces = Number(totals.pieces);
+    }
     for (const item of result.items) delete (item as { sortKey?: unknown }).sortKey;
     await this.attachCurrentAssignments(req.user, result.items);
     // Field permissions page: drop fields every one of this user's roles may not see.

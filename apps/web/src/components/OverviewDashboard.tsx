@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { fyText, useDashboardYear } from './dashboard-year';
 import { api, queryString } from '../api';
@@ -20,6 +20,8 @@ import { IMPORT_TOOLS_ENABLED } from './DataTransfer';
 import { canSeeInsurance, canSeeWarranty, useCareSummary } from './AssetCare';
 import { PageReveal } from './PageReveal';
 import { WaitingOnYou } from './WaitingOnYou';
+import { SpendInsights, spendInsightsQuery } from './SpendInsights';
+import { subscriptionInsightsQuery } from './SubscriptionInsights';
 
 interface Summary {
   assets?: {
@@ -479,11 +481,33 @@ export function OverviewDashboard({
     fy ? { ...noFilters, fy, yearOnly: '1', teamId: team } : { ...noFilters, teamId: team },
   );
   const spend = useAdminData(filters);
+  // Once the open section is ready, fetch the next ones quietly, one at a time (the server is
+  // small), so switching to them is immediate.
+  const client = useQueryClient();
+  const ready = !all.isPending && !exec.isPending && !spend.isPending;
+  const warmSubscriptions = !!subscriptions;
+  useEffect(() => {
+    if (!ready) return;
+    let live = true;
+    const timer = setTimeout(async () => {
+      await client.prefetchQuery(spendInsightsQuery(filters));
+      if (!live || !warmSubscriptions) return;
+      await client.prefetchQuery({
+        queryKey: ['subscriptions', 'summary'],
+        queryFn: ({ signal }) => api('/subscriptions/summary', { signal }),
+      });
+      if (live) await client.prefetchQuery(subscriptionInsightsQuery);
+    }, 1000);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [client, ready, warmSubscriptions, filters.fy, filters.teamId, filters.departmentId, filters.category]);
   // Risk figures for the Overview tab, for the same team as the rest of the page.
   const insurance = useCareSummary('insurance', canSeeInsurance(user), team).data;
   const warranty = useCareSummary('warranty', canSeeWarranty(user), team).data;
   const withTeam = (path: string) =>
-    team ? `{path}{path.includes('?') ? '&' : '?'}team={team}` : path;
+    team ? `${path}${path.includes('?') ? '&' : '?'}team=${team}` : path;
   const isAdmin = can(user, 'system.admin');
   /** The asset catalog with the Spend filters (year, department, category) plus `extra`. */
   function spendLink(extra: Record<string, string>) {
@@ -599,11 +623,6 @@ export function OverviewDashboard({
             </p>
           ) : null}
           {headline ? <p className="mt-1 text-sm text-gray-500">{headline}</p> : null}
-          {all.data?.asOf ? (
-            <p className="mt-1 text-xs text-gray-400">
-              Figures as of {displayDate(all.data.asOf, true)}
-            </p>
-          ) : null}
         </div>
         <div className="flex flex-wrap items-end gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2">
           <FilterSelect
@@ -831,7 +850,7 @@ export function OverviewDashboard({
               ) : null}
 
               {section === 'spend' ? (
-                <section aria-labelledby="spend-heading" className="flex flex-col gap-4">
+                <section aria-labelledby="spend-heading" className="flex flex-col gap-6">
                   <div className="flex flex-wrap items-end justify-between gap-3">
                     <div>
                       <h2 id="spend-heading" className="text-base font-semibold text-navy-900">
@@ -881,6 +900,7 @@ export function OverviewDashboard({
                       />
                     </div>
                   </div>
+                  <SpendInsights filters={filters} link={spendLink}>
                   <div
                     className={cx(
                       'grid gap-6 transition-opacity lg:grid-cols-3',
@@ -936,6 +956,7 @@ export function OverviewDashboard({
                       />
                     </Card>
                   </div>
+                  </SpendInsights>
                 </section>
               ) : null}
 
