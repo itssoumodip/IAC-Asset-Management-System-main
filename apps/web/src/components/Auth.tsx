@@ -65,7 +65,7 @@ export function AccessLayout({ children }: PropsWithChildren) {
   return (
     <div className="access-layout">
       <main className="access-content" id="main">
-        {/* Phones: tighter padding, smaller logo and spacing so the sign-in card fits one screen. */}
+        {/* Phones: tighter padding and spacing, and no closing line, so the card stays short. */}
         <div className="access-sheet sm:-ml-4 max-sm:px-5 max-sm:pt-6 max-sm:pb-4">
           <Link to="/login" className="access-brand max-sm:mb-4 max-sm:gap-0.5">
             <img
@@ -79,7 +79,7 @@ export function AccessLayout({ children }: PropsWithChildren) {
             <strong className="access-brand-name max-sm:text-[13px]">Asset workspace</strong>
           </Link>
           {children}
-          <p className="access-footer max-sm:mt-3 max-sm:text-[11px]">
+          <p className="access-footer max-sm:hidden">
             IAC Asset Management · Staff access only
           </p>
         </div>
@@ -215,7 +215,7 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
           {challenge
             ? recovery
               ? 'Enter one unused recovery code.'
-              : 'Enter the six-digit code from your authenticator app.'
+              : 'Enter the code from your authenticator app.'
             : mode === 'login'
               ? 'Sign in with your approved work email.'
               : mode === 'register'
@@ -292,7 +292,7 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
                     type="button"
                     // Sits inside the field with no background of its own, so it never shows as a
                     // grey block over a browser-filled (blue) field or after a tap on a phone.
-                    className="absolute inset-y-0 right-0 rounded-r-lg border-0 bg-transparent px-3 text-xs font-semibold text-navy-700 hover:bg-transparent hover:underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-navy-500"
+                    className="absolute inset-y-0 right-0 rounded-r-lg border-0 bg-transparent px-3 text-xs font-semibold text-navy-700 hover:bg-transparent hover:text-navy-500 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-navy-500"
                     onClick={() => setRevealPassword((value) => !value)}
                     aria-pressed={revealPassword}
                     aria-label={revealPassword ? 'Hide password' : 'Show password'}
@@ -309,6 +309,8 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
                   autoComplete="one-time-code"
                   inputMode={recovery ? 'text' : 'numeric'}
                   value={fields.code}
+                  placeholder={recovery ? undefined : '6-digit code'}
+                  maxLength={recovery ? undefined : 6}
                   onChange={(event) => setFields({ ...fields, code: event.target.value })}
                   pattern={recovery ? undefined : '[0-9]{6}'}
                   required
@@ -335,19 +337,6 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
                           ? 'Verify my email'
                           : 'Save password'}
             </button>
-            {challenge ? (
-              <button
-                type="button"
-                className="button text"
-                onClick={() => {
-                  setRecovery(!recovery);
-                  setFields({ ...fields, code: '' });
-                  setError(undefined);
-                }}
-              >
-                {recovery ? 'Use authenticator app' : 'Use a recovery code'}
-              </button>
-            ) : null}
             {isTokenMode && !token ? (
               <p className="muted">
                 Open the complete link from your email. Tokens are removed from the address bar for
@@ -358,9 +347,37 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
         ) : null}
         {/* Phones: both links on one line instead of stacked. */}
         <div className="auth-links max-sm:mt-3 max-sm:flex-nowrap max-sm:justify-between max-sm:text-xs">
-          {mode === 'login' ? (
+          {challenge ? (
             <>
-              <Link to="/register">Register with approved email</Link>
+              <button
+                type="button"
+                className="!min-h-0 border-0 bg-transparent p-0 text-[length:inherit] font-[inherit] text-navy-700 hover:bg-transparent hover:text-navy-500"
+                onClick={() => {
+                  setRecovery(!recovery);
+                  setFields({ ...fields, code: '' });
+                  setError(undefined);
+                }}
+              >
+                {recovery ? 'Use authenticator app' : 'Use a recovery code'}
+              </button>
+              <button
+                type="button"
+                className="!min-h-0 border-0 bg-transparent p-0 text-[length:inherit] font-[inherit] text-navy-700 hover:bg-transparent hover:text-navy-500"
+                onClick={() => {
+                  setChallenge('');
+                  setRecovery(false);
+                  setFields({ ...fields, code: '' });
+                  setError(undefined);
+                }}
+              >
+                Back to sign in
+              </button>
+            </>
+          ) : mode === 'login' ? (
+            <>
+              <Link to="/register">
+                Register<span className="max-sm:hidden"> with approved email</span>
+              </Link>
               <Link to="/forgot-password" className="shrink-0">
                 Forgot password?
               </Link>
@@ -369,9 +386,11 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
             <Link to="/login">Back to sign in</Link>
           )}
         </div>
-        <div className="auth-note max-sm:mt-3 max-sm:pt-3 max-sm:text-xs">
-          Admin and IT accounts use two-step verification. Your access is managed by IAC.
-        </div>
+        {mode === 'login' && !challenge ? (
+          <div className="auth-note max-sm:mt-3 max-sm:pt-3 max-sm:text-xs">
+            Admin and IT accounts use two-step verification.
+          </div>
+        ) : null}
       </div>
     </AccessLayout>
   );

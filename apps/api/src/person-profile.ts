@@ -9,10 +9,11 @@ import {
   idOrNoneClause,
   isIdOrNone,
   parse,
+  ticketScope,
   uuid,
 } from './domain-helpers';
 import { inrRates, toInr } from './exchange-rates';
-import { can } from './policy';
+import { can, insurerOnly } from './policy';
 import { AuthRequest, SessionGuard, type Actor } from './security';
 import { canViewSubscriptions } from './subscriptions';
 import { hideFields, pageRestrictions } from './page-fields';
@@ -45,6 +46,7 @@ const listQuery = z
   .strict();
 
 function canBrowsePeople(actor: Actor) {
+  if (insurerOnly(actor)) return false;
   return can(actor, 'asset.view_all') || can(actor, 'report.view') || canViewSubscriptions(actor);
 }
 
@@ -172,6 +174,9 @@ export class PersonProfileService {
     const money = can(req.user, 'asset.view_private');
     const subs = self || canViewSubscriptions(req.user);
     const staff = can(req.user, 'ticket.work') || can(req.user, 'report.view');
+    // Tickets follow the ticket pages: the viewer's own teams, unless they may read all reports.
+    const ticketValues: unknown[] = [userId];
+    const tickScope = self || can(req.user, 'report.view') ? 'TRUE' : ticketScope(req.user, ticketValues);
     const fx = await inrRates(this.db);
 
     const [current, past, subscriptions, tickets] = await Promise.all([
@@ -208,8 +213,8 @@ export class PersonProfileService {
       staff || self
         ? this.db.query(
             `SELECT t.id, t.ticket_number, t.subject, t.status, t.priority, t.created_at
-               FROM tickets t WHERE t.reporter_id = $1 ORDER BY t.created_at DESC LIMIT 10`,
-            [userId],
+               FROM tickets t WHERE t.reporter_id = $1 AND ${tickScope} ORDER BY t.created_at DESC LIMIT 10`,
+            ticketValues,
           )
         : Promise.resolve([]),
     ]);

@@ -20,6 +20,7 @@ import { configuration } from './config';
 import { camel, found, id, parse, text, uuid } from './domain-helpers';
 import { WRITE_OFF_STATUSES, assertCan } from './policy';
 import { AuthRequest, SessionGuard } from './security';
+import { assertKitEditAllowed } from './asset-kits';
 
 const optionalText = (max = 1000) => text(max).nullable().optional();
 const requestInput = z.object({ toTeamId: uuid, reason: text(1000) }).strict();
@@ -109,6 +110,7 @@ export class TransferService {
         throw new UnprocessableEntityException('The asset already belongs to that team');
       if (WRITE_OFF_STATUSES.has(asset.status))
         throw new UnprocessableEntityException('Retired or written-off assets cannot be transferred');
+      await assertKitEditAllowed(this.db, asset, { owningTeamId: data.toTeamId }, c);
       const target = found(
         (await this.db.query('SELECT id,active FROM teams WHERE id=$1', [data.toTeamId], c))[0],
       );
@@ -198,6 +200,8 @@ export class TransferService {
           throw new ConflictException('The asset changed owner since this request was made');
         if (WRITE_OFF_STATUSES.has(asset.status))
           throw new UnprocessableEntityException('Retired or written-off assets cannot be transferred');
+        // It may have joined a kit since the request was made.
+        await assertKitEditAllowed(this.db, asset, { owningTeamId: transfer.to_team_id }, c);
       }
       await this.close(c, transferId, state, req, note);
       if (state === 'ACCEPTED') {

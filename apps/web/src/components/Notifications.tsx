@@ -201,7 +201,7 @@ export function NotificationsPage() {
                         {link ? (
                           <Link
                             to={link}
-                            className="text-navy-900 no-underline hover:underline"
+                            className="text-navy-900 no-underline hover:text-navy-500"
                             onClick={() => {
                               if (!item.read)
                                 action.mutate({ path: `/notifications/${item.id}/read`, method: 'POST', body: {} });

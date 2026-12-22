@@ -340,13 +340,13 @@ function TeamDashboard() {
           {
             label: 'Requests waiting for your decision',
             count: requests.data?.toDecide.length,
-            to: '/requests',
+            to: '/requests?tab=team',
             tone: 'warning',
           },
           {
             label: 'Approved requests to hand over',
             count: requests.data?.toFulfil.length,
-            to: '/requests',
+            to: '/requests?tab=team',
             tone: 'warning',
           },
           {
@@ -479,7 +479,7 @@ function TeamDashboard() {
                       ? `${plain(requests.data.toFulfil.length)} approved to hand over`
                       : 'From your team'
                   }
-                  to="/requests"
+                  to="/requests?tab=team"
                 />
                 <StatTile
                   label="Custody not confirmed"
@@ -512,7 +512,7 @@ function TeamDashboard() {
                   action={
                     <Link
                       to="/people?holding=assets"
-                      className="text-xs font-medium text-navy-700 no-underline hover:underline"
+                      className="text-xs font-medium text-navy-700 no-underline hover:text-navy-500"
                     >
                       View all
                     </Link>
@@ -546,7 +546,7 @@ function TeamDashboard() {
                     action={
                       <Link
                         to="/tickets"
-                        className="text-xs font-medium text-navy-700 no-underline hover:underline"
+                        className="text-xs font-medium text-navy-700 no-underline hover:text-navy-500"
                       >
                         View all
                       </Link>
@@ -624,7 +624,7 @@ function MaintenanceCard({ maintenance }: { maintenance?: MaintenanceSummary }) 
       action={
         <Link
           to="/maintenance"
-          className="text-xs font-medium text-navy-700 no-underline hover:underline"
+          className="text-xs font-medium text-navy-700 no-underline hover:text-navy-500"
         >
           Open
         </Link>
@@ -637,7 +637,7 @@ function MaintenanceCard({ maintenance }: { maintenance?: MaintenanceSummary }) 
               <AssetPicture assetId={m.assetId} size={32} />
               <Link
                 to={`/assets/${m.assetId}`}
-                className="font-medium text-navy-700 no-underline hover:underline"
+                className="font-medium text-navy-700 no-underline hover:text-navy-500"
               >
                 {m.assetCode}
               </Link>
@@ -760,7 +760,7 @@ function EmployeeDashboard() {
           action={
             <Link
               to="/my-assets"
-              className="text-xs font-medium text-navy-700 no-underline hover:underline"
+              className="text-xs font-medium text-navy-700 no-underline hover:text-navy-500"
             >
               View all
             </Link>
@@ -776,7 +776,7 @@ function EmployeeDashboard() {
                   <div className="min-w-0 flex-1">
                     <Link
                       to={`/assets/${a.id}`}
-                      className="text-sm font-medium text-navy-700 no-underline hover:underline"
+                      className="text-sm font-medium text-navy-700 no-underline hover:text-navy-500"
                     >
                       {a.assetCode}
                     </Link>
@@ -801,7 +801,7 @@ function EmployeeDashboard() {
           action={
             <Link
               to="/tickets"
-              className="text-xs font-medium text-navy-700 no-underline hover:underline"
+              className="text-xs font-medium text-navy-700 no-underline hover:text-navy-500"
             >
               View all
             </Link>

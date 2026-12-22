@@ -201,6 +201,8 @@ export function TicketList() {
                 priority: priority || undefined,
                 teamId: teamId || undefined,
                 ownership: ownership || undefined,
+                unowned: unowned || undefined,
+                ownerId: ownerId || undefined,
                 q: q || undefined,
               })
             ).map((item) =>
@@ -512,7 +514,8 @@ export function TicketForm() {
         idempotent: true,
       })
       .catch(() => undefined);
-    if (result) navigate(`/tickets/${result.id}`, { state: { created: true } });
+    // In place of the form, so Back does not open it again.
+    if (result) navigate(`/tickets/${result.id}`, { replace: true, state: { created: true } });
   }
   return (
     <>

@@ -77,16 +77,56 @@ export interface ExportData {
 }
 
 export const GAP_LABELS: Record<string, string> = {
-  NO_COST: 'No cost',
-  NO_DATE: 'No purchase or put-to-use date',
-  NO_SALE_PROCEEDS: 'Disposed, no sale price',
-  NO_IT_BLOCK: 'No Income Tax block',
-  NO_INVOICE: 'No invoice',
-  DEFAULT_LIFE: 'Default life used',
-  DEFAULT_RESIDUAL: 'Default salvage used',
-  RESIDUAL_OVER_5: 'Salvage above 5% of cost',
+  NO_COST: 'Purchase cost missing',
+  NO_DATE: 'Purchase date missing',
+  NO_SALE_PROCEEDS: 'Sale price missing',
+  NO_IT_BLOCK: 'Income Tax block not chosen',
+  NO_INVOICE: 'Invoice missing',
+  DEFAULT_LIFE: 'Standard useful life used',
+  DEFAULT_RESIDUAL: 'Standard salvage value used',
+  RESIDUAL_OVER_5: 'Salvage value above 5% of cost',
   NOT_IN_CLOSED_YEAR: 'Not in the closed year',
 };
+/** fix = the asset is left out of a book until solved; check = look at it; standard = nothing is wrong. */
+export type GapLevel = 'fix' | 'check' | 'standard';
+export const GAP_LEVELS: { level: GapLevel; title: string }[] = [
+  { level: 'fix', title: 'Must fix: left out of the figures' },
+  { level: 'check', title: 'Please check: counted, but something is missing or unusual' },
+  { level: 'standard', title: 'For information: a standard value is used' },
+];
+/** What each issue means, how to solve it, and the box on the asset's edit page that solves it. */
+export const GAP_HELP: Record<string, { level: GapLevel; problem: string; solution: string; field?: string }> = {
+  NO_COST: { level: 'fix', field: 'purchaseCost',
+    problem: 'There is no purchase cost, so no depreciation can be worked out.',
+    solution: 'Enter the purchase cost including GST, as on the invoice.' },
+  NO_DATE: { level: 'fix', field: 'purchaseDate',
+    problem: 'There is no purchase date, so the start of depreciation is not known.',
+    solution: 'Enter the purchase date from the invoice. If it was put to use later, enter the capitalisation date too.' },
+  NO_SALE_PROCEEDS: { level: 'fix', field: 'disposalProceeds',
+    problem: 'It was disposed of this year with no sale price recorded. The Income Tax year cannot be closed without it.',
+    solution: 'Enter the sale price received. Enter 0 if it was scrapped, lost or given away.' },
+  NO_IT_BLOCK: { level: 'fix',
+    problem: 'Its category has no Income Tax block, so there is no tax rate to use.',
+    solution: 'Choose the block for the category in Depreciation settings. That solves it for every asset in the category.' },
+  NO_INVOICE: { level: 'check', field: 'asset-invoice',
+    problem: 'It has no invoice number and no invoice file. The cost is counted but cannot be proved in an audit.',
+    solution: 'Attach the invoice file, or enter the invoice number.' },
+  RESIDUAL_OVER_5: { level: 'check', field: 'residualValue',
+    problem: 'Schedule II normally allows a salvage value of up to 5% of cost. A higher value makes the yearly depreciation too low.',
+    solution: 'Lower the residual value to 5% of cost or less. Keep it only if there is a technical reason, and write the reason in Remarks.' },
+  NOT_IN_CLOSED_YEAR: { level: 'check',
+    problem: 'It was added, or its details completed, after this year was closed, so the saved figures do not include it.',
+    solution: 'It counts from the next open year. To include it in this year, a Super Admin must reopen the year.' },
+  DEFAULT_LIFE: { level: 'standard', field: 'usefulLifeYears',
+    problem: 'No useful life is entered, so the standard life of its category is used.',
+    solution: 'Nothing to do if the standard life suits it. Enter a useful life only if this asset is different.' },
+  DEFAULT_RESIDUAL: { level: 'standard', field: 'residualValue',
+    problem: 'No salvage value is entered, so the standard percentage of its category is used (normally 5% of cost).',
+    solution: 'Nothing to do if the standard is right. Enter a residual value only if this asset is different.' },
+};
+const levelOrder = (gap: string) => GAP_LEVELS.findIndex((l) => l.level === (GAP_HELP[gap]?.level ?? 'check'));
+/** Most serious first; equal ones keep their order. */
+export const sortGaps = (gaps: string[]) => [...gaps].sort((a, b) => levelOrder(a) - levelOrder(b));
 /** Gaps that keep an asset out of a book's totals (as the API's BLOCKING_GAPS). */
 export const BLOCKING: Record<Book, string[]> = {
   COMPANIES: ['NO_COST', 'NO_DATE'],
@@ -115,6 +155,13 @@ export function fyOptions(today: Date, first = FIRST_FY): number[] {
   const out: number[] = [];
   for (let fy = Math.max(first, currentFy(today)); fy >= first; fy--) out.push(fy);
   return out;
+}
+
+/** Why a year cannot be closed yet (the API refuses it for the same reasons), or null when it can. */
+export function closeYearWait(fy: number, first: number, previousClosed: boolean, today = new Date()): string | null {
+  if (today < new Date(fy + 1, 3, 1)) return `Can be closed from 1 April ${fy + 1}`;
+  if (fy > first && !previousClosed) return `Close ${fyLabel(fy - 1)} first`;
+  return null;
 }
 
 export function financeQuery(f: {
@@ -151,7 +198,9 @@ export function wdvRateFromLife(lifeYears: number, residualPercent: number): num
 type Cell = string | number | null;
 export interface Sheet { name: string; headers: string[]; rows: Cell[][] }
 const num = (v: number | null | undefined): Cell => (typeof v === 'number' ? v : null);
-const gapText = (gaps: string[]) => gaps.map((g) => GAP_LABELS[g] ?? g).join('; ');
+const gapText = (gaps: string[]) => sortGaps(gaps).map((g) => GAP_LABELS[g] ?? g).join('; ');
+const solutionText = (gaps: string[]) => sortGaps(gaps).filter((g) => GAP_HELP[g]?.level !== 'standard')
+  .map((g) => GAP_HELP[g]?.solution).filter(Boolean).join(' ');
 
 const ASSET_HEADERS = ['Asset code', 'Description', 'Category', 'Team', 'Location', 'Put to use', 'Cost', 'Salvage',
   'Life (yrs)', 'Life used', 'Life left'];
@@ -202,9 +251,9 @@ export function exportSheets(data: ExportData): Sheet[] {
     },
     {
       name: 'Missing data',
-      headers: ['Asset code', 'Description', 'Category', 'Team', 'Cost', 'Missing data'],
+      headers: ['Asset code', 'Description', 'Category', 'Team', 'Cost', 'Issue', 'What to do'],
       rows: data.gaps.map((r) => [r.assetCode, r.description, r.category, r.teamName, num(r.purchaseCost),
-        gapText(r.gaps)]),
+        gapText(r.gaps), solutionText(r.gaps)]),
     },
     {
       name: 'Settings used',

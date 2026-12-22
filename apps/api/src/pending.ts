@@ -267,7 +267,7 @@ function countSql(key: PendingKey, actor: PendingActor, p: (value: unknown) => s
     case 'to_buy':
       return `SELECT count(*) FROM asset_request_items i JOIN asset_requests r ON r.id=i.request_id
         WHERE i.status='APPROVED' AND r.stage='FULFILMENT'
-          AND NOT EXISTS (SELECT 1 FROM assets a WHERE a.asset_type=i.asset_type_code AND a.status IN ${IN_STOCK})`;
+          AND NOT EXISTS (SELECT 1 FROM assets a WHERE a.asset_type=i.asset_type_code AND a.removed_at IS NULL AND a.status IN ${IN_STOCK})`;
     case 'subscriptions_renewing':
       return `SELECT count(*) FROM subscriptions s
         WHERE s.status IN ('ACTIVE','TRIAL') AND s.renewal_date BETWEEN ${TODAY} AND ${TODAY} + 7`;

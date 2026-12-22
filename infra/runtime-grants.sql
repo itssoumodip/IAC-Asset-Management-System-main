@@ -23,6 +23,9 @@ GRANT DELETE ON user_photos TO iac_runtime;
 GRANT INSERT,UPDATE ON ticket_category_teams TO iac_runtime;
 GRANT INSERT,UPDATE ON invoices TO iac_runtime;
 GRANT INSERT ON invoice_assets TO iac_runtime;
+-- Attaching a file already on the asset refreshes who linked it and when. Postgres asks for this
+-- right on every attach, not only repeats: without it no invoice can be added to an asset.
+GRANT UPDATE(linked_by, linked_at) ON invoice_assets TO iac_runtime;
 -- Finance discussion is append-only: runtime users may read (granted above) and add entries.
 GRANT INSERT ON finance_comments TO iac_runtime;
 GRANT INSERT,UPDATE,DELETE ON team_memberships TO iac_runtime;
@@ -58,6 +61,9 @@ GRANT DELETE ON in_app_announcement_reads TO iac_runtime;
 -- Verification, depreciation and procurement pages write these (migrations 037-039).
 GRANT INSERT,UPDATE ON verification_cycles,verification_items TO iac_runtime;
 GRANT INSERT,UPDATE ON depreciation_schedules TO iac_runtime;
+-- Depreciation methods: Finance adds, edits and removes their rules. The method's name stays in
+-- reference_values (switched off), which is never deleted.
+GRANT INSERT,UPDATE,DELETE ON depreciation_method_rules TO iac_runtime;
 GRANT INSERT ON purchases TO iac_runtime;
 -- Subscriptions: managed by IT; giving and ending a person's seat keeps the row as history.
 GRANT INSERT,UPDATE ON subscriptions,subscription_assignments TO iac_runtime;
@@ -71,8 +77,9 @@ GRANT INSERT,DELETE ON vendor_reference_people TO iac_runtime;
 GRANT INSERT,DELETE ON asset_extra_photos TO iac_runtime;
 -- Email centre (migration 069): each email's on/off switch and edited text, saved by Super Admin.
 GRANT INSERT,UPDATE ON email_settings TO iac_runtime;
--- Subscription invoices (migration 070): IT attaches, Finance decides; never deleted.
-GRANT INSERT,UPDATE ON subscription_invoices TO iac_runtime;
+-- Subscription invoices (migration 070): IT attaches, Finance decides. A Super Admin can delete
+-- one attached by mistake (reason in the audit trail); its file in invoices is never erased.
+GRANT INSERT,UPDATE,DELETE ON subscription_invoices TO iac_runtime;
 -- Subscription logins (migration 072): IT adds, changes and removes them on the subscription form.
 GRANT INSERT,UPDATE,DELETE ON subscription_logins TO iac_runtime;
 -- Subscription departments (migration 076): replaced as a set on every save (delete, then insert).

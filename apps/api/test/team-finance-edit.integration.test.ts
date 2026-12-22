@@ -76,6 +76,56 @@ describe('team members edit finance fields of their own team only', { skip: !con
     assert.equal(updated.supplier, 'Test supplier');
   });
 
+  it('sends an approved asset back to Finance when the team changes its cost, not for other edits', async () => {
+    const state = async () =>
+      (await db.query('SELECT finance_status,version FROM assets WHERE id=$1', [itAsset.id]))[0];
+    const approve = () => db.query("UPDATE assets SET finance_status='APPROVED' WHERE id=$1", [itAsset.id]);
+    const edit = async (who: any, changes: Record<string, unknown>) =>
+      domain.editAsset(request(who, (await state()).version), itAsset.id, { ...changes, reason: 'Test edit' } as any);
+    await approve();
+    await edit(itMember, { remarks: 'Sticker added' });
+    assert.equal((await state()).finance_status, 'APPROVED', 'remarks are not reviewed');
+    await edit(itMember, { purchaseCost: '1234.00' });
+    assert.equal((await state()).finance_status, 'APPROVED', 'the same cost is not a change');
+    await edit(finance, { purchaseCost: '1300' });
+    assert.equal((await state()).finance_status, 'APPROVED', 'Finance approves its own edit');
+    const saved: any = await edit(itMember, { purchaseCost: '1234' });
+    assert.equal((await state()).finance_status, 'PENDING');
+    assert.equal(saved.version, (await state()).version);
+    const [comment] = await db.query(
+      'SELECT body FROM finance_comments WHERE asset_id=$1 ORDER BY created_at DESC LIMIT 1', [itAsset.id]);
+    assert.match(comment.body, /purchase cost/);
+    assert.doesNotMatch(comment.body, /1300|1234/);
+    const [notice] = await db.query(
+      "SELECT title,message FROM in_app_announcements WHERE audience='FINANCE' AND created_by=$1 ORDER BY created_at DESC LIMIT 1",
+      [itMember.id]);
+    assert.match(notice.title, /changed after approval/);
+    assert.match(notice.message, /purchase cost: 1300\.00 → 1234\.00/);
+    await approve();
+    await edit(itMember, { supplier: 'S'.repeat(200), description: 'D'.repeat(600), purchaseDate: '2026-04-05' });
+    const [long] = await db.query(
+      "SELECT message FROM in_app_announcements WHERE audience='FINANCE' AND created_by=$1 ORDER BY created_at DESC LIMIT 1",
+      [itMember.id]);
+    assert.ok(long.message.length <= 500, 'a long notice is cut, not refused');
+    assert.match(long.message, /purchase date: empty → 2026-04-05/);
+  });
+
+  it('records the sale price of a scrapped asset, even when its old record has no evidence', async () => {
+    const made: any = await domain.createAsset(request(itMember), {
+      category: 'IT Hardware', assetType: 'Laptop', description: `${tag} sold`, ownershipType: 'Owned',
+      status: 'In Store', condition: 'Good', riskLevel: 'Low', owningTeamId: IT_TEAM_ID, amcApplies: false,
+    } as any);
+    const save = async (changes: Record<string, unknown>): Promise<any> => {
+      const [{ version }] = await db.query('SELECT version FROM assets WHERE id=$1', [made.id]);
+      return domain.editAsset(request(finance, version), made.id, { ...changes, reason: 'Sale' } as any);
+    };
+    await assert.rejects(save({ disposalProceeds: '500' }), /disposal date/);
+    // As imported: closed with a date and no evidence reference (the database allows this for Scrapped only).
+    await db.query("UPDATE assets SET status='Scrapped', disposal_date='2026-05-01' WHERE id=$1", [made.id]);
+    assert.equal(Number((await save({ disposalProceeds: '500' })).disposalProceeds), 500);
+    assert.equal(Number((await save({ disposalProceeds: '0' })).disposalProceeds), 0);
+  });
+
   it('lets a team member load the asset form lists (depreciation methods, people to assign); not others', async () => {
     const depreciation = new DepreciationService(db);
     const people = new PeopleService(db);

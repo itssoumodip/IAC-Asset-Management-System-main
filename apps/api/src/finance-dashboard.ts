@@ -18,7 +18,7 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { Db } from './db';
-import { assertCan } from './policy';
+import { WRITE_OFF_STATUSES, assertCan } from './policy';
 import { parse } from './domain-helpers';
 import { assetFieldRestrictions } from './role-field';
 import { AuthRequest, SessionGuard, assertVersion } from './security';
@@ -426,6 +426,48 @@ export class FinanceDashboardService {
   private removedKeptFor(settings: Awaited<ReturnType<FinanceDashboardService['loadSettings']>>, fy: number) {
     return this.yearStatus(settings.years, 'COMPANIES', fy).status === 'CLOSED' ? fy : undefined;
   }
+
+  /**
+   * Assets still in service by when their Schedule II life ends: already ended, then within one, two
+   * and three years. Amounts are what they cost to buy, not a quote for replacing them.
+   */
+  async replacementPlan(req: AuthRequest, fy: number) {
+    assertCan(req.user, 'finance.dashboard_view');
+    const { hidden } = await assetFieldRestrictions(this.db, req.user);
+    const costHidden = hidden.has('purchaseCost');
+    const rows = await this.dueForReplacement(fy);
+    const steps = [0, 1, 2, 3].map((years) => {
+      const mine = rows.filter((r) => Math.ceil(r.companies.lifeLeft) === years);
+      return { years, count: mine.length, cost: costHidden ? null : round2(sum(mine, (r) => r.companies.cost)) };
+    });
+    const groups = new Map<string, { label: string; count: number; cost: number | null }>();
+    for (const r of rows) {
+      const g = groups.get(r.asset.category)
+        ?? groups.set(r.asset.category, { label: r.asset.category, count: 0, cost: costHidden ? null : 0 }).get(r.asset.category)!;
+      g.count++;
+      if (g.cost != null) g.cost = round2(g.cost + r.companies.cost);
+    }
+    return { steps, categories: [...groups.values()].sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0) || b.count - a.count) };
+  }
+
+  /** Assets in service with at most three years of Schedule II life left. */
+  private async dueForReplacement(fy: number) {
+    const settings = await this.loadSettings();
+    return this.rowsFor(fy, await this.loadAssets({}), settings).filter((r) =>
+      !r.blocked.COMPANIES && r.companies.calculationType !== 'NONE' && r.companies.lifeLeft <= 3
+      && !r.asset.disposalDate && !WRITE_OFF_STATUSES.has(r.asset.status));
+  }
+
+  /** The same assets as the replacement plan counts, by id with the years of life left. */
+  async replacementAssets(req: AuthRequest, fy: number, only: { years?: number; category?: string }) {
+    assertCan(req.user, 'finance.dashboard_view');
+    return (await this.dueForReplacement(fy))
+      .filter((r) => (only.years == null || Math.ceil(r.companies.lifeLeft) === only.years)
+        && (only.category == null || r.asset.category === only.category))
+      .sort((a, b) => a.companies.lifeLeft - b.companies.lifeLeft || (b.companies.cost ?? 0) - (a.companies.cost ?? 0))
+      .map((r) => ({ id: r.asset.id, lifeLeft: r.companies.lifeLeft }));
+  }
+
   async assets(req: AuthRequest, f: Filters & { book: Book; page: number; all?: boolean }) {
     assertCan(req.user, 'finance.dashboard_view');
     const settings = await this.loadSettings();

@@ -7,6 +7,7 @@ import { api } from '../api';
 import { useAction } from '../hooks';
 import { useSession } from '../session';
 import { can } from '../session';
+import { fetchAllPages } from '../transfer-files';
 import type { AssignablePerson } from '../types';
 import { PersonPicker } from './PersonPicker';
 import { locationLabel, useReferences } from './References';
@@ -299,17 +300,11 @@ function StoreWorkspace() {
   // Issue has its own list: assets currently available in store.
   const storeStock = useQuery({
     queryKey: ['store-issuable-assets', team],
-    queryFn: async ({ signal }) => {
-      const [inStore, ready] = await Promise.all(
-        ['In Store', 'Ready to Assign'].map((status) =>
-          api<{ items: AssetBrief[] }>(
-            `/assets?status=${encodeURIComponent(status)}&limit=100${team ? `&owningTeamId=${team}` : ''}`,
-            { signal },
-          ),
-        ),
-      );
-      return [...inStore.items, ...ready.items];
-    },
+    queryFn: () =>
+      fetchAllPages<AssetBrief>('/assets', {
+        status: 'In Store,Ready to Assign',
+        owningTeamId: team || undefined,
+      }),
   });
   const issuableAssets = storeStock.data ?? [];
   // "In store now": everything In Store or Ready to Assign, wherever it is kept.
@@ -397,7 +392,7 @@ function StoreWorkspace() {
         }
       />
       <ErrorNotice error={action.error} />
-      <ErrorNotice error={locations.error ?? returns.error ?? activity.error ?? summary.error} />
+      <ErrorNotice error={locations.error ?? returns.error ?? activity.error ?? summary.error ?? storeStock.error} />
 
       <div className="flex flex-col gap-6">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
@@ -488,7 +483,7 @@ function StoreWorkspace() {
                         <div className="flex items-center gap-3">
                           <AssetPicture assetId={a.id} />
                           <div className="min-w-0">
-                            <Link to={`/assets/${a.id}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
+                            <Link to={`/assets/${a.id}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:text-navy-500">
                               {a.assetCode}
                             </Link>
                             <span className="block max-w-72 truncate text-sm text-gray-700">{a.description}</span>
@@ -673,7 +668,7 @@ function StoreWorkspace() {
                   {storeLocations.map((loc) => (
                     <tr key={loc.id}>
                       <td>
-                        <Link to={`/locations?locationId=${loc.id}`} className="font-medium text-navy-700 no-underline hover:underline">
+                        <Link to={`/locations?locationId=${loc.id}`} className="font-medium text-navy-700 no-underline hover:text-navy-500">
                           {loc.name || loc.code}
                         </Link>
                         <span className="block font-mono text-xs text-gray-500">{loc.code}</span>
@@ -740,7 +735,7 @@ function StoreWorkspace() {
                           <div className="flex items-center gap-3">
                             <AssetPicture assetId={a.assetId} />
                             <div className="min-w-0">
-                              <Link to={`/assets/${a.assetId}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
+                              <Link to={`/assets/${a.assetId}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:text-navy-500">
                                 {a.assetCode}
                               </Link>
                               <span className="block max-w-64 truncate text-sm text-gray-700">{a.description}</span>

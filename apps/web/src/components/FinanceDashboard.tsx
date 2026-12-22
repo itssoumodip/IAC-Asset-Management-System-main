@@ -8,7 +8,9 @@ import type { References } from '../types';
 import {
   BLOCKING,
   FIRST_FY,
+  GAP_HELP,
   GAP_LABELS,
+  GAP_LEVELS,
   currentFy,
   depreciationYearColumns,
   downloadFinanceWorkbook,
@@ -16,6 +18,7 @@ import {
   fyLabel,
   fyOptions,
   sliceItems,
+  sortGaps,
   type Book,
   type ExportData,
   type FinanceAssetRow,
@@ -37,6 +40,7 @@ import {
   cx,
   displayDate,
   inputClass,
+  linkClass,
   noticeClass,
   tableClass,
   tableWrapClass,
@@ -303,7 +307,7 @@ function shown(
   );
 }
 
-const cardLink = 'text-xs font-medium text-navy-700 no-underline hover:underline';
+const cardLink = 'text-xs font-medium text-navy-700 no-underline hover:text-navy-500';
 
 /**
  * The depreciation summary: both books' headline figures, then the charts and checks. Used on the
@@ -326,11 +330,12 @@ export function DepreciationSummary({
   const columns = depreciationYearColumns(s.chargeByYear, s.fy);
   const byCategory = shown(s.byCategory);
   const checks = [
-    ...s.gaps.map((g) => ({
+    // A standard value in use is not a problem to list here; the Missing data tab explains it.
+    ...s.gaps.filter((g) => GAP_HELP[g.gap]?.level !== 'standard').map((g) => ({
       key: g.gap,
       label: GAP_LABELS[g.gap] ?? g.gap,
       count: g.count,
-      note: BLOCKING.COMPANIES.includes(g.gap) || BLOCKING.INCOME_TAX.includes(g.gap) ? 'Left out' : 'Warning',
+      note: BLOCKING.COMPANIES.includes(g.gap) || BLOCKING.INCOME_TAX.includes(g.gap) ? 'Left out' : 'Please check',
       to: linkTo('gaps'),
     })),
     ...(s.openingMissingBlocks.length
@@ -417,7 +422,7 @@ export function DepreciationSummary({
               {s.lifeEnding.items.map((a) => (
                 <li key={a.id} className="flex items-center justify-between gap-3 py-2 text-sm">
                   <span className="min-w-0">
-                    <Link to={`/assets/${a.id}`} className="font-medium text-navy-700 no-underline hover:underline">
+                    <Link to={`/assets/${a.id}`} className="font-medium text-navy-700 no-underline hover:text-navy-500">
                       {a.assetCode}
                     </Link>
                     <span className="block truncate text-xs text-gray-500">{a.description} · {a.category}</span>
@@ -676,7 +681,7 @@ function ScheduleDrawer({ row, onClose }: { row: FinanceAssetRow | null; onClose
       {row && (
         <div className="space-y-4 text-sm">
           <p>
-            <Link to={`/assets/${row.id}`} className="font-semibold text-[#333F90] underline">
+            <Link to={`/assets/${row.id}`} className="font-semibold text-[#333F90] no-underline hover:text-navy-500">
               Open the asset
             </Link>
             {row.scheduleIIEntry && (
@@ -866,39 +871,64 @@ function Gaps({
   gap: string;
   setGap: (g: string) => void;
 }) {
+  const { user } = useSession();
   const [page, setPage] = useState(1);
-  const selected = gap || s.gaps[0]?.gap || '';
+  const levels = GAP_LEVELS.map((l) => ({ ...l, gaps: s.gaps.filter((g) => (GAP_HELP[g.gap]?.level ?? 'check') === l.level) }))
+    .filter((l) => l.gaps.length);
+  const selected = gap || levels[0]?.gaps[0]?.gap || '';
   const query = useAssets('COMPANIES', filters, page, selected);
-  if (!s.gaps.length) return <Empty title="No data gaps for these filters." />;
+  if (!s.gaps.length) return <Empty title="Nothing is missing for these filters." />;
   const pages = query.data ? Math.max(1, Math.ceil(query.data.total / query.data.pageSize)) : 1;
+  const help = GAP_HELP[selected];
+  const inSettings = selected === 'NO_IT_BLOCK' || selected === 'NOT_IN_CLOSED_YEAR';
+  const mayFix = can(user, 'asset.finance_edit');
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {s.gaps.map((g) => (
-          <button
-            key={g.gap}
-            type="button"
-            onClick={() => {
-              setGap(g.gap);
-              setPage(1);
-            }}
-            className={cx(
-              'rounded-xl border bg-white p-3 text-left sm:p-4',
-              selected === g.gap ? 'border-[#333F90]' : 'border-gray-200',
-            )}
-          >
-            <span className="block text-sm text-gray-600">{GAP_LABELS[g.gap] ?? g.gap}</span>
-            <span className="block text-xl font-bold text-gray-900 sm:text-2xl">{g.count}</span>
-            <span className="block text-xs text-gray-600">
-              {BLOCKING.COMPANIES.includes(g.gap) || BLOCKING.INCOME_TAX.includes(g.gap)
-                ? 'Left out of the figures'
-                : 'Warning'}
-              {g.cost != null && g.cost > 0 && ` · ${formatInr(g.cost)} of cost`}
-            </span>
-          </button>
-        ))}
-      </div>
+      {levels.map((l) => (
+        <section key={l.level} aria-label={l.title}>
+          <h2 className={cx('mb-2 text-sm font-semibold', l.level === 'fix' ? 'text-red-700' : 'text-gray-700')}>{l.title}</h2>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {l.gaps.map((g) => (
+              <button
+                key={g.gap}
+                type="button"
+                aria-pressed={selected === g.gap}
+                onClick={() => {
+                  setGap(g.gap);
+                  setPage(1);
+                }}
+                className={cx(
+                  'flex flex-col items-start justify-start rounded-xl border bg-white p-3 text-left hover:border-navy-300 hover:bg-navy-50 sm:p-4',
+                  selected === g.gap ? 'border-navy-700' : 'border-gray-200',
+                )}
+              >
+                <span className="block text-sm text-gray-600">{GAP_LABELS[g.gap] ?? g.gap}</span>
+                <span className="block text-xl font-semibold text-gray-900 sm:text-2xl">{g.count.toLocaleString('en-IN')}</span>
+                <span className="block text-xs text-gray-600">
+                  {[
+                    g.cost != null && g.cost > 0 ? `${formatInr(g.cost)} of cost` : g.gap === 'NO_COST' ? 'Amount not known' : '',
+                    l.level === 'fix' && !BLOCKING.COMPANIES.includes(g.gap) ? 'Income Tax only' : '',
+                  ].filter(Boolean).join(' · ')}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
       <Panel title={GAP_LABELS[selected] ?? 'Assets'}>
+        {help ? (
+          <dl className="mb-4 grid gap-x-4 gap-y-1 rounded-lg bg-gray-50 px-4 py-3 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="font-medium text-gray-900">Issue</dt>
+            <dd className="m-0 text-gray-700">{help.problem}</dd>
+            <dt className="font-medium text-gray-900">What to do</dt>
+            <dd className="m-0 text-gray-700">
+              {help.solution}
+              {inSettings && can(user, 'depreciation.manage_methods') ? (
+                <Link to="/depreciation/settings" className={cx(linkClass, 'ml-2')}>Open Depreciation settings</Link>
+              ) : null}
+            </dd>
+          </dl>
+        ) : null}
         {query.isError ? (
           <ErrorNotice error={query.error} />
         ) : !query.data ? (
@@ -913,7 +943,7 @@ function Gaps({
                     <th>Asset</th>
                     <th>Category</th>
                     <th>Team</th>
-                    <th>What is missing</th>
+                    <th>Issues on this asset</th>
                     <th>
                       <span className="sr-only">Actions</span>
                     </th>
@@ -925,7 +955,7 @@ function Gaps({
                       <td>
                         <Link
                           to={`/assets/${r.id}`}
-                          className="font-medium text-navy-700 no-underline hover:underline"
+                          className="font-medium text-navy-700 no-underline hover:text-navy-500"
                         >
                           {r.assetCode}
                         </Link>
@@ -933,13 +963,23 @@ function Gaps({
                       </td>
                       <td>{r.category}</td>
                       <td>{r.teamName}</td>
-                      <td>{r.gaps.map((g) => GAP_LABELS[g] ?? g).join(' · ')}</td>
+                      <td>
+                        {sortGaps(r.gaps).map((g) => (
+                          <span
+                            key={g}
+                            className={cx('block', GAP_HELP[g]?.level === 'fix' ? 'text-red-700' : GAP_HELP[g]?.level === 'standard' ? 'text-gray-500' : 'text-gray-800')}
+                          >
+                            {GAP_LABELS[g] ?? g}
+                          </span>
+                        ))}
+                      </td>
                       <td className="text-right">
                         <Link
-                          to={`/assets/${r.id}/edit`}
+                          to={mayFix && !inSettings ? `/assets/${r.id}/edit${help?.field ? `#${help.field}` : ''}` : `/assets/${r.id}`}
+                          aria-label={`${mayFix && !inSettings ? 'Fix' : 'Open'} ${r.assetCode}`}
                           className={cx(buttonClass('secondary', 'sm'), 'no-underline')}
                         >
-                          Fix
+                          {mayFix && !inSettings ? (help?.level === 'standard' ? 'Change' : 'Fix') : 'Open'}
                         </Link>
                       </td>
                     </tr>

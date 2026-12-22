@@ -2,7 +2,8 @@ import { ConflictException, ForbiddenException, UnprocessableEntityException } f
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import type { Db } from './db';
-import { submitAssetToFinance } from './finance-submit';
+import { serialNumbersInput, splitAsset, splitInput } from './asset-split';
+import { reviewAgainIfChanged, submitAssetToFinance } from './finance-submit';
 import { MasterDomain } from './domain-masters';
 import {
   assertKitEditAllowed,
@@ -171,6 +172,14 @@ export class AssetDomain extends MasterDomain {
     // "none" = no brand recorded.
     const brands = filterList(p.manufacturer);
     if (brands.length) where.push(brandClause(brands, values));
+    const maySeeSupplier =
+      can(req.user, 'asset.view_private') &&
+      !(await assetFieldRestrictions(this.db, req.user)).hidden.has('supplier');
+    if (p.supplier) {
+      if (!maySeeSupplier) throw new ForbiddenException('Your role cannot see suppliers');
+      values.push(p.supplier);
+      where.push(`vendor_key(a.supplier)=vendor_key($${values.length})`);
+    }
     const statuses = filterList(p.status);
     if (statuses.length) {
       // Assigned and In Use are the same held state.
@@ -214,7 +223,7 @@ export class AssetDomain extends MasterDomain {
       // Also matches the person currently holding the asset (custodian name).
       values.push(`%${p.q.replace(/[\\%_]/g, '\\$&')}%`);
       where.push(
-        `(a.asset_code ILIKE $${values.length} OR a.description ILIKE $${values.length} OR a.serial_number ILIKE $${values.length} OR a.model ILIKE $${values.length} OR a.manufacturer ILIKE $${values.length} OR a.barcode ILIKE $${values.length}
+        `(a.asset_code ILIKE $${values.length} OR a.description ILIKE $${values.length} OR a.serial_number ILIKE $${values.length} OR a.model ILIKE $${values.length} OR a.manufacturer ILIKE $${values.length} OR a.barcode ILIKE $${values.length}${maySeeSupplier ? ` OR a.supplier ILIKE $${values.length}` : ''}
           OR a.id IN (SELECT hs.asset_id FROM assignments hs JOIN users hu ON hu.id = hs.user_id
                       WHERE hs.ended_at IS NULL AND hu.display_name ILIKE $${values.length}))`,
       );
@@ -366,8 +375,17 @@ export class AssetDomain extends MasterDomain {
   }
   async createAsset(req: AuthRequest, body: unknown) {
     assertCanSomewhere(req.user, 'asset.create');
-    const parsed = parse(assetInput.extend({ overrideReason: text(1000).optional() }), body);
-    const { overrideReason, ...assetData } = parsed;
+    const parsed = parse(
+      assetInput.extend({
+        overrideReason: text(1000).optional(),
+        // One record per item (two mice for two people), each with its own Asset ID and serial number.
+        separate: z.boolean().optional(),
+        serialNumbers: serialNumbersInput,
+      }),
+      body,
+    );
+    const { overrideReason, separate, serialNumbers, ...assetData } = parsed;
+    const split = !!separate && (assetData.quantity ?? 1) > 1;
     // Callers that predate team ownership create IT assets.
     const data = { ...assetData, owningTeamId: assetData.owningTeamId ?? IT_TEAM_ID };
     assertCan(req.user, 'asset.create', data.owningTeamId);
@@ -378,7 +396,7 @@ export class AssetDomain extends MasterDomain {
       throw new ForbiddenException('Finance fields are set by Finance');
     if (data.status === 'Assigned')
       throw new ConflictException('Assign custody using the assignment workflow');
-    return idempotent(this.db, req, 'POST /assets', data, async (c) => {
+    return idempotent(this.db, req, 'POST /assets', split ? { ...data, separate, serialNumbers } : data, async (c) => {
       // In Use with nobody holding it: only for types kept in a room (chairs, CCTV…).
       if (data.status === 'In Use' && !(await keptInRoom(this.db, data.assetType, c)))
         throw new ConflictException('Assign custody using the assignment workflow');
@@ -395,13 +413,47 @@ export class AssetDomain extends MasterDomain {
         fields: Object.keys(data),
       });
       await submitAssetToFinance(this.db, c, req.user, asset);
+      const items = split
+        ? await splitAsset(this.db, c, req.user, asset, serialNumbers, () =>
+            allocateAssetCode(this.db, data.owningTeamId, c))
+        : [];
       if (overrideReason)
         await this.db.audit(c, req.user, 'asset', asset.id, 'ASSET_CATEGORY_OVERRIDE', {
           reason: overrideReason,
           category: data.category,
           assetType: data.assetType,
         });
-      return this.asset(req, asset.id, c);
+      const result = await this.asset(req, asset.id, c);
+      return split
+        ? { ...result, splitItems: items.map((i) => ({ id: i.id, assetCode: i.asset_code, version: i.version })) }
+        : result;
+    });
+  }
+  /** One record per item, for a record that covers several (two mice under one Asset ID). */
+  async splitRecord(req: AuthRequest, assetId: string, body: unknown) {
+    id(assetId);
+    const { serialNumbers } = parse(splitInput, body);
+    return this.db.tx(async (c) => {
+      const asset = found((await this.db.query('SELECT * FROM assets WHERE id=$1 FOR UPDATE', [assetId], c))[0]);
+      assertCan(req.user, 'asset.edit', asset.owning_team_id);
+      assertCan(req.user, 'asset.create', asset.owning_team_id);
+      const { locked } = await assetFieldRestrictions(this.db, req.user);
+      if (locked.has('quantity') || (serialNumbers && locked.has('serialNumber')))
+        throw new ForbiddenException('Your role cannot change the quantity or serial number');
+      assertVersion(req, asset.version);
+      const items = await splitAsset(this.db, c, req.user, asset, serialNumbers, () =>
+        allocateAssetCode(this.db, asset.owning_team_id, c));
+      const codes = items.map((item) => item.asset_code).join(', ');
+      for (const item of items)
+        await this.db.query(
+          "INSERT INTO asset_movements(asset_id,kind,reason,actor_id) VALUES($1,'STATUS_CHANGE',$2,$3)",
+          [item.id, `Split from ${asset.asset_code} into separate items: ${codes}`.slice(0, 1000), req.user.id],
+          c,
+        );
+      return {
+        ...(await this.asset(req, assetId, c)),
+        splitItems: items.map((i) => ({ id: i.id, assetCode: i.asset_code, version: i.version })),
+      };
     });
   }
   async editAsset(req: AuthRequest, assetId: string, body: unknown) {
@@ -482,6 +534,7 @@ export class AssetDomain extends MasterDomain {
         fields: Object.keys(changes),
         reason,
       });
+      await reviewAgainIfChanged(this.db, c, req.user, before, after, reason);
       if (overrideReason)
         await this.db.audit(c, req.user, 'asset', assetId, 'ASSET_CATEGORY_OVERRIDE', {
           reason: overrideReason,
@@ -498,11 +551,11 @@ export class AssetDomain extends MasterDomain {
     });
   }
   async changeRequests(req: AuthRequest) {
-    const values: string[] = [];
+    const values: unknown[] = [];
     const where = ['r.status=$1'];
     values.push('PENDING');
     if (!req.user.roles.includes('SUPER_ADMIN')) {
-      values.push(...req.user.roles);
+      values.push(req.user.roles);
       where.push(`r.owner_role=ANY($${values.length}::text[])`);
     }
     return (
@@ -611,6 +664,7 @@ export class AssetDomain extends MasterDomain {
           (await this.db.query('SELECT * FROM assets WHERE id=$1 FOR UPDATE', [assetId], c))[0],
         );
         assertCan(req.user, 'asset.custody', asset.owning_team_id);
+        if (asset.removed_at) throw new ConflictException('This asset was removed from the register');
         await assertNotKitPart(this.db, asset, c);
         assertVersion(req, asset.version);
         const [old] = await this.db.query(

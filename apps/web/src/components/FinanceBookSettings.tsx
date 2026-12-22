@@ -7,7 +7,7 @@ import { can, useSession } from '../session';
 import type { References } from '../types';
 import {
   fyLabel,
-  fyOptions,
+  closeYearWait, fyOptions,
   validateLife,
   validateRate,
   wdvRateFromLife,
@@ -34,6 +34,8 @@ export function FinanceBookSettings() {
   const action = useAction();
   const [askReason, reasonDialog] = useReasonDialog();
   const [message, setMessage] = useState('');
+  // The year buttons are at the bottom of a long page, so their result is shown beside them.
+  const [forYear, setForYear] = useState(false);
   const query = useQuery({
     queryKey: ['finance-dashboard', 'settings'],
     queryFn: ({ signal }) => api<Settings>('/finance-dashboard/settings', { signal }),
@@ -46,7 +48,10 @@ export function FinanceBookSettings() {
 
   /** Asks for a reason, then sends the change; shows what happened. */
   const save = async (title: string, path: string, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', body: object,
-    done: string, version?: number) => {
+    done: string, version?: number, year = false) => {
+    setForYear(year);
+    setMessage('');
+    action.reset();
     const reason = await askReason({ title, label: 'Reason (kept in the audit trail)' });
     if (!reason) return false;
     const ok = await action.mutateAsync({ path, method, body: { ...body, reason }, version })
@@ -63,12 +68,18 @@ export function FinanceBookSettings() {
     block.active && block.ratePercent > 0 && !s.openings.some((opening) => opening.blockCode === block.code),
   );
 
+  const result = (
+    <>
+      <ErrorNotice error={action.error} />
+      {message && <p role="status" className="text-sm text-navy-700">{message}</p>}
+    </>
+  );
+
   return (
     <div className="mt-8 space-y-6">
       {reasonDialog}
       <h2 className="text-lg font-bold text-gray-900">Depreciation books</h2>
-      <ErrorNotice error={action.error} />
-      {message && <p role="status" className="text-sm text-navy-700">{message}</p>}
+      {forYear ? null : result}
 
       {missingOpeningBlocks.length > 0 && (
         <div className={noticeClass('warning')} role="status">
@@ -124,6 +135,10 @@ export function FinanceBookSettings() {
       </Panel>
 
       <Panel title="Close a financial year">
+        <p className="mt-0 mb-4 text-sm text-gray-500">
+          Closing saves the year’s figures so later changes to assets cannot alter them. Only a Super Admin can reopen a year.
+        </p>
+        {forYear ? result : null}
         <div className={tableWrapClass}>
           <table className={tableClass}>
             <thead><tr><th>Year</th><th>Schedule II</th><th>Income Tax</th></tr></thead>
@@ -134,22 +149,25 @@ export function FinanceBookSettings() {
                   {(['COMPANIES', 'INCOME_TAX'] as Book[]).map((book) => {
                     const y = s.years.find((r) => r.book === book && r.fy === fy);
                     const closed = y?.status === 'CLOSED';
+                    const wait = closed ? null : closeYearWait(fy, s.firstFy,
+                      s.years.some((r) => r.book === book && r.fy === fy - 1 && r.status === 'CLOSED'));
                     return (
                       <td key={book}>
                         <span className={cx('mr-2 text-sm', closed ? 'font-semibold text-gray-900' : 'text-gray-600')}>
                           {closed ? `Closed ${displayDate(y!.closedAt)}` : 'Open'}
                         </span>
-                        {!closed && (
+                        {wait ? <span className="block text-xs text-gray-500">{wait}</span> : null}
+                        {!closed && !wait && (
                           <button type="button" className={buttonClass('secondary', 'sm')} disabled={action.isPending}
                             onClick={() => save(`Close ${fyLabel(fy)} for ${book === 'COMPANIES' ? 'Schedule II' : 'Income Tax'}?`,
-                              `/finance-dashboard/years/${book}/${fy}/close`, 'POST', {}, `${fyLabel(fy)} closed.`)}>
+                              `/finance-dashboard/years/${book}/${fy}/close`, 'POST', {}, `${fyLabel(fy)} closed.`, undefined, true)}>
                             Close year
                           </button>
                         )}
                         {closed && superAdmin && (
                           <button type="button" className={buttonClass('danger', 'sm')} disabled={action.isPending}
                             onClick={() => save(`Reopen ${fyLabel(fy)}? Its figures can then change.`,
-                              `/finance-dashboard/years/${book}/${fy}/reopen`, 'POST', {}, `${fyLabel(fy)} reopened.`)}>
+                              `/finance-dashboard/years/${book}/${fy}/reopen`, 'POST', {}, `${fyLabel(fy)} reopened.`, undefined, true)}>
                             Reopen
                           </button>
                         )}

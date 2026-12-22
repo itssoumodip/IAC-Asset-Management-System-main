@@ -42,9 +42,6 @@ a {
   color: var(--navy);
   text-decoration: none;
 }
-a:hover {
-  text-decoration: underline;
-}
 button:disabled,
 .disabled {
   cursor: not-allowed;
@@ -402,7 +399,7 @@ a.metric:hover {
   text-decoration: none;
 }
 .asset-card:hover h3 {
-  text-decoration: underline;
+  color: var(--color-navy-500);
 }
 .queue-list .queue-item {
   display: block;
@@ -1698,9 +1695,12 @@ body {
   color: var(--ink);
   font-size: 14px;
 }
+/* Links change colour on hover, with no underline. :where keeps this weaker than any class. */
 a {
   color: var(--accent);
-  text-underline-offset: 3px;
+}
+a:where(:hover) {
+  color: var(--color-navy-500);
 }
 h1 {
   font-size: clamp(22px, 2vw, 26px);
@@ -3447,39 +3447,6 @@ input.proposed {
   font-size: 10px;
   margin-left: 6px;
 }
-.approval-table th {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-.approval-table td {
-  font-size: 12px;
-  padding: 12px 14px;
-}
-.approval-request {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.approval-request strong {
-  font-size: 13px;
-  color: var(--ink);
-}
-.approval-request .cell-description {
-  font-size: 11px;
-  color: var(--muted);
-}
-.approval-table .actions {
-  display: flex;
-  gap: 6px;
-  flex-direction: column;
-}
-.approval-table .actions .button {
-  width: 100%;
-  font-size: 11px;
-  padding: 6px 10px;
-}
-
 /* ---------- App refresh: IAC brand ---------- */
 :root {
   --iac-navy: var(--color-navy-700);
@@ -3857,7 +3824,7 @@ main details > summary:hover {
   background: #fafbfd;
 }
 .asset-table tbody tr:hover .asset-code {
-  text-decoration: underline;
+  color: var(--color-navy-500);
 }
 .asset-row-main {
   display: flex;

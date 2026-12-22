@@ -3,9 +3,15 @@
 #   docker compose --env-file .env.production -f infra/docker-compose.prod.yml up -d --build
 name: iac-asset-platform-prod
 
+# Keep each service's log to 30 MB, so logs cannot fill the disk the database is on.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: '3' }
+
 x-api-build: &api-build
   build: { context: .., dockerfile: infra/Dockerfile, target: api }
   image: iac-api:prod
+  logging: *logging
 
 x-app-env: &app-env
   NODE_ENV: production
@@ -43,6 +49,7 @@ services:
   db:
     image: postgres:17
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: iac_owner
       POSTGRES_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?}
@@ -68,10 +75,11 @@ services:
       db: { condition: service_healthy }
     restart: 'no'
 
-  # One-shot: reapplies the restricted runtime grants after migrations.
+  # One-shot: reapplies the restricted runtime grants after migrations. One transaction, so the
+  # running app never sees its rights removed, and a failure leaves the previous grants in place.
   grants:
     image: postgres:17
-    command: ['psql', '-h', 'db', '-U', 'iac_owner', '-d', 'iac', '-v', 'ON_ERROR_STOP=1', '-f', '/grants.sql']
+    command: ['psql', '-h', 'db', '-U', 'iac_owner', '-d', 'iac', '-v', 'ON_ERROR_STOP=1', '--single-transaction', '-f', '/grants.sql']
     environment:
       PGPASSWORD: ${POSTGRES_OWNER_PASSWORD:?}
     volumes:
@@ -99,16 +107,25 @@ services:
     environment: *app-env
     depends_on:
       grants: { condition: service_completed_successfully }
+    # "unhealthy" in `ps` means email, exports and invoice reading have stopped for 10 minutes.
+    healthcheck:
+      test: ['CMD', 'node', '-e', "process.exit(Date.now()-require('fs').statSync(require('os').tmpdir()+'/iac-worker-alive').mtimeMs<600000?0:1)"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
 
   web:
     build: { context: .., dockerfile: infra/Dockerfile, target: web }
     image: iac-web:prod
     restart: unless-stopped
+    logging: *logging
     depends_on: [api]
 
   caddy:
     image: caddy:2.10-alpine
     restart: unless-stopped
+    logging: *logging
     ports: ['80:80', '443:443', '443:443/udp']
     environment:
       DOMAIN: ${DOMAIN:?}

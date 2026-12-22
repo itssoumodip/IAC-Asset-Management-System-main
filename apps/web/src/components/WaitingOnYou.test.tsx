@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { SessionProvider } from '../session';
-import { PendingCount, WaitingOnYou, pendingRowsToShow, type PendingList } from './WaitingOnYou';
+import { MenuCount, WaitingOnYou, pendingRowsToShow, waitingByPage, type PendingList } from './WaitingOnYou';
 import type { User } from '../types';
 
 const me: User = {
@@ -59,7 +59,18 @@ describe('WaitingOnYou', () => {
 
   it('hides zero rows and the sidebar count when nothing is waiting', () => {
     expect(pendingRowsToShow({ items: [{ ...waiting.items[0]!, count: 0 }], total: 0 })).toEqual([]);
-    expect(render({ items: [], total: 0 }, <PendingCount />)).toBe('');
-    expect(render(waiting, <PendingCount />)).toContain('>3<');
+    expect(render(waiting, <MenuCount count={0} />)).toBe('');
+    expect(render(waiting, <MenuCount />)).toBe('');
+    expect(render(waiting, <MenuCount count={222} />)).toContain('>222<');
+    expect(render(waiting, <MenuCount count={1200} />)).toContain('>999+<');
+  });
+
+  it('puts each count on the page where the person acts, and the total on the home page', () => {
+    const list: PendingList = {
+      ...waiting,
+      items: [...waiting.items, { ...waiting.items[0]!, key: 'request_handover', href: '/requests?tab=team', count: 4 }],
+    };
+    expect(waitingByPage(list)).toEqual({ '/dashboard': 7, '/requests': 5, '/my-assets': 2 });
+    expect(waitingByPage(undefined)).toEqual({ '/dashboard': 0 });
   });
 });

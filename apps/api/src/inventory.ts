@@ -99,7 +99,7 @@ export class InventoryService {
         coalesce(sum(a.pieces) FILTER (WHERE a.status NOT IN ('In Store', 'Assigned', 'In Use', 'Ready to Assign')),0)::int AS other_count,
         -- Where this product type is kept: place name and how many there, most first.
         (SELECT coalesce(json_agg(p ORDER BY p.count DESC, p.name), '[]')
-           FROM (SELECT coalesce(pl.name, 'No location') AS name, sum(a.pieces)::int AS count
+           FROM (SELECT coalesce(pl.name, 'No location') AS name, sum(x.pieces)::int AS count
                    FROM assets x LEFT JOIN locations pl ON pl.id = x.location_id
                   WHERE x.id = ANY(array_agg(a.id))
                   GROUP BY 1) p) AS places,

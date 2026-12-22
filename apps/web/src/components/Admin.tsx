@@ -755,18 +755,20 @@ export function UserAdmin() {
                     <td>
                       <div className="flex items-center gap-3">
                         <Avatar userId={user.id} name={user.displayName} hasPhoto={user.hasPhoto} />
-                        <div className="min-w-0">
-                          <span className="block font-medium text-gray-900">
+                        <div className="max-w-64 min-w-0">
+                          <span className="block truncate font-medium text-gray-900" title={user.displayName}>
                             {user.displayName}
                           </span>
-                          <span className="block text-xs text-gray-500">{user.email}</span>
+                          <span className="block truncate text-xs text-gray-500" title={user.email}>{user.email}</span>
                         </div>
                       </div>
                     </td>
                     <td>
-                      {user.roles.map((role) => (
-                        <Badge key={role} value={role} />
-                      ))}
+                      <div className="flex flex-wrap gap-1">
+                        {user.roles.map((role) => (
+                          <Badge key={role} value={role} />
+                        ))}
+                      </div>
                     </td>
                     <td>
                       {user.designation || 'Not set'}
@@ -789,13 +791,15 @@ export function UserAdmin() {
                         value={user.state}
                         label={user.state === 'DIRECTORY' ? 'No login' : undefined}
                       />
-                      <span className="mt-1 block text-xs text-gray-500">
+                      <span className="mt-1 block text-xs whitespace-nowrap text-gray-500">
                         {user.emailVerifiedAt ? 'Email verified' : 'Email not verified'}
-                        {user.portalAcceptedAt ? ' · Notice accepted' : ''}
                       </span>
+                      {user.portalAcceptedAt ? (
+                        <span className="block text-xs whitespace-nowrap text-gray-500">Notice accepted</span>
+                      ) : null}
                     </td>
-                    <td>
-                      <div className="flex flex-nowrap items-center justify-end gap-2">
+                    <td data-label="">
+                      <div className="flex gap-2 md:flex-col md:items-end 2xl:flex-row 2xl:items-center 2xl:justify-end">
                         {user.state === 'INVITED' || user.state === 'DIRECTORY' ? (
                           <button
                             className={buttonClass('secondary', 'sm')}

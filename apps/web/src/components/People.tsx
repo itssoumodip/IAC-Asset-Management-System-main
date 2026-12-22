@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { formatInr } from '../admin-insights';
-import { can, useSession } from '../session';
+import { can, insurerOnly, useSession } from '../session';
 import type { User } from '../types';
 import { StatTile } from './charts';
 import { useReferences } from './References';
@@ -41,6 +41,7 @@ import {
 
 /** Who may browse other people's holdings (each person can always open their own page). */
 export function canBrowsePeople(user: User | undefined) {
+  if (insurerOnly(user)) return false;
   return can(user, 'asset.view_all') || can(user, 'report.view') || canViewSubscriptions(user);
 }
 
@@ -496,7 +497,7 @@ export function PersonPage() {
                         <div className="flex items-center gap-3">
                         <AssetPicture assetId={a.id} hasPhoto={a.hasPhoto} />
                         <div className="min-w-0">
-                        <Link to={`/assets/${a.id}`} className="block font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
+                        <Link to={`/assets/${a.id}`} className="block font-mono text-xs font-medium text-navy-700 no-underline hover:text-navy-500">
                           {a.assetCode}
                         </Link>
                         <span className="block max-w-64 truncate text-sm text-gray-800">
@@ -527,7 +528,7 @@ export function PersonPage() {
             <p className="text-sm text-gray-500">No equipment is with {self ? 'you' : 'them'} right now.</p>
           ),
           canBrowsePeople(user) && d.assets.length ? (
-            <Link to={`/assets?holderId=${p.id}`} className="text-xs font-medium text-navy-700 no-underline hover:underline">
+            <Link to={`/assets?holderId=${p.id}`} className="text-xs font-medium text-navy-700 no-underline hover:text-navy-500">
               Open in the catalog
             </Link>
           ) : undefined,
@@ -574,7 +575,7 @@ export function PersonPage() {
                 {d.pastAssets.map((a) => (
                   <li key={`${a.id}-${a.endedAt}`} className="flex items-center gap-3 py-2.5 text-sm">
                     <AssetPicture assetId={a.id} size={32} />
-                    <Link to={`/assets/${a.id}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
+                    <Link to={`/assets/${a.id}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:text-navy-500">
                       {a.assetCode}
                     </Link>
                     <span className="min-w-0 flex-1 truncate text-gray-700">{a.description}</span>

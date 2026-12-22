@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  GAP_HELP,
   GAP_LABELS,
   currentFy,
   depreciationYearColumns,
@@ -13,8 +14,7 @@ import {
   validateLife,
   validateRate,
   wdvRateFromLife,
-  type ExportData,
-} from './finance-dashboard';
+  type ExportData, closeYearWait } from './finance-dashboard';
 
 describe('financial years', () => {
   it('runs 1 April to 31 March', () => {
@@ -48,7 +48,7 @@ describe('gap wording', () => {
   it('has a label for every gap', () => {
     for (const gap of ['NO_COST', 'NO_DATE', 'NO_SALE_PROCEEDS', 'NO_IT_BLOCK', 'NO_INVOICE', 'DEFAULT_LIFE',
       'DEFAULT_RESIDUAL', 'RESIDUAL_OVER_5', 'NOT_IN_CLOSED_YEAR'])
-      expect(GAP_LABELS[gap]).toBeTruthy();
+      expect(GAP_LABELS[gap] && GAP_HELP[gap].problem && GAP_HELP[gap].solution).toBeTruthy();
   });
 });
 
@@ -103,7 +103,8 @@ describe('exportSheets', () => {
       'Cost', 'Salvage', 'Life (yrs)', 'Life used', 'Life left']);
     for (const s of sheets) for (const r of s.rows) expect(r.length).toBe(s.headers.length);
     expect(s2.rows[0]).toContain(9474);
-    expect(sheets[3].rows[0]).toContain('No invoice');
+    expect(sheets[3].rows[0]).toContain('Invoice missing');
+    expect(sheets[3].rows[0]).toContain('Attach the invoice file, or enter the invoice number.');
   });
   it('leaves hidden money columns empty instead of failing', () => {
     const { purchaseCost, charge, bookValue, ...masked } = row;
@@ -148,5 +149,15 @@ describe('depreciation charts', () => {
     expect(dashboardFy('', now)).toBe(2026);
     expect(dashboardFy('2023', now)).toBe(2025);
     expect(dashboardFy('2025', now)).toBe(2025);
+  });
+});
+
+describe('closeYearWait', () => {
+  const day = new Date(2026, 11, 22);
+  it('says why a year cannot be closed yet, and nothing when it can', () => {
+    expect(closeYearWait(2026, 2025, true, day)).toBe('Can be closed from 1 April 2027');
+    expect(closeYearWait(2025, 2025, false, day)).toBeNull();
+    expect(closeYearWait(2026, 2025, false, new Date(2027, 3, 1))).toBe('Close FY 2025-26 first');
+    expect(closeYearWait(2026, 2025, true, new Date(2027, 3, 1))).toBeNull();
   });
 });

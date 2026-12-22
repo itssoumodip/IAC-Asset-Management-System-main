@@ -73,7 +73,7 @@ export function WaitingOnYou({ className }: { className?: string }) {
           Could not load what is waiting on you.{' '}
           <button
             type="button"
-            className="font-medium text-navy-700 underline"
+            className="font-medium text-navy-700 no-underline hover:text-navy-500"
             onClick={() => void pending.refetch()}
           >
             Try again
@@ -123,7 +123,7 @@ export function WaitingOnYou({ className }: { className?: string }) {
       </header>
       <ul className="m-0 grid list-none grid-cols-1 gap-x-6 px-3 py-2 lg:grid-cols-2">
         {rows.map((row) => (
-          <li key={row.key} className="min-w-0 border-b border-gray-100 last:border-b-0">
+          <li key={row.key} className="min-w-0 border-b border-gray-100 last:border-b-0 lg:border-b-0">
             <Link
               to={row.href}
               className="flex min-h-11 items-center gap-3 rounded-md px-2 py-2.5 no-underline hover:bg-gray-50"
@@ -142,17 +142,30 @@ export function WaitingOnYou({ className }: { className?: string }) {
   );
 }
 
-/** Small count for the sidebar's Home / Dashboard link; nothing when nothing is waiting. */
-export function PendingCount() {
-  const pending = usePending();
-  const total = pendingRowsToShow(pending.data).reduce((sum, row) => sum + row.count, 0);
-  if (!total) return null;
+/**
+ * How many things wait on each page, by its path ("/finance": 222), for the side menu. The home
+ * page ("/dashboard") carries the total, as it lists everything.
+ */
+export function waitingByPage(list: PendingList | undefined): Record<string, number> {
+  const pages: Record<string, number> = { '/dashboard': 0 };
+  for (const row of pendingRowsToShow(list)) {
+    const path = row.href.split('?')[0]!;
+    pages[path] = (pages[path] ?? 0) + row.count;
+    pages['/dashboard']! += row.count;
+  }
+  return pages;
+}
+
+/** The quiet count beside the name of a side menu link; nothing when nothing is waiting. */
+export function MenuCount({ count = 0 }: { count?: number }) {
+  if (!count) return null;
   return (
     <span
-      className="ml-2 inline-grid min-w-5 place-items-center rounded-full bg-red-600 px-1.5 text-[11px] leading-5 font-semibold text-white tabular-nums"
-      aria-label={`${total} waiting on you`}
+      className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-navy-100 px-2 text-[11px] leading-none font-semibold text-navy-700 tabular-nums"
+      title={`${count} waiting on you`}
     >
-      {total > 99 ? '99+' : total}
+      {count > 999 ? '999+' : count}
+      <span className="sr-only"> waiting on you</span>
     </span>
   );
 }

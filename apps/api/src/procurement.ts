@@ -67,13 +67,16 @@ export class ProcurementService {
     const currency = parse(z.string().length(3), b.currency ?? 'INR') as string;
     const notes = parse(text(1000).nullable().optional(), b.notes) as string | null;
 
+    return this.db.tx(async (c) => {
     const [purchase] = await this.db.query(`
       INSERT INTO purchases(purchase_code, supplier, purchase_date, quantity, amount, currency, notes, created_by)
       VALUES($1, $2, $3, $4, $5, $6, $7, $8)
       RETURNING id, purchase_code
-    `, [purchaseCode, supplier, purchaseDate, quantity, amount, currency, notes, req.user.id]);
+    `, [purchaseCode, supplier, purchaseDate, quantity, amount, currency, notes, req.user.id], c);
+    await this.db.audit(c, req.user, 'purchase', purchase.id, 'PURCHASE_RECORDED', { purchaseCode, supplier, purchaseDate, quantity, amount, currency });
 
     return { id: purchase.id, purchaseCode: purchase.purchase_code };
+    });
   }
 }
 

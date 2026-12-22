@@ -165,7 +165,7 @@ export function FinanceStatusPanel({ asset }: { asset: Asset }) {
                       target="_blank"
                       rel="noreferrer noopener"
                       title="Open the invoice in a new tab"
-                      className="break-all font-medium text-navy-700 underline underline-offset-2"
+                      className="break-all font-medium text-navy-700 no-underline hover:text-navy-500"
                     >
                       {invoice.originalName}
                     </a>
@@ -198,7 +198,7 @@ export function FinanceStatusPanel({ asset }: { asset: Asset }) {
           {mayUpload ? (
             <>
               {' '}
-              <Link className="text-navy-700 underline underline-offset-2" to={editInvoiceHref}>
+              <Link className="text-navy-700 font-medium no-underline hover:text-navy-500" to={editInvoiceHref}>
                 Attach it in Edit asset
               </Link>
               .

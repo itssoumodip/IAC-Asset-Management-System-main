@@ -266,9 +266,10 @@ export function Directory() {
           People Zoho reports as left who still hold assets. Nothing is returned automatically;
           return or transfer each asset from its page.
         </p>
+        <ErrorNotice error={recover.error} retry={() => void recover.refetch()} />
         {recover.isPending ? (
           <Loading />
-        ) : recover.data?.items.length ? (
+        ) : recover.error ? null : recover.data?.items.length ? (
           <div className={tableWrapClass}>
             <table className={tableClass}>
               <thead>

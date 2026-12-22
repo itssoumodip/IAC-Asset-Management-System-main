@@ -81,9 +81,9 @@ function MinCell({ item, canEdit }: { item: InventoryRow; canEdit: boolean }) {
   const valid = /^\d{1,7}$/.test(draft);
   const dirty = draft !== String(item.min_in_store);
   return (
-    <span className="flex items-center gap-2">
+    <span className="flex flex-col items-start gap-1">
       <input
-        className={cx(inputClass, 'h-8 w-20')}
+        className={cx(inputClass, 'h-8 min-h-8 w-16 shrink-0 !px-2 text-right tabular-nums')}
         type="number"
         min={0}
         step={1}
@@ -92,14 +92,16 @@ function MinCell({ item, canEdit }: { item: InventoryRow; canEdit: boolean }) {
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
       />
-      <button
-        type="button"
-        className={buttonClass('secondary', 'sm')}
-        disabled={!valid || !dirty || save.isPending}
-        onClick={() => save.mutate()}
-      >
-        {save.isPending ? 'Saving…' : 'Save'}
-      </button>
+      {dirty ? (
+        <button
+          type="button"
+          className={buttonClass('secondary', 'sm')}
+          disabled={!valid || save.isPending}
+          onClick={() => save.mutate()}
+        >
+          {save.isPending ? 'Saving…' : 'Save'}
+        </button>
+      ) : null}
       {save.isError ? (
         <small role="alert" className="text-xs text-red-700">
           Could not save
@@ -441,7 +443,7 @@ export function Inventory() {
           <Loading label="Loading inventory…" />
         ) : rows.length ? (
           <div className={tableWrapClass}>
-            <table className={cx(tableClass, '[&_.num]:text-right [&_.num]:tabular-nums')}>
+            <table className={cx(tableClass, '[&_.num]:text-right [&_.num]:tabular-nums [&_td.num]:min-w-0 md:[&_.num]:!px-1.5')}>
               <thead>
                 <tr>
                   <th>
@@ -494,15 +496,15 @@ export function Inventory() {
                     {show('places') ? (
                       <td className="text-sm">
                         {(item.places ?? []).length ? (
-                          <span title={(item.places ?? []).map((p) => `${p.name}: ${p.count}`).join('\n')}>
-                            {(item.places ?? [])
-                              .slice(0, 2)
-                              .map((p) => `${p.name} (${p.count})`)
-                              .join(', ')}
-                            {(item.places ?? []).length > 2 ? (
-                              <span className="text-gray-500"> +{(item.places ?? []).length - 2} more</span>
+                          // The main place; every place with its count is in the tooltip.
+                          <div title={(item.places ?? []).map((p) => `${p.name}: ${p.count}`).join('\n')}>
+                            <span className="block max-w-44 truncate whitespace-nowrap">{item.places![0]!.name}</span>
+                            {item.places!.length > 1 ? (
+                              <span className="block text-xs whitespace-nowrap text-gray-500">
+                                {item.places![0]!.count} here · {item.places!.length - 1} more {item.places!.length === 2 ? 'place' : 'places'}
+                              </span>
                             ) : null}
-                          </span>
+                          </div>
                         ) : (
                           '—'
                         )}
@@ -519,7 +521,7 @@ export function Inventory() {
                     {show('assigned') ? <td className="num">{item.assigned_count}</td> : null}
                     {show('other') ? <td className="num">{item.other_count}</td> : null}
                     {show('min') ? (
-                      <td>
+                      <td className="!min-w-0">
                         <MinCell item={item} canEdit={can(user, 'asset.edit', item.owning_team_id)} />
                       </td>
                     ) : null}

@@ -23,7 +23,7 @@ export const TEAM_SCOPED: ReadonlySet<Action> = new Set<Action>([
 ]);
 
 export const FINANCE_FIELDS: readonly string[] = [
-  'purchaseDate', 'capitalisationDate', 'purchaseCost', 'currency', 'residualValue', 'depreciationMethod',
+  'purchaseDate', 'capitalisationDate', 'purchaseCost', 'currency', 'residualValue', 'disposalProceeds', 'depreciationMethod',
   'usefulLifeYears', 'invoiceNumber', 'supplier', 'insurancePolicyNumber', 'insuranceExpiry', 'financePending'
 ];
 
@@ -70,6 +70,12 @@ export function approvalOwner(fields: string[], roles: string[]): GlobalRole | n
 export function visibleAssetFields(actor: PolicyActor): string[] {
   if (!actor.roles.includes('INSURER')) return [];
   return actor.assetViewFields === undefined ? [...INSURER_ASSET_FIELDS] : actor.assetViewFields;
+}
+
+/** An outside insurer and nothing else: sees the insured assets, never the staff or vendor lists. */
+export function insurerOnly(actor: PolicyActor): boolean {
+  return actor.roles.includes('INSURER') && !(actor.teams ?? []).length
+    && actor.roles.every((role) => role === 'INSURER' || role === 'EMPLOYEE');
 }
 
 export const WRITE_OFF_STATUSES: ReadonlySet<string> = new Set(['Retired', 'Disposed', 'Sold', 'Lost', 'Stolen', 'Scrapped']);

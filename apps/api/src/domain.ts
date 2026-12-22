@@ -275,6 +275,14 @@ export class DomainController {
   ) {
     return etag(res, await this.service.assign(req, id, body, true));
   }
+  @Post('assets/:id/split') async splitRecord(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return etag(res, await this.service.splitRecord(req, id, body));
+  }
   @Post('assets/:id/remove') async removeFromRegister(
     @Req() req: AuthRequest,
     @Param('id') id: string,

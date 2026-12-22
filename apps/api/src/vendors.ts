@@ -18,7 +18,7 @@ import {
 import { z } from 'zod';
 import { Db } from './db';
 import { LIVE_ASSET, assetScope, parse, text, uuid } from './domain-helpers';
-import { can } from './policy';
+import { can, insurerOnly } from './policy';
 import { AuthRequest, SessionGuard, type Actor } from './security';
 import { canViewSubscriptions } from './subscriptions';
 import { hideFields, keepLockedValues, pageRestrictions } from './page-fields';
@@ -69,7 +69,7 @@ export function canManageVendors(actor: Pick<Actor, 'roles' | 'teams'>) {
   );
 }
 export function canViewVendors(actor: Actor) {
-  return canManageVendors(actor) || can(actor, 'asset.view_all') || can(actor, 'report.view');
+  return canManageVendors(actor) || (can(actor, 'asset.view_all') && !insurerOnly(actor)) || can(actor, 'report.view');
 }
 
 /** Name used to link assets and subscriptions to a vendor: ignores case, spaces and punctuation (see migration 060). */
@@ -103,14 +103,18 @@ export class VendorService {
     const subs = canViewSubscriptions(req.user);
     const money = can(req.user, 'asset.view_private');
     const rows = await this.db.query(
-      `SELECT v.*,
-              (SELECT count(*)::int FROM assets a WHERE ${KEY('a.supplier')} = ${KEY('v.name')} AND ${LIVE_ASSET} AND ${scope}) AS asset_count,
-              ${money ? `(SELECT coalesce(sum(a.purchase_cost), 0)::float8 FROM assets a WHERE ${KEY('a.supplier')} = ${KEY('v.name')} AND ${LIVE_ASSET} AND ${scope})` : 'NULL'} AS asset_value,
+      // The assets are read once and grouped by supplier, not once more for every vendor.
+      `WITH supplied AS (
+         SELECT ${KEY('a.supplier')} AS supplier_key, count(*)::int AS assets, coalesce(sum(a.purchase_cost), 0)::float8 AS value
+           FROM assets a WHERE a.supplier IS NOT NULL AND ${LIVE_ASSET} AND ${scope} GROUP BY 1)
+       SELECT v.*,
+              coalesce(sup.assets, 0) AS asset_count,
+              ${money ? 'coalesce(sup.value, 0)' : 'NULL'} AS asset_value,
               ${subs ? `(SELECT count(*)::int FROM subscriptions s WHERE ${KEY('s.vendor')} = ${KEY('v.name')} AND s.status IN ('ACTIVE','TRIAL'))` : 'NULL'} AS subscription_count,
               coalesce((SELECT jsonb_agg(jsonb_build_object('userId', u.id, 'name', u.display_name,
                          'hasPhoto', EXISTS(SELECT 1 FROM user_photos ph WHERE ph.user_id = u.id)) ORDER BY u.display_name)
                  FROM vendor_reference_people r JOIN users u ON u.id = r.user_id WHERE r.vendor_id = v.id), '[]'::jsonb) AS reference_people
-         FROM vendors v
+         FROM vendors v LEFT JOIN supplied sup ON sup.supplier_key = ${KEY('v.name')}
         WHERE ${where.join(' AND ')}
         ORDER BY v.name
         LIMIT 1000`,
@@ -175,7 +179,8 @@ export class VendorService {
     const [assets, subscriptions] = await Promise.all([
       this.db.query(
         `SELECT a.id, a.asset_code, a.description, a.category, a.asset_type, a.manufacturer, a.model, a.status,
-                a.purchase_date, a.purchase_cost, a.invoice_number, a.warranty_expiry,
+                a.purchase_date, a.purchase_cost, a.invoice_number, a.warranty_expiry, a.serial_number,
+                (SELECT coalesce(nullif(l.name, ''), l.code) FROM locations l WHERE l.id = a.location_id) AS location_name,
                 holder.id AS holder_id, holder.display_name AS holder_name,
                 EXISTS(SELECT 1 FROM user_photos ph WHERE ph.user_id = holder.id) AS holder_has_photo
            FROM assets a
@@ -210,6 +215,8 @@ export class VendorService {
       purchaseCost: money && a.purchase_cost != null ? Number(a.purchase_cost) : null,
       invoiceNumber: a.invoice_number,
       warrantyExpiry: a.warranty_expiry,
+      serialNumber: a.serial_number,
+      location: assetHidden.has('locationId') ? null : a.location_name,
       holder: a.holder_id ? { userId: a.holder_id, name: a.holder_name, hasPhoto: a.holder_has_photo } : null,
     }));
     stripHiddenFields(listed, assetHidden);

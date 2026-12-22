@@ -357,7 +357,10 @@ export class AuthService {
       .strict()
       .parse(body);
     await this.ipLimit(req);
-    await this.throttle(req, `login:${data.email}`, 5);
+    // Five tries from one place; more across all places, so a stranger cannot lock someone out
+    // just by knowing their email.
+    await this.throttle(req, `login:${data.email}:${req.ip}`, 5);
+    await this.throttle(req, `login:${data.email}`, 30);
     const [user] = await this.db.query(
       `SELECT u.*,coalesce(array_agg(ur.role_code) FILTER(WHERE ur.role_code IS NOT NULL),'{}') AS roles FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id WHERE u.email=$1 GROUP BY u.id`,
       [data.email],

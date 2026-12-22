@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { useAction, usePages } from '../hooks';
 import { can, useSession } from '../session';
@@ -69,8 +69,12 @@ import {
   PersonChip,
   fileInputClass,
 } from './ui';
+import { LeaveFormLink, useLeaveForm } from './leave-form';
 import { AssetPicture } from './AssetPicture';
 import { DatePicker } from './DatePicker';
+import { SerialNumberInputs, SplitResult } from './SplitItems';
+import { canSplit } from '../split-items';
+import type { SplitItem } from '../split-items';
 const assetExportColumns = [
   'assetCode',
   'description',
@@ -109,6 +113,7 @@ const assetAdminExportColumns = [
   'supplier',
   'insurancePolicyNumber',
   'disposalReference',
+  'disposalProceeds',
   'remarks',
   'commentType',
   'financePending',
@@ -226,6 +231,26 @@ function CatalogSnapshot({ active }: { active?: string }) {
   );
 }
 
+const LARGE_EXPORT_FILTERS = ['q', 'status', 'category', 'assetType', 'manufacturer', 'departmentId',
+  'owningTeamId', 'holderId', 'locationId', 'fy'];
+function largeExportFilters(filters: Record<string, string | undefined>) {
+  const on = Object.entries(filters).filter(([key, value]) => value && key !== 'sort');
+  return on.every(([key]) => LARGE_EXPORT_FILTERS.includes(key)) ? Object.fromEntries(on) : undefined;
+}
+/** What the edit form changed: untouched fields are left out, so a field the person's role may not
+ *  change never blocks saving the ones it may. */
+export function changedFields(body: Record<string, unknown>, before: Record<string, unknown>) {
+  const NUMBERS = new Set(['purchaseCost', 'residualValue', 'disposalProceeds', 'usefulLifeYears', 'quantity']);
+  const text = (key: string, value: unknown) => {
+    if (value == null || value === '') return '';
+    if (NUMBERS.has(key)) return String(Number(value));
+    if (/(Date|Expiry)$/.test(key)) return String(value).slice(0, 10);
+    return String(value).trim();
+  };
+  return Object.fromEntries(Object.entries(body).filter(([key, value]) =>
+    key === 'amcApplies' ? Boolean(value) !== Boolean(before[key]) : text(key, value) !== text(key, before[key])));
+}
+
 export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean }) {
   const { user } = useSession();
   const manage = can(user, 'asset.view_all');
@@ -245,10 +270,12 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
     warrantyExpiry: params.get('warrantyExpiry') || undefined,
     purchaseDate: params.get('purchaseDate') || undefined,
     purchaseCost: params.get('purchaseCost') || undefined,
-    status: assignmentMode ? 'In Store' : params.get('status') || undefined,
+    status: assignmentMode ? 'In Store,Ready to Assign' : params.get('status') || undefined,
     category: params.get('category') || undefined,
     assetType: params.get('assetType') || undefined,
     manufacturer: params.get('manufacturer') || undefined,
+    // From a vendor or a supplier name: every asset bought from them.
+    supplier: params.get('supplier') || undefined,
     condition: params.get('condition') || undefined,
     riskLevel: params.get('riskLevel') || undefined,
     ownershipType: params.get('ownershipType') || undefined,
@@ -537,11 +564,11 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
           <div className="flex items-center gap-2">
           <Link
             to={assignmentMode ? `/assets/${asset.id}/assign` : `/assets/${asset.id}`}
-            className="asset-list-link flex min-w-0 flex-1 items-center gap-3"
+            className="asset-list-link group flex min-w-0 flex-1 items-center gap-3"
           >
             <AssetThumb asset={asset} />
             <span className="min-w-0">
-              <span className="block font-medium text-navy-700">{asset.assetCode}</span>
+              <span className="block font-medium text-navy-700 group-hover:text-navy-500">{asset.assetCode}</span>
               <span className="line-clamp-1 block max-w-72 text-xs text-gray-500">{asset.description}</span>
               {(asset.quantity ?? 1) > 1 ? (
                 <span className="mt-0.5 inline-block rounded-md bg-navy-50 px-2 py-0.5 text-[11px] font-medium text-navy-700">
@@ -603,30 +630,9 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
       name="assets"
       // At the right end of the title row, so the menu opens towards the left.
       menuAlign={titleActions ? 'right' : 'left'}
-      // The background export applies the same list filters as this page.
-      backgroundFilters={Object.fromEntries(
-        Object.entries({
-          q: filters.q,
-          asset: filters.asset,
-          model: filters.model,
-          serialNumber: filters.serialNumber,
-          barcode: filters.barcode,
-          warrantyExpiry: filters.warrantyExpiry,
-          purchaseDate: filters.purchaseDate,
-          purchaseCost: filters.purchaseCost,
-          status: filters.status,
-          category: filters.category,
-          assetType: filters.assetType,
-          manufacturer: filters.manufacturer,
-          condition: filters.condition,
-          riskLevel: filters.riskLevel,
-          ownershipType: filters.ownershipType,
-          departmentId: filters.departmentId,
-          holderId: filters.holderId,
-          locationId: filters.locationId,
-          owningTeamId: filters.owningTeamId,
-        }).filter(([, value]) => value),
-      )}
+      // The large export knows only some of the filters; with any other on, it is not offered, so
+      // it never gives a different list from the one on screen.
+      backgroundFilters={largeExportFilters(filters)}
       columns={[...assetExportColumns, ...(manage ? assetAdminExportColumns : [])]}
       load={async () =>
         (await fetchAllPages('/assets', filters)).map((item) => assetExportRow(item, manage))
@@ -709,6 +715,16 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
               Showing only: <span className="font-semibold">{attentionLabels[filters.attention]}</span>
             </span>
             <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => update('attention', '')}>
+              Show all assets
+            </button>
+          </div>
+        ) : null}
+        {filters.supplier ? (
+          <div className={cx(noticeClass('info'), 'mb-4 flex flex-wrap items-center justify-between gap-3')} role="status">
+            <span>
+              Showing only assets supplied by <span className="font-semibold">{filters.supplier}</span>
+            </span>
+            <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => update('supplier', '')}>
               Show all assets
             </button>
           </div>
@@ -810,7 +826,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
             'q', 'asset', 'model', 'serialNumber', 'barcode', 'warrantyExpiry',
             'purchaseDate', 'purchaseCost', 'status', 'category', 'assetType',
             'manufacturer', 'condition', 'riskLevel', 'ownershipType', 'departmentId',
-            'holderId', 'locationId', 'owningTeamId', 'fy',
+            'holderId', 'locationId', 'owningTeamId', 'fy', 'supplier',
           ].forEach((key) => next.delete(key));
           setParams(next);
         }}
@@ -1112,7 +1128,7 @@ export function AssetDetail() {
           manage && (mayEdit || mayLabel || mayCustody) ? (
             <div className={actionsClass}>
               {mayEdit ? (
-                <Link className={buttonClass('secondary')} to={`/assets/${id}/edit`}>
+                <Link className={buttonClass('secondary')} to={`/assets/${id}/edit`} state={{ from: `/assets/${id}` }}>
                   Edit asset
                 </Link>
               ) : null}
@@ -1122,11 +1138,11 @@ export function AssetDetail() {
                 </Link>
               ) : null}
               {!mayCustody ? null : canTransfer(asset) ? (
-                <Link className={buttonClass()} to={`/assets/${id}/assign?transfer=1`}>
+                <Link className={buttonClass()} to={`/assets/${id}/assign?transfer=1`} state={{ from: `/assets/${id}` }}>
                   Transfer custody
                 </Link>
               ) : canAssign(asset) ? (
-                <Link className={buttonClass()} to={`/assets/${id}/assign`}>
+                <Link className={buttonClass()} to={`/assets/${id}/assign`} state={{ from: `/assets/${id}` }}>
                   Assign asset
                 </Link>
               ) : null}
@@ -1557,6 +1573,7 @@ const assetEditableFields = [
   'commentType',
   'dataWipeRequired',
   'disposalReference',
+  'disposalProceeds',
   'remarks',
 ];
 const assetReferenceKinds: Record<string, string> = {
@@ -1588,6 +1605,7 @@ const financeKeys = new Set([
   'purchaseCost',
   'currency',
   'residualValue',
+  'disposalProceeds',
   'depreciationMethod',
   'usefulLifeYears',
   'invoiceNumber',
@@ -1596,6 +1614,11 @@ const financeKeys = new Set([
   'insuranceExpiry',
   'financePending',
 ]);
+/** Changed by the team after approval, these send the asset back to Finance (same list as the API). */
+const financeReviewedKeys = [
+  'purchaseCost', 'residualValue', 'purchaseDate', 'capitalisationDate', 'depreciationMethod', 'usefulLifeYears',
+  'invoiceNumber', 'supplier', 'disposalProceeds',
+];
 /** Asset fields the edit form may send. */
 const assetBodyFields = [
   'category',
@@ -1632,6 +1655,7 @@ const assetBodyFields = [
   'commentType',
   'dataWipeRequired',
   'disposalReference',
+  'disposalProceeds',
   'remarks',
   'quantity',
   'quantityUnit',
@@ -1645,11 +1669,15 @@ const comparableValue = (name: string, raw: unknown) =>
         .trim();
 function AssetEditForm({ asset }: { asset?: Asset }) {
   const [baseline] = useState(asset);
-  const navigate = useNavigate();
+  const leave = useLeaveForm();
   const queryClient = useQueryClient();
   const refs = useReferences();
   const { user } = useSession();
-  const action = useAction<Asset>();
+  const action = useAction<Asset & { splitItems?: SplitItem[] }>();
+  // Quantity above 1: one record per item (own Asset ID and serial number), or one for the batch.
+  const [separateChoice, setSeparateChoice] = useState<boolean>();
+  const [serials, setSerials] = useState<string[]>([]);
+  const [createdItems, setCreatedItems] = useState<{ items: SplitItem[]; holder?: string }>();
   const [values, setValues] = useState<Record<string, string>>(() => {
     const data: Record<string, string> = {
       status: 'In Store',
@@ -1770,7 +1798,8 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
     });
   const suggestedDepreciationMethod = applicableDepreciationMethods[0]?.code;
   useEffect(() => {
-    if (!suggestedDepreciationMethod) return;
+    // Only for a new asset: an edit must not change the method by itself.
+    if (baseline || !suggestedDepreciationMethod) return;
     setValues((current) => current.depreciationMethod
       ? current
       : { ...current, depreciationMethod: suggestedDepreciationMethod });
@@ -1801,6 +1830,9 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
   // Quantity: batches for every team (chairs and books for Admin, cables and mice for IT, kits for
   // Projects), shown once a team is chosen, or on any record already above 1.
   const showQuantity = !!selectedTeam || Number(values.quantity ?? 1) > 1;
+  const offerSeparate = !baseline && showQuantity && canSplit(values.quantity, values.quantityUnit);
+  // Items people hold are separate unless told otherwise; chairs and other room items are a batch.
+  const separate = offerSeparate && (separateChoice ?? !roomKept);
   // "More details" (barcode) opens by itself only when the asset already has a barcode.
   const moreOpen = !!baseline?.barcode;
   const lockedStyle = { display: 'contents' } as const;
@@ -1816,10 +1848,12 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
     ? mayUploadInvoice(user, baseline.owningTeamId)
     : canFinance || (!!teamId && can(user, 'asset.edit', teamId));
   const currentInvoices = useInvoices(baseline?.id ?? '', false, !!baseline && mayAttachInvoice);
-  // "Attach corrected invoice" on the asset page links here with #asset-invoice.
+  // Links that ask for one thing to be filled in (the invoice, a missing cost…) name its box after the #.
   useEffect(() => {
-    if (window.location.hash === '#asset-invoice')
-      document.getElementById('asset-invoice')?.scrollIntoView({ block: 'start' });
+    const box = document.getElementById(window.location.hash.slice(1));
+    if (!box) return;
+    box.scrollIntoView({ block: box.id === 'asset-invoice' ? 'start' : 'center' });
+    box.focus({ preventScroll: true });
   }, []);
   async function chooseInvoice(file: File | undefined) {
     setInvoiceNote(null);
@@ -1940,6 +1974,10 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
     setValidation('');
     action.reset();
   }
+  // Disposal details are asked only when the asset is leaving, or already has some recorded.
+  const showDisposal =
+    ['Retired', 'Disposed', 'Sold', 'Scrapped', 'Lost', 'Stolen'].includes(values.status ?? '') ||
+    !!(values.disposalDate || values.disposalMethod || values.disposalReference || values.dataWipeRequired);
   /** Edit: whether anything besides an invoice would be sent. */
   function hasCatalogChanges() {
     if (!baseline) return true;
@@ -1983,7 +2021,7 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
     if (baseline && invoiceFile && !hasCatalogChanges()) {
       if (!(await attachInvoice(baseline.id))) return;
       await queryClient.invalidateQueries({ queryKey: ['asset', baseline.id] });
-      navigate(`/assets/${baseline.id}`);
+      leave(`/assets/${baseline.id}`);
       return;
     }
     if ((!financeOnly && !values.description.trim()) || (baseline && !values.reason?.trim())) {
@@ -2044,7 +2082,7 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
         .catch(() => undefined);
       if (!sent) return;
       if (!(await attachInvoice(sent.id))) return setSavedWithoutInvoice(sent);
-      navigate(`/assets/${sent.id}`);
+      leave(`/assets/${sent.id}`);
       return;
     }
     if (!baseline) body.owningTeamId = teamId;
@@ -2079,25 +2117,47 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
       selectedAssignee.id !== baseline?.currentAssignment?.userId;
     // Custody is recorded by the assignment endpoint, which changes status to In Use.
     if (needsAssignment && !baseline?.currentAssignment?.userId) body.status = 'In Store';
+    if (separate) {
+      const list = Array.from({ length: Number(values.quantity) }, (_, i) => (serials[i] ?? '').trim());
+      const given = list.filter(Boolean).map((serial) => serial.toLowerCase());
+      if (new Set(given).size !== given.length) {
+        setValidation('Each item needs its own serial number; one is entered twice.');
+        return;
+      }
+      delete body.serialNumber;
+      body.separate = true;
+      body.serialNumbers = list;
+    }
     body.amcApplies = amc;
     if (!amc) body.amcExpiry = null;
-    if (baseline) body.reason = values.reason.trim();
-    const result = await action
+    const changes = baseline ? changedFields(body, baseline as unknown as Record<string, unknown>) : body;
+    // Only the holder or the invoice changed: there is nothing to save on the asset itself.
+    const nothingToSave = baseline && !Object.keys(changes).length;
+    if (nothingToSave && !needsAssignment && !invoiceFile) {
+      setValidation('Nothing has been changed yet.');
+      return;
+    }
+    if (baseline) changes.reason = values.reason.trim();
+    const result = nothingToSave ? baseline : await action
       .mutateAsync({
         path: baseline ? `/assets/${baseline.id}` : '/assets',
         method: baseline ? 'PATCH' : 'POST',
-        body,
+        body: changes,
         version: baseline?.version,
         idempotent: !baseline,
       })
       .catch(() => undefined);
     if (!result) return;
+    const splitItems = result.splitItems as SplitItem[] | undefined;
     if (!baseline && invoiceFile) {
       try {
-        await api(`/assets/${result.id}/invoices`, {
-          method: 'POST',
-          body: { dataUrl: await readDataUrl(invoiceFile), fileName: invoiceFile.name },
-        });
+        const dataUrl = await readDataUrl(invoiceFile);
+        // The same file for every separate item is stored once and linked to each.
+        for (const item of splitItems ?? [result])
+          await api(`/assets/${item.id}/invoices`, {
+            method: 'POST',
+            body: { dataUrl, fileName: invoiceFile.name },
+          });
       } catch (error) {
         // The asset exists now; do not let a second save create a duplicate.
         setInvoiceError(error);
@@ -2132,7 +2192,38 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
     if (baseline && !(await attachInvoice(result.id))) return setSavedWithoutInvoice(result);
     await queryClient.invalidateQueries({ queryKey: ['asset', result.id] });
     void queryClient.invalidateQueries({ queryKey: ['/assets'] });
-    navigate(`/assets/${result.id}`);
+    if (splitItems) {
+      setCreatedItems({
+        items: splitItems,
+        holder: needsAssignment ? selectedAssignee?.displayName : undefined,
+      });
+      return;
+    }
+    leave(`/assets/${result.id}`);
+  }
+  if (createdItems) {
+    const [first, ...others] = createdItems.items;
+    return (
+      <Panel title={`${createdItems.items.length} separate assets created`}>
+        {createdItems.holder ? (
+          <p className="mb-2 mt-0 text-sm text-gray-600">
+            {first.assetCode} is assigned to {createdItems.holder}. The others are in the store.
+          </p>
+        ) : null}
+        <SplitResult
+          items={createdItems.holder ? others : createdItems.items}
+          mayAssign={canAssignCustody && ['In Store', 'Ready to Assign', 'Assigned', 'In Use'].includes(values.status) && !roomKept}
+        />
+        <div className={cx(actionsClass, 'mt-4')}>
+          <Link className={buttonClass()} to="/assets" replace>
+            Asset catalog
+          </Link>
+          <Link className={buttonClass('secondary')} to={`/assets/${first.id}`} replace>
+            Open {first.assetCode}
+          </Link>
+        </div>
+      </Panel>
+    );
   }
   if (savedWithoutInvoice)
     return (
@@ -2147,11 +2238,12 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
           <Link
             className={buttonClass()}
             to={`/assets/${savedWithoutInvoice.id}/edit#asset-invoice`}
+            replace
             reloadDocument={!!baseline}
           >
             Attach the invoice
           </Link>
-          <Link className={buttonClass('secondary')} to={`/assets/${savedWithoutInvoice.id}`}>
+          <Link className={buttonClass('secondary')} to={`/assets/${savedWithoutInvoice.id}`} replace>
             Open {savedWithoutInvoice.assetCode}
           </Link>
         </div>
@@ -2164,10 +2256,10 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
           {savedWithoutAssignment.asset.assetCode} was saved, but assignment to {savedWithoutAssignment.personName} did not finish: {savedWithoutAssignment.message}
         </div>
         <div className={actionsClass}>
-          <Link className={buttonClass()} to={`/assets/${savedWithoutAssignment.asset.id}/assign${savedWithoutAssignment.transfer ? '?transfer=1' : ''}`}>
+          <Link className={buttonClass()} to={`/assets/${savedWithoutAssignment.asset.id}/assign${savedWithoutAssignment.transfer ? '?transfer=1' : ''}`} replace>
             Continue assignment
           </Link>
-          <Link className={buttonClass('secondary')} to={`/assets/${savedWithoutAssignment.asset.id}`}>
+          <Link className={buttonClass('secondary')} to={`/assets/${savedWithoutAssignment.asset.id}`} replace>
             Open asset
           </Link>
         </div>
@@ -2177,9 +2269,9 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
   const invoiceOnly = !!baseline && !!invoiceFile && !hasCatalogChanges();
   return (
     <>
-      <Link className={backLinkClass} to={baseline ? `/assets/${baseline.id}` : '/assets'}>
-        ← Back to asset
-      </Link>
+      <LeaveFormLink className={backLinkClass} to={baseline ? `/assets/${baseline.id}` : '/assets'}>
+        {baseline ? '← Back to asset' : '← Asset catalog'}
+      </LeaveFormLink>
       <PageTitle
         title={baseline ? 'Edit asset' : 'Create an asset'}
         description={
@@ -2396,7 +2488,7 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
                   ]}
                 />
               </Field>
-              {textFields.filter(([name]) => name !== 'barcode').map(([name, label]) => (
+              {textFields.filter(([name]) => name !== 'barcode' && !(separate && name === 'serialNumber')).map(([name, label]) => (
                 <Field key={name} label={label} htmlFor={name}>
                   <input
                     id={name}
@@ -2411,7 +2503,13 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
                 <Field
                   label="Quantity"
                   htmlFor="quantity"
-                  hint="One record for the whole batch, e.g. 61 chairs. Leave 1 for a single item."
+                  hint={
+                    baseline
+                      ? 'How many items this one record covers. To give each its own Asset ID, use Split on the asset page.'
+                      : separate
+                        ? 'Each item gets its own Asset ID and can be assigned to a different person.'
+                        : 'One record for the whole batch, e.g. 61 chairs. Leave 1 for a single item.'
+                  }
                 >
                   <div className="flex gap-2">
                     <input
@@ -2436,6 +2534,25 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
                     />
                   </div>
                 </Field>
+              ) : null}
+              {offerSeparate ? (
+                <div className="col-span-full grid gap-3 rounded-lg border border-gray-200 bg-gray-50 p-4">
+                  <Checkbox
+                    label="Create a separate asset for each item"
+                    checked={separate}
+                    onChange={setSeparateChoice}
+                  />
+                  {separate ? (
+                    <>
+                      <SerialNumberInputs count={Number(values.quantity)} values={serials} onChange={setSerials} />
+                      <p className="m-0 text-xs text-gray-500">
+                        Leave a serial number empty if there is none. Enter the total purchase cost; it is
+                        shared between the items.
+                        {showAssignee ? ' The person chosen gets item 1; the others go to the store.' : ''}
+                      </p>
+                    </>
+                  ) : null}
+                </div>
               ) : null}
               {/* Ownership and risk start at the usual values (Owned, Low); change them if needed. */}
               {['status', 'condition', 'ownershipType', 'riskLevel'].map((name) => (
@@ -2552,7 +2669,7 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
         </fieldset>
         <Panel title="Dates & coverage">
           <div className="form-grid">
-            {dateFields.map(([name, label]) => (
+            {dateFields.filter(([name]) => name !== 'disposalDate' || showDisposal).map(([name, label]) => (
               <Field key={name} label={label} htmlFor={name}>
                 <DatePicker
                   id={name}
@@ -2568,39 +2685,43 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
               style={lockedStyle}
               className="m-0 grid min-w-0 gap-6 border-0 p-0"
             >
-              <Field label="Disposal method" htmlFor="disposalMethod">
-                <ReferenceSelect
-                  refs={refs.data}
-                  kind="DISPOSAL_METHOD"
-                  id="disposalMethod"
-                  value={values.disposalMethod ?? ''}
-                  onChange={(value) => set('disposalMethod', value)}
-                  required={false}
-                  preserveCurrent={!!baseline}
-                />
-              </Field>
-              <Field label="Data wipe required" htmlFor="dataWipeRequired">
-                <ReferenceSelect
-                  refs={refs.data}
-                  kind="DATA_WIPE"
-                  id="dataWipeRequired"
-                  value={values.dataWipeRequired ?? ''}
-                  onChange={(value) => set('dataWipeRequired', value)}
-                  required={false}
-                  preserveCurrent={!!baseline}
-                />
-              </Field>
-              <Field
-                label="Disposal evidence / reference"
-                htmlFor="disposalReference"
-                hint="Required with disposal date for terminal status changes."
-              >
-                <input
-                  id="disposalReference"
-                  value={values.disposalReference ?? ''}
-                  onChange={(event) => set('disposalReference', event.target.value)}
-                />
-              </Field>
+              {showDisposal ? (
+                <>
+                  <Field label="Disposal method" htmlFor="disposalMethod">
+                    <ReferenceSelect
+                      refs={refs.data}
+                      kind="DISPOSAL_METHOD"
+                      id="disposalMethod"
+                      value={values.disposalMethod ?? ''}
+                      onChange={(value) => set('disposalMethod', value)}
+                      required={false}
+                      preserveCurrent={!!baseline}
+                    />
+                  </Field>
+                  <Field label="Data wipe required" htmlFor="dataWipeRequired">
+                    <ReferenceSelect
+                      refs={refs.data}
+                      kind="DATA_WIPE"
+                      id="dataWipeRequired"
+                      value={values.dataWipeRequired ?? ''}
+                      onChange={(value) => set('dataWipeRequired', value)}
+                      required={false}
+                      preserveCurrent={!!baseline}
+                    />
+                  </Field>
+                  <Field
+                    label="Disposal evidence / reference"
+                    htmlFor="disposalReference"
+                    hint="Required with disposal date for terminal status changes."
+                  >
+                    <input
+                      id="disposalReference"
+                      value={values.disposalReference ?? ''}
+                      onChange={(event) => set('disposalReference', event.target.value)}
+                    />
+                  </Field>
+                </>
+              ) : null}
               <Checkbox label="AMC applies to this asset" checked={amc} onChange={setAmc} />
               {amc ? (
                 <Field
@@ -2639,7 +2760,7 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
                     href={invoiceFileUrl(currentInvoices.data.items[0].id)}
                     target="_blank"
                     rel="noreferrer noopener"
-                    className="break-all text-navy-700 underline underline-offset-2"
+                    className="break-all text-navy-700 font-medium no-underline hover:text-navy-500"
                   >
                     {currentInvoices.data.items[0].originalName}
                   </a>{' '}
@@ -2714,6 +2835,15 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
               ) : null}
             </div>
           ) : null}
+          {baseline?.financeStatus === 'APPROVED' &&
+          !can(user, 'asset.finance_edit') &&
+          financeReviewedKeys.some(
+            (name) => comparableValue(name, values[name]) !== comparableValue(name, baseline[name]),
+          ) ? (
+            <div className={cx(noticeClass(), 'mb-4')} role="status">
+              Finance has approved this asset. Saving these changes sends it back to Finance to approve again.
+            </div>
+          ) : null}
           <fieldset disabled={!canFinance} className="form-grid" data-testid="finance-fields">
             <Field label="Depreciation method" htmlFor="depreciationMethod">
               <Select
@@ -2753,6 +2883,7 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
               ['purchaseCost', 'Purchase cost incl. GST (INR)'],
               ['residualValue', 'Residual value (INR)'],
               ['invoiceNumber', 'Invoice number'],
+              ...(showDisposal ? [['disposalProceeds', 'Sale price received (INR)']] : []),
             ].map(([name, label]) => (
               <Field
                 key={name}
@@ -2761,16 +2892,18 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
                 hint={
                   name === 'purchaseCost'
                     ? 'The invoice total including GST, as in the finance fixed asset register (IAC cannot claim GST back).'
-                    : undefined
+                    : name === 'disposalProceeds'
+                      ? 'Enter 0 if it was scrapped, lost or given away.'
+                      : undefined
                 }
               >
                 <input
                   id={name}
                   value={values[name] ?? ''}
                   onChange={(event) => set(name, event.target.value)}
-                  inputMode={name === 'purchaseCost' || name === 'residualValue' ? 'decimal' : 'text'}
+                  inputMode={name !== 'invoiceNumber' ? 'decimal' : 'text'}
                   pattern={
-                    name === 'purchaseCost' || name === 'residualValue'
+                    name !== 'invoiceNumber'
                       ? '[0-9]+([.][0-9]{1,2})?'
                       : undefined
                   }
@@ -2839,12 +2972,12 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
           ) : null}
         </Panel>
         <div className="form-actions">
-          <Link
+          <LeaveFormLink
             className={buttonClass('secondary')}
             to={baseline ? `/assets/${baseline.id}` : '/assets'}
           >
             Cancel
-          </Link>
+          </LeaveFormLink>
           <button
             className={buttonClass()}
             disabled={
@@ -2871,7 +3004,7 @@ export function AssignmentForm() {
   const { id } = useParams();
   const [params] = useSearchParams();
   const transfer = params.get('transfer') === '1';
-  const navigate = useNavigate();
+  const leave = useLeaveForm();
   const asset = useQuery({ queryKey: ['asset', id], queryFn: () => api<Asset>(`/assets/${id}`) });
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
@@ -2931,13 +3064,13 @@ export function AssignmentForm() {
       })
       .then(() => true)
       .catch(() => false);
-    if (result) navigate(`/assets/${id}`);
+    if (result) leave(`/assets/${id}`);
   }
   return (
     <>
-      <Link className={backLinkClass} to={`/assets/${id}`}>
+      <LeaveFormLink className={backLinkClass} to={`/assets/${id}`}>
         ← Asset details
-      </Link>
+      </LeaveFormLink>
       <PageTitle
         title={transfer ? 'Transfer custody' : 'Assign an asset'}
         description="Record a clear handover. The employee receives a notification and verifies the asset separately."
@@ -3078,9 +3211,9 @@ export function AssignmentForm() {
                       ? 'Confirm transfer'
                       : 'Confirm assignment'}
                 </button>
-                <Link className={buttonClass('secondary')} to={`/assets/${id}`}>
+                <LeaveFormLink className={buttonClass('secondary')} to={`/assets/${id}`}>
                   Cancel
-                </Link>
+                </LeaveFormLink>
               </div>
             </form>
           </Panel>

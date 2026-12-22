@@ -128,6 +128,17 @@ describe('subscription invoices', { skip: !connection, concurrency: false }, () 
     assert.deepEqual(list.items.map((i) => i.status).sort(), ['APPROVED', 'REJECTED']);
     assert.equal(list.items.find((i) => i.status === 'REJECTED')!.decisionNote, 'GST number missing');
   });
+
+  it('lets only a Super Admin delete one, with a reason; the file is kept and can be attached again', async () => {
+    const reason = { reason: 'Attached to the wrong plan' };
+    await assert.rejects(service.remove({ user: finance } as any, linkId, reason), /Only a Super Admin/);
+    const [admin] = await db.query("INSERT INTO users(email,display_name,state) VALUES($1,$2,'ACTIVE') RETURNING id", [`${tag}-admin@example.org`, `${tag} admin`]);
+    await service.remove({ user: { ...person(['SUPER_ADMIN']), id: admin.id } } as any, linkId, reason);
+    assert.ok(!(await service.list({ user: finance } as any, subId)).items.some((i) => i.id === linkId));
+    const [event] = await db.query("SELECT 1 AS found FROM audit_events WHERE action = 'SUBSCRIPTION_INVOICE_DELETED' AND entity_id = $1", [subId]);
+    assert.ok(event);
+    await service.upload({ user: itMember } as any, subId, { dataUrl: pdf(tag), fileName: 'again.pdf' });
+  });
 });
 
 describe('subscription invoice history: access, periods, totals and reminders', { skip: !connection, concurrency: false }, () => {

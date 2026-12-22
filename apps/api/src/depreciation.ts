@@ -21,6 +21,7 @@ import { withFieldPermissions } from './role-field';
 import { AuthRequest, SessionGuard, assertVersion } from './security';
 import { assertCan, can } from './policy';
 import { canSomewhere, parse } from './domain-helpers';
+import { fyOf } from './finance-books';
 
 export type CalculationType = 'SLM' | 'WDV' | 'NONE';
 const calculationType = z.enum(['SLM', 'WDV', 'NONE']);
@@ -78,7 +79,8 @@ export class DepreciationService {
       LEFT JOIN teams t ON t.id=rule.team_id
       LEFT JOIN reference_values category
         ON category.kind='CATEGORY' AND category.code=rule.category_code
-      WHERE rv.kind='DEPRECIATION_METHOD'
+      -- A removed method keeps its switched-off name but has no rule left.
+      WHERE rv.kind='DEPRECIATION_METHOD' AND (rv.active OR rule.method_code IS NOT NULL)
       ORDER BY rv.active DESC, rv.label, rv.code
     `);
     return { items: rows.map((row: any) => ({
@@ -238,7 +240,6 @@ export class DepreciationService {
       if (usage[0]?.used_by_asset || usage[0]?.used_by_schedule)
         throw new ConflictException('This method is used by assets or depreciation schedules. Keep it inactive for history.');
       await this.db.query('DELETE FROM depreciation_method_rules WHERE method_code=$1', [code], c);
-      await this.db.query(`DELETE FROM reference_values WHERE kind='DEPRECIATION_METHOD' AND code=$1`, [code], c);
       await this.db.audit(c, req.user, 'depreciation_method', null, 'METHOD_DELETED', { before });
       return { deleted: true, code };
     });
@@ -344,7 +345,10 @@ export class DepreciationService {
     // - charges are whole rupees; accumulated depreciation is cost less closing value;
     // - removed, disposed, sold, retired and scrapped assets are not depreciated.
     // A closed financial year (Finance dashboard) is locked by a trigger; say so instead of failing.
-    const results = await this.db.tx(() => this.db.query(
+    const results = await this.db.tx(async (c) => {
+      // The same lock as closing a year, so a year cannot close halfway through a run.
+      await this.db.query("SELECT pg_advisory_xact_lock(hashtextextended('iac-finance-books', 0))", [], c);
+      return this.db.query(
       `
       WITH last AS MATERIALIZED (
         -- Each asset's most recent earlier closing value, read once before anything is written
@@ -408,7 +412,8 @@ export class DepreciationService {
                 closing_value::float8 AS "closingValue", accumulated_depreciation::float8 AS "accumulatedDepreciation"
       `,
       [methodCode, fyStart],
-    )).catch((e: any) => {
+      c,
+    ); }).catch((e: any) => {
       if (e?.code === 'P0001' && /is closed/.test(e.message ?? ''))
         throw new ConflictException('That financial year is closed. A super admin can reopen it.');
       throw e;
@@ -449,7 +454,12 @@ export class DepreciationController {
 
   @Get('schedules')
   schedules(@Req() req: AuthRequest, @Query('fy') fy: string) {
-    return this.service.schedules(req, fy ? parseInt(fy, 10) : new Date().getFullYear());
+    // The financial year starts in April: in February 2027 the current one is 2026.
+    const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+    const year = fy ? Number(fy) : fyOf(today);
+    if (!Number.isInteger(year) || year < 1990 || year > 2100)
+      throw new UnprocessableEntityException('Choose a valid financial year');
+    return this.service.schedules(req, year);
   }
 
   @Post('run')

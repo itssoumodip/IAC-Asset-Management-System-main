@@ -109,7 +109,7 @@ function AssetCard({
         <div className="min-w-0 flex-1">
           <Link
             to={`/assets/${asset.id}`}
-            className="font-medium text-navy-700 no-underline hover:underline"
+            className="font-medium text-navy-700 no-underline hover:text-navy-500"
           >
             {asset.assetCode}
           </Link>

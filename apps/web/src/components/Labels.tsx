@@ -540,7 +540,7 @@ export function LabelPrintPage() {
               <table className={tableClass}>
                 <thead>
                   <tr>
-                    <th className="w-10">
+                    <th className="w-10 !pr-0">
                       <Checkbox
                         ariaLabel="Select the assets shown"
                         checked={allChecked}
@@ -571,7 +571,7 @@ export function LabelPrintPage() {
                         toggle(asset);
                       }}
                     >
-                      <td>
+                      <td className="!min-w-0 !pr-0">
                         <Checkbox
                           ariaLabel={`Select ${asset.assetCode}`}
                           checked={selected.has(asset.id)}

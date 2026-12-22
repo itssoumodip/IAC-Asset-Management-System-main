@@ -112,7 +112,7 @@ export class VerificationService {
       ), targets AS (
         SELECT cl.cycle_id,COUNT(DISTINCT a.id)::int AS target_count
         FROM cycle_locations cl JOIN assets a ON a.location_id=cl.location_id
-        WHERE a.status NOT IN ('Retired','Disposed','Sold','Scrapped') GROUP BY cl.cycle_id
+        WHERE a.removed_at IS NULL AND a.status NOT IN ('Retired','Disposed','Sold','Scrapped') GROUP BY cl.cycle_id
       )
       SELECT vc.id, vc.cycle_id, vc.location_id, l.name AS location_name,
              vc.status, vc.started_at, vc.completed_at, vc.auditor_id,
@@ -170,6 +170,8 @@ export class VerificationService {
       LEFT JOIN verification_items vi ON vi.cycle_id=$1 AND vi.asset_id=a.id
       LEFT JOIN locations actual ON actual.id=vi.actual_location_id
       WHERE a.status NOT IN ('Retired','Disposed','Sold','Scrapped')
+        -- Removed since: shown only when it was checked in this round.
+        AND (a.removed_at IS NULL OR vi.id IS NOT NULL)
       ORDER BY a.asset_code
     `,
       [cycleId, cycle.location_id],
@@ -242,10 +244,12 @@ export class VerificationService {
       body,
     );
 
-    // Verify the cycle exists and is active
+    // One transaction: the lock keeps the round open until this result is saved.
+    return this.db.tx(async (c) => {
     const [cycle] = await this.db.query(
       'SELECT id, location_id, status FROM verification_cycles WHERE id=$1 FOR UPDATE',
       [cycleId],
+      c,
     );
     found(cycle);
     if (cycle.status !== 'ACTIVE')
@@ -259,9 +263,10 @@ export class VerificationService {
         UNION ALL SELECT l.id FROM locations l JOIN scope s ON l.parent_id=s.id
       )
       SELECT a.id,a.location_id FROM assets a JOIN scope s ON s.id=a.location_id
-      WHERE a.id=$1 AND a.status NOT IN ('Retired','Disposed','Sold','Scrapped') FOR UPDATE OF a
+      WHERE a.id=$1 AND a.removed_at IS NULL AND a.status NOT IN ('Retired','Disposed','Sold','Scrapped') FOR UPDATE OF a
     `,
       [assetId, cycle.location_id],
+      c,
     );
     found(asset);
 
@@ -269,7 +274,7 @@ export class VerificationService {
     if (verificationStatus === 'WRONG_PLACE') {
       const [location] = await this.db.query('SELECT id FROM locations WHERE id=$1 AND active', [
         actualLocationId,
-      ]);
+      ], c);
       found(location);
       actualLocation = actualLocationId!;
       if (actualLocation === asset.location_id)
@@ -292,15 +297,21 @@ export class VerificationService {
         verified_at = now()
     `,
       [cycleId, assetId, expectedLocation, actualLocation, verificationStatus, reason, req.user.id],
+      c,
     );
     // Found in a stocktake: the asset is verified.
     if (verificationStatus === 'FOUND')
       await this.db.query(
         `UPDATE assets SET last_verified_at=now(),last_verified_by=$2,last_verified_how='CYCLE' WHERE id=$1`,
         [assetId, req.user.id],
+        c,
       );
+    await this.db.audit(c, req.user, 'asset', assetId, 'STOCKTAKE_RESULT_RECORDED', {
+      cycleId, result: verificationStatus, actualLocationId: actualLocation, reason,
+    });
 
     return { assetId, verificationStatus, verifiedAt: new Date().toISOString() };
+    });
   }
 
   async completeCycle(req: AuthRequest, cycleId: string) {
@@ -321,7 +332,7 @@ export class VerificationService {
          )
          SELECT COUNT(a.id)::int AS pending FROM assets a JOIN scope s ON s.id=a.location_id
          LEFT JOIN verification_items vi ON vi.cycle_id=$2 AND vi.asset_id=a.id
-         WHERE a.status NOT IN ('Retired','Disposed','Sold','Scrapped')
+         WHERE a.removed_at IS NULL AND a.status NOT IN ('Retired','Disposed','Sold','Scrapped')
            AND (vi.id IS NULL OR vi.verification_status='PENDING')`,
         [cycle.location_id, cycleId],
         client,
@@ -335,6 +346,9 @@ export class VerificationService {
         [cycleId],
         client,
       );
+      await this.db.audit(client, req.user, 'verification_cycle', cycleId, 'STOCKTAKE_COMPLETED', {
+        locationId: cycle.location_id,
+      });
       return { cycleId, status: 'COMPLETED' };
     });
   }

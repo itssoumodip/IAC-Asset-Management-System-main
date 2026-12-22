@@ -127,7 +127,9 @@ test('gaps', () => {
     .includes('NO_SALE_PROCEEDS'));
   assert.ok(assetGaps(asset(), office, null, 2025).includes('NO_IT_BLOCK'));
   assert.ok(assetGaps(asset({ hasInvoice: false }), office, 'PLANT_MACHINERY', 2025).includes('NO_INVOICE'));
-  assert.ok(assetGaps(asset({ ownResidual: 6000 }), office, 'PLANT_MACHINERY', 2025).includes('RESIDUAL_OVER_5'));
+    assert.ok(assetGaps(asset({ ownResidual: 6000 }), office, 'PLANT_MACHINERY', 2025).includes('RESIDUAL_OVER_5'));
+    // Land is not depreciated, so a salvage value is not missing.
+    assert.ok(!assetGaps(asset({ ownResidual: null, ownCalculationType: 'NONE' }), office, 'LAND', 2025).includes('DEFAULT_RESIDUAL'));
   const clean = assetGaps(asset({ ownResidual: 5000, ownLifeYears: 5 }), office, 'PLANT_MACHINERY', 2025);
   assert.deepEqual(clean, []);
 });

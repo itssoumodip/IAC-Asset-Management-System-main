@@ -479,7 +479,7 @@ export function MissingSubscriptionInvoices() {
           {items.map((s) => (
             <li key={s.subscriptionId} className="flex flex-wrap items-center gap-3 py-3">
               <div className="min-w-0 flex-1">
-                <Link to={`/subscriptions/${s.subscriptionId}`} className="font-medium text-navy-700 no-underline hover:underline">
+                <Link to={`/subscriptions/${s.subscriptionId}`} className="font-medium text-navy-700 no-underline hover:text-navy-500">
                   {s.subscriptionName}
                 </Link>
                 <span className="ml-2 font-mono text-xs text-gray-500">{s.subscriptionCode}</span>
@@ -550,7 +550,7 @@ export function SubscriptionInvoiceQueue() {
           {items.map((i) => (
             <li key={i.id} className="flex flex-wrap items-center gap-3 py-3">
               <div className="min-w-0 flex-1">
-                <Link to={`/subscriptions/${i.subscriptionId}`} className="font-medium text-navy-700 no-underline hover:underline">
+                <Link to={`/subscriptions/${i.subscriptionId}`} className="font-medium text-navy-700 no-underline hover:text-navy-500">
                   {i.subscriptionName}
                 </Link>
                 <span className="ml-2 font-mono text-xs text-gray-500">{i.subscriptionCode}</span>

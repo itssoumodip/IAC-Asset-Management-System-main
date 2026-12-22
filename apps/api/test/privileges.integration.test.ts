@@ -135,6 +135,31 @@ test('runtime role can read application data but cannot erase inventory, mutate 
       "INSERT INTO asset_label_prints(asset_id,layout,printed_by) VALUES($1,'A4_24',$2)",
       [photoAssetId, photoUserId],
     );
+    // Invoices: attaching a file to an asset, then the same file again (finance.ts).
+    const [{ id: invoiceId }] = (
+      await c.query(
+        `INSERT INTO invoices(file,mime,size,sha256,original_name,uploaded_by)
+         VALUES(decode('255044462d','hex'),'application/pdf',5,$1,'synthetic.pdf',$2) RETURNING id`,
+        [randomUUID().replaceAll('-', '').repeat(2), photoUserId],
+      )
+    ).rows;
+    for (let i = 0; i < 2; i++)
+      await c.query(
+        `INSERT INTO invoice_assets(invoice_id,asset_id,linked_by,linked_at) VALUES($1,$2,$3,now())
+         ON CONFLICT(invoice_id,asset_id) DO UPDATE SET linked_by=excluded.linked_by,linked_at=excluded.linked_at`,
+        [invoiceId, photoAssetId, photoUserId],
+      );
+    // Depreciation methods: Finance adds, edits and removes a rule (depreciation.ts).
+    await c.query("INSERT INTO reference_values(kind,code,label) VALUES('DEPRECIATION_METHOD',$1,$1)", [code]);
+    for (const rate of [10, 20])
+      await c.query(
+        `INSERT INTO depreciation_method_rules(method_code,calculation_type,rate_percent) VALUES($1,'WDV',$2)
+         ON CONFLICT(method_code) DO UPDATE SET rate_percent=excluded.rate_percent,updated_at=now()`,
+        [code, rate],
+      );
+    await c.query('DELETE FROM depreciation_method_rules WHERE method_code=$1', [code]);
+    // Super Admin deletes a subscription invoice attached by mistake (subscription-invoices.ts).
+    await c.query('DELETE FROM subscription_invoices WHERE false');
     for (const sql of [
       'UPDATE ticket_photos SET position=1',
       'DELETE FROM ticket_photos',
@@ -143,6 +168,8 @@ test('runtime role can read application data but cannot erase inventory, mutate 
       'DELETE FROM assets WHERE false',
       'DELETE FROM teams WHERE false',
       'DELETE FROM invoices WHERE false',
+      'DELETE FROM invoice_assets WHERE false',
+      'UPDATE invoice_assets SET asset_id=asset_id WHERE false',
       'DELETE FROM data_transfers WHERE false',
       'DELETE FROM asset_photos WHERE false',
       "UPDATE asset_extra_photos SET label='Front' WHERE false",

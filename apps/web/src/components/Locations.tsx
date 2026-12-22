@@ -650,7 +650,9 @@ export function Locations() {
           </Panel>
         ) : selectedNode && !assetsPage && !loadingAssets ? (
           <Panel title={`Assets at ${selectedNode.name} · ${formatPath(selectedNode)}`}>
-            <p className="muted">Choose a status or search, then choose Show assets.</p>
+            <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => void fetchLocationAssets()}>
+              Load the assets again
+            </button>
           </Panel>
         ) : null}
       </div>

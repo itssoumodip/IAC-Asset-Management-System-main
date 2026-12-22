@@ -43,10 +43,7 @@ function roleActions(
   const roles = user?.roles ?? [];
   const isStore = roles.includes('STORE');
   const isAuditor = roles.includes('AUDITOR');
-  const isEmployee = roles.includes('EMPLOYEE');
   const isSuperAdmin = roles.includes('SUPER_ADMIN');
-  const isTeamLead = roles.includes('TEAM_LEAD');
-  const isTeamMember = roles.includes('TEAM_MEMBER');
 
   if (scan.reportable) {
     actions.push({
@@ -55,20 +52,20 @@ function roleActions(
     });
   }
 
-  // Receive into store (Store role, or Super Admin / Team Lead)
-  if (!scan.custodian && (isStore || isSuperAdmin || isTeamLead)) {
+  // Receive into store: the people who may open the Store page
+  if (!scan.custodian && (isStore || isSuperAdmin)) {
     actions.push({
       label: 'Receive into store',
-      href: `/assets/${scan.id}/assign`,
+      href: '/store',
       secondary: true,
     });
   }
 
-  // Verify (Auditor, Employee, or Team Lead/Member)
-  if ((isAuditor || isEmployee || isTeamLead || isTeamMember || isSuperAdmin) && scan.custodian) {
+  // Physical checks: the people who may open that page
+  if (isAuditor || isSuperAdmin) {
     actions.push({
-      label: 'Verify this asset',
-      href: `/verification?asset=${encodeURIComponent(scan.assetCode)}`,
+      label: 'Open physical checks',
+      href: '/verification',
       secondary: true,
     });
   }

@@ -364,7 +364,7 @@ function AssetCell({ row }: { row: CareRow }) {
       <div className="flex min-w-0 flex-col">
         <Link
           to={`/assets/${row.id}`}
-          className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline"
+          className="font-mono text-xs font-medium text-navy-700 no-underline hover:text-navy-500"
         >
           {row.assetCode}
         </Link>
@@ -906,14 +906,17 @@ export function Insurance() {
         title="Insurance"
         description="Insurance pays to repair or replace an asset if it is stolen, damaged or lost. Each asset should carry its policy number and the date its cover ends, so cover can be renewed before it lapses."
         action={
-          <button
-            type="button"
-            className={buttonClass('secondary')}
-            onClick={() => void exportRows()}
-            disabled={exporting || !rows.length}
-          >
-            {exporting ? 'Preparing…' : 'Export CSV'}
-          </button>
+          <div className="flex w-full flex-wrap items-end gap-3 sm:w-auto">
+            <TeamPicker id="insurance-team" teams={s?.teams ?? []} params={params} write={write} />
+              <button
+                type="button"
+                className={buttonClass('secondary')}
+                onClick={() => void exportRows()}
+                disabled={exporting || !rows.length}
+              >
+                {exporting ? 'Preparing…' : 'Export CSV'}
+              </button>
+          </div>
         }
       />
       <ErrorNotice
@@ -924,16 +927,6 @@ export function Insurance() {
         <Loading label="Loading insurance…" />
       ) : (
         <div className="flex flex-col gap-6">
-          {(s?.teams.length ?? 0) > 1 ? (
-            <div className="flex justify-end">
-              <TeamPicker
-                id="insurance-team"
-                teams={s?.teams ?? []}
-                params={params}
-                write={write}
-              />
-            </div>
-          ) : null}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
             {tile('all', 'All assets', s?.total, viewWord(s, params))}
             {tile('active', 'Insured', c?.active, 'More than 90 days of cover')}
@@ -1015,7 +1008,7 @@ export function Insurance() {
                       <AssetPicture assetId={r.id} size={32} />
                       <Link
                         to={`/assets/${r.id}`}
-                        className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline"
+                        className="font-mono text-xs font-medium text-navy-700 no-underline hover:text-navy-500"
                       >
                         {r.assetCode}
                       </Link>
@@ -1184,7 +1177,7 @@ export function AssetCareCard() {
     .slice(0, 5);
   const loading = (seeWarranty && warranty.isPending) || (seeInsurance && insurance.isPending);
   const viewLink = (to: string) => (
-    <Link to={to} className="text-xs font-medium text-navy-700 no-underline hover:underline">
+    <Link to={to} className="text-xs font-medium text-navy-700 no-underline hover:text-navy-500">
       Open
     </Link>
   );
@@ -1325,7 +1318,7 @@ export function AssetCareCard() {
                   <AssetPicture assetId={x.id} size={32} />
                   <Link
                     to={`/assets/${x.id}`}
-                    className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline"
+                    className="font-mono text-xs font-medium text-navy-700 no-underline hover:text-navy-500"
                   >
                     {x.assetCode}
                   </Link>

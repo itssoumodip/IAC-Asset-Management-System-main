@@ -153,6 +153,11 @@ function NewSchedule({ onClose, onCreated }: { onClose: () => void; onCreated: (
           ? 'Schedule created.'
           : `${result.created} schedules created, one per asset.`,
       );
+      // Emptied, so a second click cannot create the same schedule again.
+      setAssetCode('');
+      setAssetType('');
+      setTitle('');
+      setReason('');
       onCreated();
     }
   }
@@ -641,7 +646,7 @@ export function Maintenance() {
                         <div className="min-w-0">
                           <Link
                             to={`/assets/${s.assetId}`}
-                            className="font-medium text-navy-700 no-underline hover:underline"
+                            className="font-medium text-navy-700 no-underline hover:text-navy-500"
                           >
                             {s.assetCode}
                           </Link>

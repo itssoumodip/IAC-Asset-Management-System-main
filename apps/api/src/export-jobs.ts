@@ -176,10 +176,16 @@ export async function buildAssetCsv(
 
 /** Claims and runs one queued job; returns false when there was nothing to do. */
 export async function processNextExport(db: Db): Promise<boolean> {
+  // Left running by a worker that stopped: failed, not repeated, so one that is too big for the
+  // server cannot bring it down again and again. The person can ask for it once more.
+  await db.query(
+    `UPDATE export_jobs SET state='FAILED',error_code='EXPORT_FAILED',finished_at=now()
+      WHERE state='RUNNING' AND started_at<now()-interval '30 minutes'`,
+  );
   const [job] = await db.query(
     `UPDATE export_jobs SET state='RUNNING',started_at=now() WHERE id=(
        SELECT id FROM export_jobs
-       WHERE state='QUEUED' OR (state='RUNNING' AND started_at<now()-interval '30 minutes')
+       WHERE state='QUEUED'
        ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING id,requested_by,kind,filters`,
   );
   if (!job) return false;

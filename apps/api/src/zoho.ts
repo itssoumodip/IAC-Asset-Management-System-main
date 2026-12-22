@@ -605,7 +605,13 @@ export class ZohoSyncService {
     const directory = user.state === 'DIRECTORY';
     const nowLeft = !p.active && !user.left_at;
     await this.db.query(
-      `UPDATE users SET zoho_record_id=$2,employee_code=$3,manager_name=$4,manager_id=NULL,zoho_status=$5,zoho_synced_at=now(),
+      `UPDATE users SET zoho_record_id=$2,employee_code=$3,manager_name=$4,
+         -- Kept while the sync runs, or requests sent meanwhile would skip the manager. Cleared (and
+         -- linked again at the end) only when the manager changed or their account was merged away.
+         manager_id=CASE WHEN manager_name IS DISTINCT FROM $4
+             OR EXISTS(SELECT 1 FROM users m WHERE m.id=users.manager_id AND (m.merged_into_user_id IS NOT NULL OR m.left_at IS NOT NULL))
+           THEN NULL ELSE manager_id END,
+         zoho_status=$5,zoho_synced_at=now(),
          left_at=CASE WHEN $6::boolean THEN coalesce(left_at,now()) ELSE NULL END,
          display_name=CASE WHEN $7::boolean THEN $8 ELSE display_name END,
          designation=CASE WHEN $7::boolean THEN coalesce($9,designation) ELSE coalesce(designation,$9) END,

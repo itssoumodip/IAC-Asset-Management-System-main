@@ -1148,7 +1148,7 @@ export class RequestsService {
         i.handling_team_id,t.code AS team_code,t.name AS team_name,r.id AS request_id,r.request_number,r.needed_by,r.remarks,
         r.created_at,u.id AS requester_id,u.display_name AS requester_name,u.email AS requester_email,
         EXISTS(SELECT 1 FROM user_photos p WHERE p.user_id=u.id) AS requester_has_photo,
-        (SELECT count(*)::int FROM assets a WHERE a.asset_type=i.asset_type_code AND a.status IN ${IN_STOCK}) AS in_stock
+        (SELECT count(*)::int FROM assets a WHERE a.asset_type=i.asset_type_code AND a.removed_at IS NULL AND a.status IN ${IN_STOCK}) AS in_stock
       FROM asset_request_items i JOIN asset_requests r ON r.id=i.request_id
       JOIN users u ON u.id=r.requester_id LEFT JOIN teams t ON t.id=i.handling_team_id`;
     const map = (r: any) => ({ kind: 'LINE', ...camel(r), requestNumber: Number(r.request_number) });
@@ -1175,7 +1175,7 @@ export class RequestsService {
          FROM asset_request_items i JOIN asset_requests r ON r.id=i.request_id
          JOIN users u ON u.id=r.requester_id LEFT JOIN teams t ON t.id=i.handling_team_id
         WHERE i.status='APPROVED' AND r.stage='FULFILMENT'
-          AND NOT EXISTS (SELECT 1 FROM assets a WHERE a.asset_type=i.asset_type_code AND a.status IN ${IN_STOCK})
+          AND NOT EXISTS (SELECT 1 FROM assets a WHERE a.asset_type=i.asset_type_code AND a.removed_at IS NULL AND a.status IN ${IN_STOCK})
         ORDER BY i.decided_at`,
     );
     return {

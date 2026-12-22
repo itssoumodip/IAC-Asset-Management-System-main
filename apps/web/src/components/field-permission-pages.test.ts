@@ -27,20 +27,26 @@ describe('pages a role opens', () => {
   it('gives Finance the finance pages but not admin or store', () => {
     const finance = preview(['FINANCE'], [
       'asset.view_all', 'asset.view_private', 'asset.finance_edit', 'asset.edit_finance',
-      'depreciation.manage_methods', 'report.view',
+      'depreciation.manage_methods', 'finance.dashboard_view', 'report.view',
     ]);
     const pages = opened(finance);
-    expect(pages).toEqual(expect.arrayContaining(['catalog', 'subscriptions', 'finance', 'depreciation', 'depreciation-settings', 'insurance']));
+    expect(pages).toEqual(expect.arrayContaining(['catalog', 'subscriptions', 'finance', 'management-report', 'depreciation', 'depreciation-settings', 'insurance']));
     expect(pages).not.toContain('store');
     expect(pages).not.toContain('my-subscriptions');
     expect(pages.some((p) => p.startsWith('admin-'))).toBe(false);
+  });
+
+  it('gives an Executive the report and depreciation but not Finance review', () => {
+    const pages = opened(preview(['EXECUTIVE'], ['asset.view_all', 'report.view', 'finance.dashboard_view']));
+    expect(pages).toEqual(expect.arrayContaining(['management-report', 'depreciation']));
+    expect(pages).not.toContain('finance');
   });
 
   it('opens every page except My subscriptions for Super Admin', () => {
     const all: Action[] = [
       'asset.view_all', 'asset.view_private', 'asset.create', 'asset.edit', 'asset.custody', 'asset.retire',
       'asset.import', 'asset.label', 'asset.photo', 'asset.finance_edit', 'asset.edit_finance',
-      'depreciation.manage_methods', 'asset.change_team', 'team.manage_members', 'ticket.work',
+      'depreciation.manage_methods', 'finance.dashboard_view', 'asset.change_team', 'team.manage_members', 'ticket.work',
       'announcement.send', 'report.view', 'system.admin', 'store.operations', 'verification.perform',
       'insurer.view', 'procurement.view', 'approvals.act',
     ];

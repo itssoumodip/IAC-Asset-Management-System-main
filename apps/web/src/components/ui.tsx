@@ -33,7 +33,7 @@ export function buttonClass(variant: ButtonVariant = 'primary', size: ButtonSize
 /* Shared Tailwind class sets for markup used across pages. */
 /** Text link inside tables and lists. */
 export const linkClass =
-  'whitespace-nowrap text-sm font-medium text-navy-700 no-underline hover:text-navy-900 hover:underline';
+  'whitespace-nowrap text-sm font-medium text-navy-700 no-underline hover:text-navy-500';
 /** A row of buttons or links. */
 export const actionsClass = 'flex flex-wrap items-center gap-2';
 /** Back link above a page title. */
@@ -996,7 +996,7 @@ export function PersonChip({
           {email ? (
             <a
               href={`mailto:${email}`}
-              className="mt-3 max-w-full truncate text-xs font-medium text-navy-700 no-underline hover:underline"
+              className="mt-3 max-w-full truncate text-xs font-medium text-navy-700 no-underline hover:text-navy-500"
             >
               {email}
             </a>

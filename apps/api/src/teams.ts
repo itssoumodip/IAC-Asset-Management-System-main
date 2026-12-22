@@ -94,6 +94,8 @@ export class TeamService {
   async remove(req: AuthRequest, teamId: string, userId: string, body: unknown) {
     const { reason } = parse(deleteInput, body);
     return this.change(req, teamId, userId, reason, async (c, before) => {
+      // Someone outside the team: nothing to remove, and their sessions must not be ended.
+      if (!before) throw new NotFoundException('That person is not in this team');
       await this.db.query(
         'DELETE FROM team_memberships WHERE user_id=$1 AND team_id=$2',
         [userId, teamId],

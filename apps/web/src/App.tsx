@@ -25,13 +25,15 @@ import { Categories } from './components/Categories';
 import { MyAssets } from './components/MyAssets';
 import { Requests } from './components/Requests';
 import { Approvals, canOpenApprovals } from './components/Approvals';
-import { PendingCount } from './components/WaitingOnYou';
+import { MenuCount, usePending, waitingByPage } from './components/WaitingOnYou';
 import { Inventory } from './components/Inventory';
 import { Empty, ErrorNotice, Field, Loading, Avatar, cx, useCardTableLabels } from './components/ui';
 import { BrandMark } from './components/BrandMark';
 import { PageTransition } from './components/PageTransition';
 import { TeamMembers, TeamsAndProjects } from './components/TeamAdmin';
 import { DepreciationReport } from './components/FinanceDashboard';
+import { ManagementReport } from './components/ManagementReport';
+import { ReportAssetsPage } from './components/ReportAssets';
 import { DepreciationSettings } from './components/DepreciationSettings';
 import { Store } from './components/Store';
 import { TeamTransfers } from './components/TeamTransfers';
@@ -41,6 +43,7 @@ import { Directory } from './components/Directory';
 import { FinanceReview } from './components/FinanceReview';
 import { PushAnnouncements } from './components/PushAnnouncements';
 import { TicketResponseTimes } from './components/OperationalReports';
+import { PageErrorBoundary } from './components/PageError';
 import { PageReveal } from './components/PageReveal';
 import {
   SubscriptionDetail,
@@ -297,8 +300,11 @@ function SideLink({
   children,
   className,
   end,
+  count,
 }: {
   end?: boolean;
+  /** Things on this page waiting for the person. */
+  count?: number;
   to: string;
   icon: Parameters<typeof NavIcon>[0]['name'];
   children: ReactNode;
@@ -317,6 +323,7 @@ function SideLink({
             <NavIcon name={icon} />
           </span>
           <span className="truncate">{children}</span>
+          <MenuCount count={count} />
         </>
       )}
     </NavLink>
@@ -453,7 +460,6 @@ function Shell() {
   const { user } = useSession();
   // The sidebar's catalog link reopens the last search and filters.
   const catalogLink = useCatalogHref();
-  if (!user) return null;
   const [menuOpen, setMenuOpen] = useState(false);
   // Phone card layout for every table: label each cell with its column name.
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null);
@@ -484,6 +490,7 @@ function Shell() {
   const client = useQueryClient();
   const notificationCount = useUnreadNotificationCount();
   const unread = notificationCount.data?.unreadCount ?? 0;
+  const waiting = waitingByPage(usePending().data);
 
   async function logout() {
     setSigningOut(true);
@@ -500,6 +507,7 @@ function Shell() {
       setSigningOut(false);
     }
   }
+  if (!user) return null;
   const leadTeams = (user.teams ?? []).filter((t) => t.level === 'LEAD');
   return (
     <div className="min-h-dvh bg-frame font-sans text-ink">
@@ -520,7 +528,7 @@ function Shell() {
       <aside
         id="mobile-nav"
         className={cx(
-          'fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-gray-200 bg-white transition-transform duration-200',
+          'fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-gray-200 bg-white transition-transform duration-200 print:hidden',
           menuOpen ? 'translate-x-0' : '-translate-x-full',
           collapsed ? 'lg:-translate-x-full' : 'lg:translate-x-0',
         )}
@@ -547,11 +555,10 @@ function Shell() {
         </Link>
         <div className="flex-1 overflow-y-auto px-3 pb-4" onClick={() => setMenuOpen(false)}>
           <NavGroup label="Workspace" ariaLabel="Main navigation">
-            <SideLink to="/dashboard" icon="overview">
+            <SideLink to="/dashboard" count={waiting['/dashboard']} icon="overview">
               {employeeHome(user) ? 'Home' : 'Dashboard'}
-              <PendingCount />
             </SideLink>
-            <SideLink to="/my-assets" icon="myAssets">
+            <SideLink to="/my-assets" count={waiting['/my-assets']} icon="myAssets">
               My assets
             </SideLink>
             {!canViewSubscriptions(user) && (
@@ -559,10 +566,10 @@ function Shell() {
                 My subscriptions
               </SideLink>
             )}
-            <SideLink to="/requests" icon="requests">
+            <SideLink to="/requests" count={waiting['/requests']} icon="requests">
               Requests
             </SideLink>
-            <SideLink to="/tickets" icon="support">
+            <SideLink to="/tickets" count={waiting['/tickets']} icon="support">
               Support
             </SideLink>
             <SideLink to="/install" icon="install" className="min-[651px]:hidden">
@@ -571,12 +578,12 @@ function Shell() {
           </NavGroup>
           <NavGroup label="Assets" ariaLabel="Assets navigation">
             {can(user, 'asset.view_all') && (
-              <SideLink to={catalogLink} icon="assets" end>
+              <SideLink to={catalogLink} count={waiting['/assets']} icon="assets" end>
                 Asset catalog
               </SideLink>
             )}
             {canViewSubscriptions(user) && (
-              <SideLink to="/subscriptions" icon="subscriptions">
+              <SideLink to="/subscriptions" count={waiting['/subscriptions']} icon="subscriptions">
                 Subscriptions
               </SideLink>
             )}
@@ -593,7 +600,7 @@ function Shell() {
             {/* One page for every decision: requests and transfers (team leads, Super Admin) and
                 edits to protected asset fields (the role that owns the field). */}
             {canOpenApprovals(user) && (
-              <SideLink to="/approvals" icon="approvals">
+              <SideLink to="/approvals" count={waiting['/approvals']} icon="approvals">
                 Approvals
               </SideLink>
             )}
@@ -631,12 +638,12 @@ function Shell() {
           </NavGroup>
           <NavGroup label="Maintenance & audit" ariaLabel="Maintenance navigation">
             {can(user, 'ticket.work') && (
-              <SideLink to="/maintenance" icon="maintenance">
+              <SideLink to="/maintenance" count={waiting['/maintenance']} icon="maintenance">
                 Maintenance
               </SideLink>
             )}
             {can(user, 'verification.perform') && (
-              <SideLink to="/verification" icon="verification">
+              <SideLink to="/verification" count={waiting['/verification']} icon="verification">
                 Verification
               </SideLink>
             )}
@@ -647,15 +654,20 @@ function Shell() {
               </SideLink>
             )}
             {canSeeInsurance(user) && (
-              <SideLink to="/insurance" icon="insurance">
+              <SideLink to="/insurance" count={waiting['/insurance']} icon="insurance">
                 Insurance
               </SideLink>
             )}
           </NavGroup>
           <NavGroup label="Finance & reports" ariaLabel="Finance navigation">
             {can(user, 'asset.finance_edit') && (
-              <SideLink to="/finance" icon="finance">
+              <SideLink to="/finance" count={waiting['/finance']} icon="finance">
                 Finance review
+              </SideLink>
+            )}
+            {can(user, 'finance.dashboard_view') && (
+              <SideLink to="/management-report" icon="reports">
+                Management report
               </SideLink>
             )}
             {can(user, 'finance.dashboard_view') && (
@@ -669,7 +681,7 @@ function Shell() {
               </SideLink>
             )}
             {can(user, 'procurement.view') && (
-              <SideLink to="/procurement" icon="procurement">
+              <SideLink to="/procurement" count={waiting['/procurement']} icon="procurement">
                 Procurement
               </SideLink>
             )}
@@ -736,10 +748,10 @@ function Shell() {
           // sideways on a phone (tables scroll inside their own box). clip, unlike hidden, keeps
           // the sticky header working.
           'flex min-h-dvh min-w-0 flex-col overflow-x-clip transition-[padding] duration-200',
-          collapsed ? 'lg:pl-0' : 'lg:pl-64',
+          collapsed ? 'lg:pl-0' : 'lg:pl-64 print:pl-0',
         )}
       >
-        <header className="app-topbar sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2 border-b border-gray-200 bg-white/95 px-4 backdrop-blur sm:gap-3 sm:px-6">
+        <header className="app-topbar print:hidden sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2 border-b border-gray-200 bg-white/95 px-4 backdrop-blur sm:gap-3 sm:px-6">
           <button
             type="button"
             className="grid size-9 shrink-0 place-items-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-navy-800"
@@ -809,7 +821,7 @@ function Shell() {
           id="main"
           tabIndex={-1}
           className={cx(
-            'mx-auto w-full min-w-0 flex-1 px-4 py-6 outline-none sm:px-6 lg:px-8 lg:py-8',
+            'mx-auto w-full min-w-0 flex-1 px-4 py-6 outline-none sm:px-6 lg:px-8 lg:py-8 print:p-0',
             // Hidden sidebar means the user wants every pixel: drop the reading-width cap.
             collapsed ? 'max-w-none' : 'max-w-[1480px]',
           )}
@@ -817,7 +829,9 @@ function Shell() {
           {logoutError ? <ErrorNotice error={logoutError} /> : null}
           <OfflineScreen />
           <PageReveal>
-            <Outlet />
+            <PageErrorBoundary>
+              <Outlet />
+            </PageErrorBoundary>
           </PageReveal>
           {/* <footer className="mt-12 flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 pt-4 text-xs text-gray-400">
             <span>
@@ -833,7 +847,10 @@ function Shell() {
 }
 function Profile() {
   const { user } = useSession();
-  if (!user) return null;
+  return user ? <ProfilePage user={user} /> : null;
+}
+
+function ProfilePage({ user }: { user: User }) {
   const profileAction = useAction<{ message: string }>();
   const [displayName, setDisplayName] = useState(user?.displayName ?? '');
   const [designation, setDesignation] = useState(user?.designation ?? '');
@@ -1105,6 +1122,8 @@ export function App() {
               <Route path="/finance" element={<FinanceReview />} />
             </Route>
             <Route element={<Guard action="finance.dashboard_view" />}>
+              <Route path="/management-report" element={<ManagementReport />} />
+              <Route path="/management-report/assets" element={<ReportAssetsPage />} />
               <Route path="/depreciation" element={<DepreciationReport />} />
               <Route path="/finance-dashboard" element={<OldDepreciationReport />} />
             </Route>

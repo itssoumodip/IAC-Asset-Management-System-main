@@ -292,8 +292,9 @@ export function assetGaps(asset: FinanceAsset, cls: CompaniesClass | null, block
   if (!asset.hasInvoice) gaps.push('NO_INVOICE');
   const type = asset.ownCalculationType ?? cls?.calculationType ?? 'WDV';
   if (type !== 'NONE' && !(asset.ownLifeYears && asset.ownLifeYears > 0)) gaps.push('DEFAULT_LIFE');
-  if (asset.ownResidual == null) gaps.push('DEFAULT_RESIDUAL');
-  if (asset.cost != null && asset.cost > 0 && asset.ownResidual != null && asset.ownResidual > asset.cost * 0.05 + 0.005)
+  // Land and other assets that are not depreciated need no salvage value.
+  if (type !== 'NONE' && asset.ownResidual == null) gaps.push('DEFAULT_RESIDUAL');
+  if (type !== 'NONE' && asset.cost != null && asset.cost > 0 && asset.ownResidual != null && asset.ownResidual > asset.cost * 0.05 + 0.005)
     gaps.push('RESIDUAL_OVER_5');
   return gaps;
 }

@@ -115,7 +115,7 @@ test('capabilities is JSON-serialisable and splits global vs team', () => {
 
 test('constants', () => {
   assert.deepEqual([...TEAM_SCOPED].sort(), [...TEAM_ALL].sort());
-  assert.equal(FINANCE_FIELDS.length, 12);
+  assert.equal(FINANCE_FIELDS.length, 13);
   assert.ok(FINANCE_FIELDS.includes('financePending'));
   assert.deepEqual([...WRITE_OFF_STATUSES].sort(), ['Disposed', 'Lost', 'Retired', 'Scrapped', 'Sold', 'Stolen']);
 });

@@ -205,7 +205,7 @@ function TeamRow({ team, save }: { team: TeamRowData; save: SaveFn }) {
       <td>
         <Link
           to={`/team/${team.id}`}
-          className="text-sm font-medium text-gray-900 tabular-nums no-underline hover:text-navy-700 hover:underline"
+          className="text-sm font-medium text-gray-900 tabular-nums no-underline hover:text-navy-500"
           aria-label={`${team.memberCount ?? 0} members in ${team.name}`}
         >
           {team.memberCount ?? 0} {team.memberCount === 1 ? 'member' : 'members'}
@@ -314,17 +314,21 @@ function TeamRow({ team, save }: { team: TeamRowData; save: SaveFn }) {
 
 function NewTeam({ onCreate }: { onCreate: (body: unknown) => Promise<unknown> }) {
   const [form, setForm] = useState({ code: '', name: '', prefix: '', reason: '' });
+  const [saving, setSaving] = useState(false);
   const set = (key: keyof typeof form, value: string) => setForm((f) => ({ ...f, [key]: value }));
   const ready = form.code && form.name && /^[A-Z]{2,5}$/.test(form.prefix) && form.reason.trim();
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (!ready || saving) return;
+    setSaving(true);
+    // The form closes once saved; after an error it stays, with what was typed.
     await onCreate({
       code: form.code,
       name: form.name.trim(),
       assetCodePrefix: form.prefix,
       reason: form.reason.trim(),
     });
-    setForm({ code: '', name: '', prefix: '', reason: '' });
+    setSaving(false);
   }
   return (
     <form className={formStackClass} onSubmit={submit}>
@@ -367,7 +371,7 @@ function NewTeam({ onCreate }: { onCreate: (body: unknown) => Promise<unknown> }
         />
       </Field>
       <div className="form-actions">
-        <button className={buttonClass()} disabled={!ready} type="submit">
+        <button className={buttonClass()} disabled={!ready || saving} type="submit">
           Create team
         </button>
       </div>

@@ -47,13 +47,19 @@ const attachmentSchema = z
     file.type === 'application/pdf' ? /\.pdf$/i.test(file.name) : /\.jpe?g$/i.test(file.name),
   );
 
+/** The browsers' own push services; the server never posts anywhere else. */
+const PUSH_HOST = /(^|\.)(googleapis\.com|push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com)$/;
+
 const subscriptionSchema = z
   .object({
     endpoint: z
       .string()
       .url()
       .max(2048)
-      .refine((value) => new URL(value).protocol === 'https:'),
+      .refine((value) => {
+        const url = new URL(value);
+        return url.protocol === 'https:' && !url.port && PUSH_HOST.test(url.hostname);
+      }, 'This browser is not supported for push notifications'),
     expirationTime: z.number().nullable().optional(),
     keys: z
       .object({ p256dh: z.string().min(20).max(256), auth: z.string().min(12).max(128) })

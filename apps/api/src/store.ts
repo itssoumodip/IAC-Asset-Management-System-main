@@ -26,7 +26,7 @@ import {
   text,
   validateAsset,
 } from './domain-helpers';
-import { assertNotKitPart, cascadeReturn, lockKitParts } from './asset-kits';
+import { assertNotKitPart, cascadeAssign, cascadeReturn, lockKitParts } from './asset-kits';
 import { assetFieldRestrictions } from './role-field';
 
 /** Asset status and condition code recorded for each inspected return condition. */
@@ -103,6 +103,7 @@ export class StoreService {
         (await this.db.query('SELECT * FROM assets WHERE id=$1 FOR UPDATE', [assetId], c))[0],
       );
 
+      if (asset.removed_at) throw new ConflictException('This asset was removed from the register');
       if (asset.status !== 'In Store' && asset.status !== 'Ready to Assign') {
         throw new UnprocessableEntityException(
           'Asset must be In Store or Ready to Assign to receive',
@@ -142,6 +143,8 @@ export class StoreService {
         (await this.db.query('SELECT * FROM assets WHERE id=$1 FOR UPDATE', [assetId], c))[0],
       );
 
+      if (asset.removed_at) throw new ConflictException('This asset was removed from the register');
+      await assertNotKitPart(this.db, asset, c);
       if (asset.status !== 'In Store' && asset.status !== 'Ready to Assign') {
         throw new UnprocessableEntityException(
           'Asset must be In Store or Ready to Assign to issue',
@@ -176,6 +179,19 @@ export class StoreService {
         userId,
         locationId: asset.location_id,
       });
+      // The same follow-up as assigning from the asset page: history, the kit's parts, the notice.
+      await this.db.query(
+        "INSERT INTO assignment_events(assignment_id,actor_id,kind) VALUES($1,$2,'ASSIGNED')",
+        [assignment.id, req.user.id],
+        c,
+      );
+      await cascadeAssign(this.db, c, req.user, await lockKitParts(this.db, assetId, c), user.id, 'ASSIGN', reason, asset);
+      if (user.state !== 'DIRECTORY')
+        await this.db.notify(c, `assignment:${assignment.id}:created`, 'ASSIGNMENT_CREATED', [user.email], {
+          subject: `Asset ${asset.asset_code} assigned`,
+          text: 'An asset has been assigned to you. Sign in to verify its details and accept or dispute the assignment.',
+          vars: { asset_code: asset.asset_code, asset_description: asset.description ?? '', link: '/my-assets' },
+        });
 
       return { id: assignment.id, assetId: asset.id, userId: user.id };
     });

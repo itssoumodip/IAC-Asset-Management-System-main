@@ -229,7 +229,7 @@ function AttentionList({ items }: { items: AttentionItem[] }) {
 }
 
 const openLink = (to: string, label = 'Open') => (
-  <Link to={to} className="text-xs font-medium text-navy-700 no-underline hover:underline">
+  <Link to={to} className="text-xs font-medium text-navy-700 no-underline hover:text-navy-500">
     {label}
   </Link>
 );
@@ -588,7 +588,7 @@ export function OverviewDashboard({
               {fy ? ` bought in ${fyText(fy)} (1 April ${fy} to 31 March ${Number(fy) + 1})` : ''}.{' '}
               <button
                 type="button"
-                className="text-navy-700 underline"
+                className="text-navy-700 font-medium no-underline hover:text-navy-500"
                 onClick={() => {
                   setFy('');
                   setTeam('');
@@ -799,7 +799,7 @@ export function OverviewDashboard({
                       action={
                         <button
                           type="button"
-                          className="text-xs font-medium text-navy-700 hover:underline"
+                          className="text-xs font-medium text-navy-700 hover:text-navy-500"
                           onClick={() => setSection('attention')}
                         >
                           See all {openCount}
@@ -843,7 +843,7 @@ export function OverviewDashboard({
                       </p>
                       <Link
                         to={spendLink({})}
-                        className="mt-1 inline-block text-xs text-navy-700 no-underline hover:underline"
+                        className="mt-1 inline-block text-xs text-navy-700 no-underline hover:text-navy-500"
                       >
                         {filters.fy
                           ? `See all assets bought in FY ${filters.fy}-${String(Number(filters.fy) + 1).slice(-2)}`

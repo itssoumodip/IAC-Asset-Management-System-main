@@ -4,7 +4,7 @@ import { Fragment, useState } from 'react';
 /** Statuses where the asset has left the active stock (disposal record applies). */
 const GONE_STATUSES = ['Retired', 'Disposed', 'Sold', 'Scrapped', 'Lost', 'Stolen'];
 import type { FormEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { catalogHref } from '../catalog-return';
 import { useQuery } from '@tanstack/react-query';
 import { api, ApiError } from '../api';
@@ -40,6 +40,8 @@ import {
 import { FormTransfer } from './DataTransfer';
 import { FinanceStatusPanel } from './FinanceReview';
 import { AssetPhoto } from './AssetPhoto';
+import { SplitPanel } from './SplitItems';
+import { canSplit } from '../split-items';
 
 export function AssetDetailZoho() {
   const { id } = useParams();
@@ -57,6 +59,9 @@ export function AssetDetailZoho() {
   const [decision, setDecision] = useState('');
   const [reason, setReason] = useState('');
   const [returning, setReturning] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const splitting = params.get('split') === '1';
+  const setSplitting = (open: boolean) => setParams(open ? { split: '1' } : {}, { replace: true });
   const [condition, setCondition] = useState('');
   const [location, setLocation] = useState('');
   const [activeTab, setActiveTab] = useState('summary');
@@ -64,8 +69,6 @@ export function AssetDetailZoho() {
   const tabs: Array<{ key: string; label: string }> = [
     { key: 'summary', label: 'Summary' },
     { key: 'product', label: 'Product details' },
-    { key: 'workorders', label: 'Work orders' },
-    { key: 'maintenance', label: 'Maintenance' },
     { key: 'users', label: 'Asset users' },
     { key: 'history', label: 'History' },
   ];
@@ -95,7 +98,13 @@ export function AssetDetailZoho() {
   const mayEdit = can(user, 'asset.edit', assetTeam) || can(user, 'asset.finance_edit');
   const mayLabel = can(user, 'asset.label', assetTeam);
   const terminalAssetStatuses = new Set(['Retired', 'Disposed', 'Sold', 'Scrapped']);
-  const canAssign = (a: Asset) => a.status === 'In Store' && !a.currentAssignment;
+  const maySplit =
+    can(user, 'asset.edit', assetTeam) &&
+    can(user, 'asset.create', assetTeam) &&
+    !asset.removedAt &&
+    !terminalAssetStatuses.has(asset.status) &&
+    canSplit(asset.quantity, asset.quantityUnit);
+  const canAssign = (a: Asset) => ['In Store', 'Ready to Assign'].includes(a.status) && !a.currentAssignment;
   const canTransfer = (a: Asset) => !!a.currentAssignment && !terminalAssetStatuses.has(a.status);
   const mayCustody =
     can(user, 'asset.custody', assetTeam) &&
@@ -193,9 +202,14 @@ export function AssetDetailZoho() {
         </div>
         <div className="zoho-header-actions">
           {manage && mayEdit ? (
-            <Link className={buttonClass('secondary')} to={`/assets/${id}/edit`}>
+            <Link className={buttonClass('secondary')} to={`/assets/${id}/edit`} state={{ from: `/assets/${id}` }}>
               Edit
             </Link>
+          ) : null}
+          {maySplit && !splitting ? (
+            <button type="button" className={buttonClass('secondary')} onClick={() => setSplitting(true)}>
+              Split into {asset.quantity} items
+            </button>
           ) : null}
           {manage && mayLabel ? (
             <Link className={buttonClass('secondary')} to={`/assets/labels?ids=${asset.id}`}>
@@ -204,7 +218,7 @@ export function AssetDetailZoho() {
           ) : null}
           {!mayCustody ? null : canTransfer(asset) ? (
             <>
-              <Link className={buttonClass()} to={`/assets/${id}/assign?transfer=1`}>
+              <Link className={buttonClass()} to={`/assets/${id}/assign?transfer=1`} state={{ from: `/assets/${id}` }}>
                 Transfer custody
               </Link>
               {/* Ends the current custody and puts the asset back in store (status In Store). */}
@@ -221,7 +235,7 @@ export function AssetDetailZoho() {
               </button>
             </>
           ) : canAssign(asset) ? (
-            <Link className={buttonClass()} to={`/assets/${id}/assign`}>
+            <Link className={buttonClass()} to={`/assets/${id}/assign`} state={{ from: `/assets/${id}` }}>
               Assign asset
             </Link>
           ) : null}
@@ -274,6 +288,8 @@ export function AssetDetailZoho() {
           correction.
         </div>
       ) : null}
+      {/* Stays open after the split to list the new Asset IDs (the quantity is 1 by then). */}
+      {splitting ? <SplitGate asset={asset} may={maySplit} onClose={() => setSplitting(false)} /> : null}
       <nav className="zoho-tabs">
         {tabs.map((tab) => (
           <button
@@ -296,7 +312,7 @@ export function AssetDetailZoho() {
                     Repairs and service requests for this asset are tracked in{' '}
                     <Link
                       to="/tickets"
-                      className="font-medium text-navy-700 no-underline hover:underline"
+                      className="font-medium text-navy-700 no-underline hover:text-navy-500"
                     >
                       Support
                     </Link>
@@ -340,6 +356,12 @@ export function AssetDetailZoho() {
                       <>
                         <dt>Evidence / reference</dt>
                         <dd className="preserve">{asset.disposalReference || 'Not recorded'}</dd>
+                      </>
+                    ) : null}
+                    {asset.disposalProceeds !== undefined ? (
+                      <>
+                        <dt>Sale price</dt>
+                        <dd>{asset.disposalProceeds == null ? 'Not recorded' : formatInr(Number(asset.disposalProceeds))}</dd>
                       </>
                     ) : null}
                     <dt>Data wipe</dt>
@@ -460,16 +482,6 @@ export function AssetDetailZoho() {
                   </>
                 ) : null}
               </dl>
-            </Panel>
-          )}
-          {activeTab === 'workorders' && (
-            <Panel title="Work orders">
-              <p className="muted">Work order history will appear here.</p>
-            </Panel>
-          )}
-          {activeTab === 'maintenance' && (
-            <Panel title="Maintenance">
-              <p className="muted">Maintenance schedule and history will appear here.</p>
             </Panel>
           )}
           {activeTab === 'users' && (
@@ -877,4 +889,12 @@ function KitPanelZoho({ asset }: { asset: Asset }) {
       </form>
     </Panel>
   );
+}
+
+/** Shows the split panel only for a record that could be split when it was opened. */
+function SplitGate({ asset, may, onClose }: { asset: Asset; may: boolean; onClose: () => void }) {
+  const [allowed] = useState(may);
+  const [before] = useState(asset);
+  // Keep the item count as it was: the refreshed asset has quantity 1 once the split is saved.
+  return allowed ? <SplitPanel asset={{ ...asset, quantity: before.quantity }} onClose={onClose} /> : null;
 }

@@ -945,7 +945,7 @@ function HandOverDrawer({ line, onClose, onDone }: { line: QueueLine; onClose: (
     queryKey: ['handover-stock', line.assetTypeCode],
     queryFn: ({ signal }) =>
       api<{ items: Asset[] }>(
-        `/assets?status=${encodeURIComponent('In Store')}&assetType=${encodeURIComponent(line.assetTypeCode)}&limit=50`,
+        `/assets?status=${encodeURIComponent('In Store,Ready to Assign')}&assetType=${encodeURIComponent(line.assetTypeCode)}&limit=50`,
         { signal },
       ),
     enabled: !line.customItem,
@@ -955,13 +955,16 @@ function HandOverDrawer({ line, onClose, onDone }: { line: QueueLine; onClose: (
   const [picked, setPicked] = useState<string[]>([]);
   const [note, setNote] = useState('');
   const [progress, setProgress] = useState('');
-  const available = (stock.data?.items ?? []).filter((a) => !a.currentAssignment);
+  // Already assigned in this drawer: kept, so trying again after an error finishes the same request.
+  const [assigned, setAssigned] = useState<string[]>([]);
+  const available = (stock.data?.items ?? []).filter((a) => !a.currentAssignment && !assigned.includes(a.id));
+  const wanted = Math.min(line.quantity - assigned.length, available.length);
   const toggle = (id: string) =>
-    setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < line.quantity ? [...p, id] : p));
+    setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < wanted ? [...p, id] : p));
 
   async function handOver() {
     const assets = available.filter((a) => picked.includes(a.id));
-    const done: string[] = [];
+    const done = [...assigned];
     for (const asset of assets) {
       setProgress(`Assigning ${asset.assetCode}…`);
       const ok = await act
@@ -977,6 +980,8 @@ function HandOverDrawer({ line, onClose, onDone }: { line: QueueLine; onClose: (
         return;
       }
       done.push(asset.id);
+      setAssigned([...done]);
+      setPicked((p) => p.filter((x) => x !== asset.id));
     }
     setProgress('Closing the request…');
     const closed = await act
@@ -1000,10 +1005,10 @@ function HandOverDrawer({ line, onClose, onDone }: { line: QueueLine; onClose: (
           <button
             type="button"
             className={buttonClass()}
-            disabled={act.isPending || picked.length !== Math.min(line.quantity, available.length) || !picked.length}
+            disabled={act.isPending || picked.length !== wanted || !(picked.length || assigned.length)}
             onClick={() => void handOver()}
           >
-            {act.isPending ? 'Handing over…' : `Hand over ${picked.length || ''}`.trim()}
+            {act.isPending ? 'Handing over…' : assigned.length && !picked.length ? 'Close the request' : `Hand over ${picked.length || ''}`.trim()}
           </button>
         </>
       }
@@ -1074,7 +1079,7 @@ function HandOverDrawer({ line, onClose, onDone }: { line: QueueLine; onClose: (
         {confirmDialog}
         <button
           type="button"
-          className="self-start text-xs text-gray-500 underline hover:text-navy-700"
+          className="self-start text-xs text-gray-500 no-underline hover:text-navy-500"
           disabled={act.isPending}
           onClick={async () => {
             const sure = await askConfirm({
@@ -1130,7 +1135,7 @@ function TeamRequests({ onOpen }: { onOpen: (id: string) => void }) {
           <span className="text-sm font-medium break-words text-gray-900">
             {line.quantity} × {line.assetTypeCode}
           </span>
-          <button type="button" className="text-xs text-navy-700 underline" onClick={() => onOpen(line.requestId)}>
+          <button type="button" className="text-xs text-navy-700 font-medium no-underline hover:text-navy-500" onClick={() => onOpen(line.requestId)}>
             Request #{line.requestNumber}
           </button>
           <span className="text-xs text-gray-500">{line.neededBy ? `needed by ${displayDate(line.neededBy)}` : ''}</span>
@@ -1342,7 +1347,7 @@ function ApprovalSettingsForm({ current, onShowHeld }: { current: RequestSetting
           <p className={cx(noticeClass('warning'), 'mt-5 mb-0')}>
             <strong>{current.heldCount} waiting for an admin</strong>
             Nobody can approve these yet.{' '}
-            <button type="button" className="underline" onClick={onShowHeld}>
+            <button type="button" className="font-medium no-underline hover:text-navy-500" onClick={onShowHeld}>
               Show them
             </button>
           </p>

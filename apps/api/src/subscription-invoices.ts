@@ -342,15 +342,21 @@ export class SubscriptionInvoiceService {
   /**
    * After an approval: a recurring subscription's next renewal becomes the day after the latest
    * approved billing period ends, when that is later than the renewal date it has. It only ever
-   * moves forward, so an approved invoice for an old period changes nothing.
+   * moves forward, so an approved invoice for an old period changes nothing. An invoice for one
+   * person's seat counts only once every current seat is billed that far.
    */
   private async advanceRenewal(c: any, req: AuthRequest, subscriptionId: string) {
     const [r] = await this.db.query(
-      `SELECT s.renewal_date AS before, (max(si.period_end) + 1) AS next
+      `SELECT s.renewal_date AS before, greatest(
+                (SELECT max(si.period_end) FROM subscription_invoices si
+                  WHERE si.subscription_id = s.id AND si.status = 'APPROVED' AND si.seat_assignment_id IS NULL),
+                (SELECT CASE WHEN bool_and(seat.billed IS NOT NULL) THEN min(seat.billed) END
+                   FROM (SELECT (SELECT max(si.period_end) FROM subscription_invoices si
+                                  WHERE si.seat_assignment_id = sa.id AND si.status = 'APPROVED') AS billed
+                           FROM subscription_assignments sa
+                          WHERE sa.subscription_id = s.id AND sa.ended_at IS NULL) seat)) + 1 AS next
          FROM subscriptions s
-         JOIN subscription_invoices si ON si.subscription_id = s.id AND si.status = 'APPROVED' AND si.period_end IS NOT NULL
-        WHERE s.id = $1 AND s.billing_cycle IN ('MONTHLY','QUARTERLY','HALF_YEARLY','YEARLY')
-        GROUP BY s.id, s.renewal_date`,
+        WHERE s.id = $1 AND s.billing_cycle IN ('MONTHLY','QUARTERLY','HALF_YEARLY','YEARLY')`,
       [subscriptionId],
       c,
     );
@@ -369,8 +375,8 @@ export class SubscriptionInvoiceService {
 
   /**
    * Super Admin override: removes an invoice attached by mistake (wrong file, duplicate). The reason
-   * and what was removed go to the audit trail. The stored file is removed too unless an asset
-   * invoice also uses it. A renewal date already moved forward by this invoice is not moved back.
+   * and what was removed go to the audit trail. The stored file is kept: the database
+   * never lets the portal erase an invoice file, and attaching the same file again reuses it. A renewal date already moved forward by this invoice is not moved back.
    */
   async remove(req: AuthRequest, id: string, body: unknown) {
     if (!req.user.roles.includes('SUPER_ADMIN')) throw new ForbiddenException('Only a Super Admin can delete an invoice');
@@ -380,13 +386,6 @@ export class SubscriptionInvoiceService {
       const [before] = await this.db.query(`${SELECT} WHERE si.id = $1 FOR UPDATE OF si`, [linkId], c);
       if (!before) throw new NotFoundException('Subscription invoice not found');
       await this.db.query('DELETE FROM subscription_invoices WHERE id = $1', [linkId], c);
-      await this.db.query(
-        `DELETE FROM invoices WHERE id = $1
-            AND NOT EXISTS (SELECT 1 FROM subscription_invoices WHERE invoice_id = $1)
-            AND NOT EXISTS (SELECT 1 FROM invoice_assets WHERE invoice_id = $1)`,
-        [before.invoice_id],
-        c,
-      );
       await this.db.audit(c, req.user, 'subscription', before.subscription_id, 'SUBSCRIPTION_INVOICE_DELETED', {
         linkId,
         reason,

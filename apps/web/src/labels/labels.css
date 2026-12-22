@@ -254,7 +254,7 @@
   display: none;
 }
 @media print {
-  body > *:not(.label-print-root) {
+  body:has(> .label-print-root) > *:not(.label-print-root) {
     display: none !important;
   }
   html,

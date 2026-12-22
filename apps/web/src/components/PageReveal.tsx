@@ -1,21 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigationType } from 'react-router-dom';
 import gsap from 'gsap';
 import { GooLoader } from './ui';
 
 /** Longest we wait for a page's first data before showing it anyway. */
-const MAX_WAIT_MS = 2000;
+const MAX_WAIT_MS = 1200;
 /** Only show the loader if the wait is longer than this; quicker pages open without one. */
 const LOADER_DELAY_MS = 400;
-/**
- * One full loader cycle (one dot opens into three and closes back to one), matching the 2s
- * animations in tailwind.css. Once shown, the loader always ends on a whole cycle, so it is
- * never cut off half-way.
- */
-const LOADER_CYCLE_MS = 2000;
 /** Data counts as settled once nothing has been loading for this long (child queries start late). */
-const SETTLE_MS = 120;
+const SETTLE_MS = 50;
 
 const reducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -31,7 +25,8 @@ function firstLoads(client: ReturnType<typeof useQueryClient>) {
 /**
  * Opens each page as one piece instead of letting sections pop in as their data arrives:
  * the page stays hidden until its first data has loaded (a loader appears only if that takes
- * longer than 0.4s, and then always plays whole cycles), then sections slide up in sequence, chart bars grow and headline numbers count up.
+ * longer than 0.4s, and never holds back data that has arrived), then sections slide up, chart
+ * bars grow and headline numbers count up. Going back or forward shows the page at once, unanimated.
  *
  * Only runs when the page (path) changes; filters and background refreshes update in place.
  * Every inline style GSAP adds is cleared afterwards, so nothing is left that could affect
@@ -51,7 +46,9 @@ export function PageReveal({
   /** false: no reveal when first shown (the page around it already animates), only on changes. */
   onMount?: boolean;
 }) {
-  const { pathname } = useLocation();
+  const { pathname, key: entry } = useLocation();
+  // The first page of a visit also counts as POP; its entry is called 'default'.
+  const returning = useNavigationType() === 'POP' && entry !== 'default' && revealKey === undefined;
   const key = revealKey ?? pathname;
   const client = useQueryClient();
   const box = useRef<HTMLDivElement>(null);
@@ -80,19 +77,17 @@ export function PageReveal({
     if (quiet(key)) return;
     const started = performance.now();
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
-    let finishTimer: ReturnType<typeof setTimeout> | undefined;
     let done = false;
-    let loaderShownAt: number | null = null;
     const loaderTimer = setTimeout(() => {
       if (done) return;
-      loaderShownAt = performance.now();
       setShowLoader(true);
     }, LOADER_DELAY_MS);
 
     const finish = () => {
       setShowLoader(false);
       setWaiting(false);
-      animateIn(el);
+      if (returning) gsap.set(el, { clearProps: 'opacity,visibility' });
+      else animateIn(el);
     };
     const reveal = () => {
       if (done) return;
@@ -100,10 +95,7 @@ export function PageReveal({
       clearTimeout(loaderTimer);
       clearTimeout(settleTimer);
       unsubscribe();
-      if (loaderShownAt === null) return finish();
-      // Let the loader finish the cycle it is in (back to a single dot) before the page shows.
-      const into = (performance.now() - loaderShownAt) % LOADER_CYCLE_MS;
-      finishTimer = setTimeout(finish, into === 0 ? 0 : LOADER_CYCLE_MS - into);
+      finish();
     };
     const check = () => {
       if (done) return;
@@ -121,7 +113,6 @@ export function PageReveal({
       clearTimeout(loaderTimer);
       clearTimeout(settleTimer);
       clearTimeout(maxTimer);
-      clearTimeout(finishTimer);
       unsubscribe();
     };
   }, [key, client]);
@@ -158,8 +149,8 @@ function animateIn(root: HTMLElement) {
   tl.set(root, { autoAlpha: 1 });
   tl.fromTo(
     blocks,
-    { autoAlpha: 0, y: 18 },
-    { autoAlpha: 1, y: 0, duration: 0.55, stagger: 0.07, clearProps: 'opacity,visibility,transform' },
+    { autoAlpha: 0, y: 10 },
+    { autoAlpha: 1, y: 0, duration: 0.3, stagger: 0.03, clearProps: 'opacity,visibility,transform' },
   );
   tl.add(() => {
     gsap.set(root, { clearProps: 'opacity,visibility' });
@@ -169,15 +160,15 @@ function animateIn(root: HTMLElement) {
   const growY = root.querySelectorAll('[data-grow="y"]');
   const spin = root.querySelectorAll('[data-grow="spin"]');
   if (growX.length)
-    tl.fromTo(growX, { scaleX: 0 }, { scaleX: 1, duration: 0.8, ease: 'power2.out', stagger: 0.025, clearProps: 'transform' }, 0.15);
+    tl.fromTo(growX, { scaleX: 0 }, { scaleX: 1, duration: 0.45, ease: 'power2.out', stagger: { amount: 0.15 }, clearProps: 'transform' }, 0.05);
   if (growY.length)
-    tl.fromTo(growY, { scaleY: 0 }, { scaleY: 1, duration: 0.8, ease: 'power2.out', stagger: 0.02, clearProps: 'transform' }, 0.15);
+    tl.fromTo(growY, { scaleY: 0 }, { scaleY: 1, duration: 0.45, ease: 'power2.out', stagger: { amount: 0.15 }, clearProps: 'transform' }, 0.05);
   if (spin.length)
     tl.fromTo(
       spin,
       { rotation: -90, scale: 0.85, autoAlpha: 0, transformOrigin: '50% 50%' },
-      { rotation: 0, scale: 1, autoAlpha: 1, duration: 0.9, ease: 'power2.out', clearProps: 'transform,opacity,visibility' },
-      0.15,
+      { rotation: 0, scale: 1, autoAlpha: 1, duration: 0.5, ease: 'power2.out', clearProps: 'transform,opacity,visibility' },
+      0.05,
     );
 
   // Whole numbers in headline tiles count up to their value.
@@ -194,8 +185,7 @@ function animateIn(root: HTMLElement) {
     let written = text;
     const tween: gsap.core.Tween = gsap.to(counter, {
       n: target,
-      duration: 0.9,
-      delay: 0.1,
+      duration: 0.5,
       ease: 'power2.out',
       onUpdate: (): void => {
         if (node.nodeValue !== written) {

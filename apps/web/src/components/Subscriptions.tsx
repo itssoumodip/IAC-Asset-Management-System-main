@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, useId, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { formatInr } from '../admin-insights';
 import { useAction } from '../hooks';
 import { can, useSession } from '../session';
 import type { AssignablePerson, User } from '../types';
+import { LeaveFormLink, useLeaveForm } from './leave-form';
 import { Card, ColumnChart, DonutChart, EmptyChart, StatTile } from './charts';
 import { PersonPicker } from './PersonPicker';
 import { SubscriptionInvoicesPanel } from './SubscriptionInvoices';
@@ -590,7 +591,7 @@ export function SubscriptionList() {
                       <div className="flex min-w-48 items-center gap-3">
                         <SubscriptionLogo s={sub} />
                         <div className="min-w-0">
-                          <Link to={`/subscriptions/${sub.id}`} className="block truncate font-medium text-navy-700 no-underline hover:underline">
+                          <Link to={`/subscriptions/${sub.id}`} className="block truncate font-medium text-navy-700 no-underline hover:text-navy-500">
                             {sub.name}
                           </Link>
                           <span className="block truncate text-xs text-gray-500">
@@ -815,7 +816,7 @@ function DepartmentPicker({
 export function SubscriptionForm() {
   const { id } = useParams();
   const editing = !!id;
-  const navigate = useNavigate();
+  const leave = useLeaveForm();
   const { user } = useSession();
   const refs = useReferences();
   const client = useQueryClient();
@@ -979,7 +980,7 @@ export function SubscriptionForm() {
       });
       void client.invalidateQueries({ queryKey: ['subscriptions'] });
       void client.invalidateQueries({ queryKey: ['subscription', id] });
-      navigate(`/subscriptions/${editing ? id : result.id}`);
+      leave(`/subscriptions/${editing ? id : result.id}`);
     } catch {
       /* shown by ErrorNotice */
     }
@@ -1006,9 +1007,9 @@ export function SubscriptionForm() {
 
   return (
     <>
-      <Link to={editing ? `/subscriptions/${id}` : '/subscriptions'} className={backLinkClass}>
+      <LeaveFormLink to={editing ? `/subscriptions/${id}` : '/subscriptions'} className={backLinkClass}>
         ← {editing ? 'Back to subscription' : 'Subscriptions'}
-      </Link>
+      </LeaveFormLink>
       <PageTitle
         eyebrow="ASSETS / SUBSCRIPTIONS"
         title={editing ? `Edit ${existing.data?.name ?? 'subscription'}` : 'Add subscription'}
@@ -1283,9 +1284,9 @@ export function SubscriptionForm() {
           'Do not put passwords in Notes: Notes are visible to everyone who can open the subscription.',
         )}
         <div className="flex flex-wrap justify-end gap-2">
-          <Link to={editing ? `/subscriptions/${id}` : '/subscriptions'} className={buttonClass('secondary')}>
+          <LeaveFormLink to={editing ? `/subscriptions/${id}` : '/subscriptions'} className={buttonClass('secondary')}>
             Cancel
-          </Link>
+          </LeaveFormLink>
           <button type="submit" className={buttonClass()} disabled={action.isPending || !form.name.trim() || !form.category || (form.audience === 'DEPARTMENT' && !form.departmentIds.length && !departmentsLocked)}>
             {action.isPending ? 'Saving…' : editing ? 'Save changes' : 'Add subscription'}
           </button>
@@ -1479,7 +1480,7 @@ export function SubscriptionDetail() {
         description={[s.vendor, s.plan, s.category].filter(Boolean).join(' · ')}
         action={
           s.canManage ? (
-            <Link to={`/subscriptions/${id}/edit`} className={buttonClass('secondary')}>
+            <Link to={`/subscriptions/${id}/edit`} state={{ from: `/subscriptions/${id}` }} className={buttonClass('secondary')}>
               Edit details
             </Link>
           ) : undefined
@@ -1692,7 +1693,7 @@ function MyLogin({ subscriptionId, login, index }: { subscriptionId: string; log
         ) : (
           <button
             type="button"
-            className="mt-1 font-medium text-navy-700 hover:underline"
+            className="mt-1 font-medium text-navy-700 hover:text-navy-500"
             onClick={async () => {
               try {
                 const r = await api<{ password: string | null }>(`/subscriptions/${subscriptionId}/logins/${login.id}`);
@@ -1776,7 +1777,7 @@ export function MySubscriptions({ page = false }: { page?: boolean }) {
               <SubscriptionLogo s={{ id: s.id, name: s.name, logoVersion: s.logoVersion ?? null }} size={40} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-start justify-between gap-2">
-                  <Link to={`/subscriptions/${s.id}`} className="min-w-0 truncate font-medium text-gray-900 no-underline hover:text-navy-700 hover:underline">
+                  <Link to={`/subscriptions/${s.id}`} className="min-w-0 truncate font-medium text-gray-900 no-underline hover:text-navy-500">
                     {s.name}
                   </Link>
                   <StatusPill status={s.status} />
@@ -1852,7 +1853,7 @@ export function SubscriptionsCard() {
   if (!allowed) return null;
   const s = summary.data;
   const open = (to: string, label = 'Open') => (
-    <Link to={to} className="text-xs font-medium text-navy-700 no-underline hover:underline">
+    <Link to={to} className="text-xs font-medium text-navy-700 no-underline hover:text-navy-500">
       {label}
     </Link>
   );
@@ -1874,7 +1875,7 @@ export function SubscriptionsCard() {
             <div>
               <dt className="text-xs text-gray-500">Renew in 30 days</dt>
               <dd className={cx('mt-0.5 text-lg font-semibold tabular-nums', s.renewalsDue30 ? 'text-yellow-800' : 'text-navy-900')}>
-                <Link to="/subscriptions?renewal=due30" className="text-inherit no-underline hover:underline">
+                <Link to="/subscriptions?renewal=due30" className="text-inherit no-underline hover:text-navy-500">
                   {s.renewalsDue30}
                 </Link>
               </dd>
@@ -1882,7 +1883,7 @@ export function SubscriptionsCard() {
             <div>
               <dt className="text-xs text-gray-500">Renewal passed</dt>
               <dd className={cx('mt-0.5 text-lg font-semibold tabular-nums', s.renewalsPassed ? 'text-red-700' : 'text-navy-900')}>
-                <Link to="/subscriptions?renewal=passed" className="text-inherit no-underline hover:underline">
+                <Link to="/subscriptions?renewal=passed" className="text-inherit no-underline hover:text-navy-500">
                   {s.renewalsPassed}
                 </Link>
               </dd>

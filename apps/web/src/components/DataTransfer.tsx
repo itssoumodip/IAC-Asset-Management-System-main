@@ -361,7 +361,8 @@ export function ExportRecords({
   /** Filters applied to the list, sent with the background export request. */
   backgroundFilters?: Record<string, unknown>;
 }) {
-  const background = name === 'assets'; // the only kind the server can export in the background
+  // Assets are the only kind the server can export in the background.
+  const background = name === 'assets' && !!backgroundFilters;
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>(),
     [open, setOpen] = useState(false);

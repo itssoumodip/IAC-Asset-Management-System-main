@@ -194,7 +194,12 @@ describe('item requests: approval flow', { skip: !connection, concurrency: false
 
     // The manager approves from the Approvals page.
     const approvals = await call(manager, 'GET', '/approvals?tab=requests');
-    assert.ok(approvals.body.items.some((i: any) => i.id === requestId));
+    const waitingRow = approvals.body.items.find((i: any) => i.id === requestId);
+    assert.ok(waitingRow);
+    assert.ok(waitingRow.requestNumber > 0);
+    assert.ok('neededBy' in waitingRow);
+    // The reporting manager is not told what the store has.
+    assert.equal(waitingRow.inStock, undefined);
     const step1 = await call(manager, 'PATCH', `/approvals/${requestId}`, { decision: 'APPROVE', reason: 'Fine' });
     assert.equal(step1.status, 200, JSON.stringify(step1.body));
     assert.deepEqual(await stageOf(requestId), { stage: 'APPROVER', waiting_on_id: cco.id });

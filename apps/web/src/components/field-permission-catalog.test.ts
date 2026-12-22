@@ -19,7 +19,7 @@ const SAVED_NAMES = [
   'category', 'assetType', 'description', 'manufacturer', 'model', 'serialNumber', 'barcode',
   'departmentId', 'locationId', 'owningTeamId', 'status', 'condition', 'riskLevel',
   'dataWipeRequired', 'remarks', 'commentType', 'warrantyExpiry', 'amcApplies', 'amcExpiry',
-  'lastLabelPrintedAt', 'purchaseDate', 'purchaseCost', 'currency', 'residualValue',
+  'lastLabelPrintedAt', 'purchaseDate', 'purchaseCost', 'currency', 'residualValue', 'disposalProceeds',
   'depreciationMethod', 'usefulLifeYears', 'invoiceNumber', 'supplier', 'insurancePolicyNumber',
   'insuranceExpiry', 'lastAuditDate', 'nextAuditDate', 'assetOwner', 'financePending',
   'financeStatus', 'financeRejectionReason',
@@ -56,7 +56,7 @@ describe('field permission catalog', () => {
       'Asset catalog', 'Subscriptions', 'People', 'Vendors', 'Approvals', 'Transfers', 'Print labels',
       'Inventory', 'Store', 'Locations',
       'Maintenance', 'Verification', 'Warranty & AMC', 'Insurance',
-      'Finance review', 'Depreciation', 'Depreciation settings', 'Procurement',
+      'Finance review', 'Management report', 'Depreciation', 'Depreciation settings', 'Procurement',
       'People & access', 'Directory & Zoho', 'Teams', 'Categories', 'Field permissions', 'Import review',
       'Announcements', 'Emails', 'Audit trail',
     ]);
@@ -77,7 +77,7 @@ describe('field permission catalog', () => {
 
   it('groups the same thing across pages under one item', () => {
     const cost = ITEMS.find((i) => i.id === 'cost');
-    expect(cost?.settings.map((s) => s.key)).toEqual(['purchaseCost', 'currency', 'subscription_cost']);
+    expect(cost?.settings.map((s) => s.key)).toEqual(['purchaseCost', 'currency', 'disposalProceeds', 'subscription_cost']);
     const serial = ITEMS.find((i) => i.label === 'Serial number');
     expect(serial?.settings.map((s) => s.key)).toEqual(['serialNumber']);
     expect(ITEMS.flatMap((i) => i.settings).length).toBe(SETTINGS.length);

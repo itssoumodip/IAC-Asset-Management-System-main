@@ -79,6 +79,7 @@ Generated from NestJS controller and HTTP method decorators in `apps/api/src`. P
 | domain.ts | PUT | /api/v1/asset-change-requests/:id |
 | domain.ts | POST | /api/v1/assets/:id/assignments |
 | domain.ts | POST | /api/v1/assets/:id/reassign |
+| domain.ts | POST | /api/v1/assets/:id/split |
 | domain.ts | POST | /api/v1/assets/:id/remove |
 | domain.ts | POST | /api/v1/assets/:id/restore |
 | domain.ts | POST | /api/v1/assets/:id/receive |
@@ -105,6 +106,7 @@ Generated from NestJS controller and HTTP method decorators in `apps/api/src`. P
 | domain.ts | POST | /api/v1/imports/:id/review |
 | domain.ts | POST | /api/v1/imports/:id/commit |
 | email-centre.ts | GET | /api/v1/admin/emails |
+| email-centre.ts | POST | /api/v1/admin/emails/:key/preview |
 | email-centre.ts | PUT | /api/v1/admin/emails/:key |
 | executive-dashboard.ts | GET | /api/v1/dashboard/executive |
 | executive-dashboard.ts | GET | /api/v1/dashboard/team |
@@ -158,11 +160,16 @@ Generated from NestJS controller and HTTP method decorators in `apps/api/src`. P
 | maintenance.ts | POST | /api/v1/maintenance/schedules/:id/complete |
 | maintenance.ts | POST | /api/v1/maintenance/schedules/:id/stop |
 | maintenance.ts | GET | /api/v1/maintenance/schedules/:id/history |
+| management-report.ts | GET | /api/v1/management-report/assets |
+| management-report.ts | GET | /api/v1/management-report |
 | notifications.ts | GET | /api/v1/notifications |
 | notifications.ts | GET | /api/v1/notifications/unread-count |
 | notifications.ts | GET | /api/v1/notifications/:id/attachment |
 | notifications.ts | POST | /api/v1/notifications/read-all |
 | notifications.ts | POST | /api/v1/notifications/:id/read |
+| notifications.ts | POST | /api/v1/notifications/:id/dismiss |
+| notifications.ts | DELETE | /api/v1/notifications/:id |
+| pending.ts | GET | /api/v1/me/pending |
 | people.ts | GET | /api/v1/assets/:id/assignable-people |
 | people.ts | GET | /api/v1/assignable-people |
 | person-profile.ts | GET | /api/v1/people |
@@ -178,11 +185,22 @@ Generated from NestJS controller and HTTP method decorators in `apps/api/src`. P
 | reports.ts | GET | /api/v1/reports/ticket-response-times |
 | requests.ts | GET | /api/v1/requests/catalog |
 | requests.ts | GET | /api/v1/requests/mine |
+| requests.ts | GET | /api/v1/requests/inbox |
+| requests.ts | GET | /api/v1/requests/all |
 | requests.ts | GET | /api/v1/requests/queue |
+| requests.ts | GET | /api/v1/requests/route |
 | requests.ts | GET | /api/v1/requests/to-buy |
+| requests.ts | GET | /api/v1/requests/settings |
+| requests.ts | PUT | /api/v1/requests/settings |
+| requests.ts | GET | /api/v1/requests/settings/people |
 | requests.ts | POST | /api/v1/requests |
 | requests.ts | POST | /api/v1/requests/items/:id/decision |
 | requests.ts | POST | /api/v1/requests/items/:id/fulfil |
+| requests.ts | GET | /api/v1/requests/:id |
+| requests.ts | PUT | /api/v1/requests/:id |
+| requests.ts | POST | /api/v1/requests/:id/actions |
+| requests.ts | POST | /api/v1/requests/:id/comments |
+| requests.ts | POST | /api/v1/requests/:id/reassign |
 | requests.ts | POST | /api/v1/requests/:id/cancel |
 | role-field.ts | GET | /api/v1/admin/roles/fields |
 | role-field.ts | PUT | /api/v1/admin/roles/fields |
@@ -201,6 +219,7 @@ Generated from NestJS controller and HTTP method decorators in `apps/api/src`. P
 | subscription-invoices.ts | GET | /api/v1/finance/subscription-invoices |
 | subscription-invoices.ts | POST | /api/v1/finance/subscription-invoices/:id/approve |
 | subscription-invoices.ts | POST | /api/v1/finance/subscription-invoices/:id/reject |
+| subscription-invoices.ts | DELETE | /api/v1/subscription-invoices/:id |
 | subscription-invoices.ts | GET | /api/v1/subscription-invoices/:id/file |
 | subscriptions.ts | GET | /api/v1/subscriptions |
 | subscriptions.ts | GET | /api/v1/subscriptions/summary |
@@ -227,6 +246,7 @@ Generated from NestJS controller and HTTP method decorators in `apps/api/src`. P
 | transfers.ts | POST | /api/v1/transfers/:id/cancel |
 | vendors.ts | GET | /api/v1/vendors |
 | vendors.ts | GET | /api/v1/vendors/names |
+| vendors.ts | GET | /api/v1/vendors/unlinked |
 | vendors.ts | GET | /api/v1/vendors/lookup |
 | vendors.ts | GET | /api/v1/vendors/:id |
 | vendors.ts | POST | /api/v1/vendors |
@@ -246,4 +266,4 @@ Generated from NestJS controller and HTTP method decorators in `apps/api/src`. P
 | zoho.ts | POST | /api/v1/directory/unlink |
 | zoho.ts | GET | /api/v1/users/:id/photo |
 
-241 registered method/path pairs from 234 source HTTP decorators; multi-path decorators are expanded into separate rows.
+261 registered method/path pairs from 254 source HTTP decorators; multi-path decorators are expanded into separate rows.

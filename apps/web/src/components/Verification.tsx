@@ -246,6 +246,7 @@ export function Verification() {
   const [activeCycleId, setActiveCycleId] = useState<string | null>(null);
   const [items, setItems] = useState<VerificationItem[]>([]);
   const [itemsLoading, setItemsLoading] = useState(false);
+  const [itemsError, setItemsError] = useState<unknown>(null);
   const [wrongPlaceAssetId, setWrongPlaceAssetId] = useState<string | null>(null);
   const [actualLocationId, setActualLocationId] = useState('');
   // Catalog-style column filters for both lists (prefixes keep their address keys apart).
@@ -265,6 +266,8 @@ export function Verification() {
     ],
     'item_',
   );
+
+  const finished = cycles.data?.items.some((c) => c.id === activeCycleId && c.status !== 'ACTIVE') ?? false;
 
   async function startCycle(event: FormEvent) {
     event.preventDefault();
@@ -288,13 +291,15 @@ export function Verification() {
   async function loadItems(cycleId: string) {
     setActiveCycleId(cycleId);
     setItemsLoading(true);
+    setItemsError(null);
     try {
       const data = await api<{ items: VerificationItem[] }>(
         `/verification/cycles/${cycleId}/items`,
       );
       setItems(data.items);
-    } catch {
+    } catch (error) {
       setItems([]);
+      setItemsError(error);
     } finally {
       setItemsLoading(false);
     }
@@ -418,18 +423,14 @@ export function Verification() {
                     <td>{c.wrongPlaceItems}</td>
                     <td>
                       <div className="form-actions">
-                        {c.status === 'ACTIVE' ? (
                           <button
                             className={buttonClass('secondary', 'sm')}
                             type="button"
                             onClick={() => loadItems(c.id)}
                             disabled={itemsLoading}
                           >
-                            View items
+                            {c.status === 'ACTIVE' ? 'View items' : 'View results'}
                           </button>
-                        ) : (
-                          <span className="muted">{c.status.toLowerCase()}</span>
-                        )}
                       </div>
                     </td>
                   </tr>
@@ -487,11 +488,13 @@ export function Verification() {
       {activeCycleId && (
         <Panel title={`Cycle items — ${activeCycleId}`}>
           <p className="muted">
-            Mark each item as found, not found, or wrong place. Items already verified are shown
-            below.
+            {finished
+              ? 'This check is finished. These are its results.'
+              : 'Mark each item as found, not found, or wrong place. Items already verified are shown below.'}
           </p>
           <div className="mb-2 flex justify-end">{itemFilters.button}</div>
           {itemFilters.chips}
+          <ErrorNotice error={itemsError} retry={() => void loadItems(activeCycleId)} />
           {itemsLoading ? (
             <Loading />
           ) : itemFilters.filtered.length ? (
@@ -522,7 +525,7 @@ export function Verification() {
                       </td>
                       <td>
                         <div className="form-actions">
-                          {item.verificationStatus === 'PENDING' ? (
+                          {item.verificationStatus === 'PENDING' && !finished ? (
                             <>
                               <button
                                 className={buttonClass('secondary', 'sm')}
@@ -553,7 +556,7 @@ export function Verification() {
                               </button>
                             </>
                           ) : (
-                            <span className="muted">Verified</span>
+                            <span className="muted">{item.verificationStatus === 'PENDING' ? 'Not checked' : 'Checked'}</span>
                           )}
                           {wrongPlaceAssetId === item.assetId &&
                           item.verificationStatus === 'PENDING' ? (
@@ -602,7 +605,7 @@ export function Verification() {
                 </tbody>
               </table>
             </div>
-          ) : (
+          ) : itemsError ? null : (
             <Empty
               title={
                 itemFilters.active ? 'Nothing matches these filters' : 'No items in this cycle'
@@ -614,7 +617,7 @@ export function Verification() {
               className={buttonClass('secondary')}
               type="button"
               onClick={() => completeCycle(activeCycleId!)}
-              disabled={action.isPending}
+              disabled={action.isPending || finished}
             >
               Complete cycle
             </button>

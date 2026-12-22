@@ -4,8 +4,9 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api';
 import { formatInr } from '../admin-insights';
 import { useAction } from '../hooks';
-import { can, useSession } from '../session';
+import { can, insurerOnly, useSession } from '../session';
 import type { AssignablePerson, User } from '../types';
+import { LeaveFormLink, useLeaveForm } from './leave-form';
 import { StatTile } from './charts';
 import { PersonPicker } from './PersonPicker';
 import { ColumnFilter, ColumnsMenu, FilterChips, FiltersButton, SortMenu, fromList, toList, type FilterGroup } from './ColumnFilter';
@@ -38,7 +39,7 @@ export function canManageVendors(user: User | undefined) {
   return !!user && (user.roles.some((r) => ['SUPER_ADMIN', 'FINANCE', 'PROCUREMENT'].includes(r)) || (user.teams ?? []).length > 0);
 }
 export function canViewVendors(user: User | undefined) {
-  return canManageVendors(user) || can(user, 'asset.view_all') || can(user, 'report.view');
+  return canManageVendors(user) || (can(user, 'asset.view_all') && !insurerOnly(user)) || can(user, 'report.view');
 }
 
 /* -------------------------------------------------------------- types */
@@ -87,6 +88,8 @@ interface VendorDetailData extends Vendor {
     purchaseCost: number | null;
     invoiceNumber: string | null;
     warrantyExpiry: string | null;
+    serialNumber?: string | null;
+    location?: string | null;
     holder: { userId: string; name: string; hasPhoto: boolean } | null;
   }[];
   subscriptions: { id: string; name: string; plan: string | null; status: string; renewalDate: string | null; cost: number | null; currency: string; billingCycle: string }[] | null;
@@ -409,7 +412,7 @@ export function VendorList() {
                 {items.map((v) => (
                   <tr key={v.id}>
                     <td>
-                      <Link to={`/vendors/${v.id}`} className="block font-medium text-navy-700 no-underline hover:underline">
+                      <Link to={`/vendors/${v.id}`} className="block font-medium text-navy-700 no-underline hover:text-navy-500">
                         {v.name}
                       </Link>
                       <span className="font-mono text-xs text-gray-400">{v.code}</span>
@@ -486,7 +489,7 @@ function UnlinkedNames() {
             </span>
             <span className="flex shrink-0 gap-2">
               {n.assets ? (
-                <Link to={`/assets?q=${encodeURIComponent(n.name)}`} className={cx(buttonClass('ghost', 'sm'), 'no-underline')}>
+                <Link to={`/assets?supplier=${encodeURIComponent(n.name)}`} className={cx(buttonClass('ghost', 'sm'), 'no-underline')}>
                   See assets
                 </Link>
               ) : null}
@@ -538,7 +541,7 @@ const emptyForm: FormState = {
 export function VendorForm() {
   const { id } = useParams();
   const editing = !!id;
-  const navigate = useNavigate();
+  const leave = useLeaveForm();
   const { user } = useSession();
   const client = useQueryClient();
   const action = useAction<{ id: string }>();
@@ -609,7 +612,7 @@ export function VendorForm() {
       const result = await action.mutateAsync({ path: editing ? `/vendors/${id}` : '/vendors', method: editing ? 'PUT' : 'POST', body });
       void client.invalidateQueries({ queryKey: ['vendors'] });
       void client.invalidateQueries({ queryKey: ['vendor', id] });
-      navigate(`/vendors/${editing ? id : result.id}`);
+      leave(`/vendors/${editing ? id : result.id}`);
     } catch {
       /* shown by ErrorNotice */
     }
@@ -630,9 +633,9 @@ export function VendorForm() {
 
   return (
     <>
-      <Link to={editing ? `/vendors/${id}` : '/vendors'} className={backLinkClass}>
+      <LeaveFormLink to={editing ? `/vendors/${id}` : '/vendors'} className={backLinkClass}>
         ← {editing ? 'Back to vendor' : 'Vendors'}
-      </Link>
+      </LeaveFormLink>
       <PageTitle eyebrow="ASSETS / VENDORS" title={editing ? `Edit ${existing.data?.name ?? 'vendor'}` : 'Add vendor'} />
       <form className="flex flex-col gap-6" onSubmit={(e) => void submit(e)}>
         <ErrorNotice error={action.error} />
@@ -726,9 +729,9 @@ export function VendorForm() {
           </div>
         </section>
         <div className="flex flex-wrap justify-end gap-2">
-          <Link to={editing ? `/vendors/${id}` : '/vendors'} className={buttonClass('secondary')}>
+          <LeaveFormLink to={editing ? `/vendors/${id}` : '/vendors'} className={buttonClass('secondary')}>
             Cancel
-          </Link>
+          </LeaveFormLink>
           <button type="submit" className={buttonClass()} disabled={action.isPending || !form.name.trim()}>
             {action.isPending ? 'Saving…' : editing ? 'Save changes' : 'Add vendor'}
           </button>
@@ -747,6 +750,7 @@ export function VendorDetail() {
     queryKey: ['vendor', id],
     queryFn: ({ signal }) => api<VendorDetailData>(`/vendors/${id}`, { signal }),
   });
+  const navigate = useNavigate();
   const v = query.data;
   if (query.isPending) return <Loading label="Loading vendor…" />;
   if (query.error || !v) return <ErrorNotice error={query.error} retry={() => void query.refetch()} />;
@@ -770,7 +774,7 @@ export function VendorDetail() {
         description={v.services ?? undefined}
         action={
           v.canManage ? (
-            <Link to={`/vendors/${id}/edit`} className={buttonClass('secondary')}>
+            <Link to={`/vendors/${id}/edit`} state={{ from: `/vendors/${id}` }} className={buttonClass('secondary')}>
               Edit vendor
             </Link>
           ) : undefined
@@ -783,32 +787,49 @@ export function VendorDetail() {
         {v.subscriptions ? <StatTile label="Subscriptions" value={String(v.subscriptions.length)} detail="Vendor matches this name" /> : null}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-5">
-        <div className="flex flex-col gap-6 lg:col-span-3">
-          <Panel title={`Assets supplied · ${v.assets.length}`}>
+      <div className="flex flex-col">
+        <div className="order-2 flex min-w-0 flex-col">
+          <Panel
+            title={`Assets supplied · ${v.assets.length}`}
+            action={v.showsMoney && v.assets.length ? (
+              <Link to={`/assets?supplier=${encodeURIComponent(v.name)}`} className={cx(buttonClass('secondary', 'sm'), 'no-underline')}>
+                Open in catalog
+              </Link>
+            ) : undefined}
+          >
             {v.assets.length ? (
               <div className={tableWrapClass}>
                 <table className={tableClass}>
                   <thead>
                     <tr>
                       <th>Asset</th>
+                      <th>Serial number</th>
                       <th>Held by</th>
+                      <th>Location</th>
                       <th>Bought</th>
+                      <th>Warranty until</th>
                       <th>Status</th>
                       {v.showsMoney ? <th className="text-right">Cost</th> : null}
                     </tr>
                   </thead>
                   <tbody>
                     {v.assets.map((a) => (
-                      <tr key={a.id}>
+                      <tr
+                        key={a.id}
+                        className="cursor-pointer"
+                        onClick={(event) => {
+                          if ((event.target as HTMLElement).closest('a,button') || window.getSelection()?.toString()) return;
+                          navigate(`/assets/${a.id}`);
+                        }}
+                      >
                         <td>
                           <div className="flex items-center gap-3">
                           <AssetPicture assetId={a.id} />
                           <div className="min-w-0">
-                          <Link to={`/assets/${a.id}`} className="block font-mono text-xs font-medium text-navy-700 no-underline hover:underline">
+                          <Link to={`/assets/${a.id}`} className="block font-mono text-xs font-medium text-navy-700 no-underline hover:text-navy-500">
                             {a.assetCode}
                           </Link>
-                          <span className="block max-w-56 truncate text-sm text-gray-800">{[a.manufacturer, a.model].filter(Boolean).join(' ') || a.description}</span>
+                          <span className="block max-w-72 text-sm whitespace-normal text-gray-800">{[a.manufacturer, a.model].filter(Boolean).join(' ') || a.description}</span>
                           <span className="text-xs text-gray-500">
                             {a.assetType || a.category}
                             {a.invoiceNumber ? ` · Invoice ${a.invoiceNumber}` : ''}
@@ -816,6 +837,7 @@ export function VendorDetail() {
                           </div>
                           </div>
                         </td>
+                        <td className="text-sm break-all">{a.serialNumber || '—'}</td>
                         <td>
                           {a.holder ? (
                             <PersonChip userId={a.holder.userId} name={a.holder.name} hasPhoto={a.holder.hasPhoto} holdingsHref={`/people/${a.holder.userId}`} />
@@ -823,7 +845,9 @@ export function VendorDetail() {
                             <span className="text-gray-400">Not assigned</span>
                           )}
                         </td>
+                        <td className="text-sm">{a.location || '—'}</td>
                         <td className="whitespace-nowrap text-sm">{a.purchaseDate ? displayDate(a.purchaseDate) : '—'}</td>
+                        <td className="whitespace-nowrap text-sm">{a.warrantyExpiry ? displayDate(a.warrantyExpiry) : '—'}</td>
                         <td>
                           <Badge value={a.status} />
                         </td>
@@ -860,9 +884,9 @@ export function VendorDetail() {
             </Panel>
           ) : null}
         </div>
-        <div className="flex flex-col gap-6 lg:col-span-2">
+        <div className="order-1 grid gap-x-6 lg:grid-cols-2">
           <Panel title="Contact">
-            <dl className="grid grid-cols-1 gap-y-4">
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
               {fact('Contact person', v.contactPerson)}
               {fact(
                 'Phone',
@@ -927,7 +951,7 @@ export function SupplierLink({ supplier }: { supplier: string | null | undefined
   if (!supplier?.trim()) return <>Unknown</>;
   const vendor = lookup.data?.vendor;
   return vendor && canViewVendors(user) ? (
-    <Link to={`/vendors/${vendor.id}`} className="font-medium text-navy-700 no-underline hover:underline">
+    <Link to={`/vendors/${vendor.id}`} className="font-medium text-navy-700 no-underline hover:text-navy-500">
       {supplier}
     </Link>
   ) : (

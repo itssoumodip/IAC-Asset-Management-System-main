@@ -602,7 +602,10 @@ export function ColumnsMenu<K extends string>({
   onChange,
   defaults,
   extra = 0,
+  label = 'Columns',
 }: {
+  /** The button's text, when the choices are not columns. */
+  label?: string;
   columns: readonly { key: K; label: string }[];
   visible: K[];
   onChange: (keys: K[]) => void;
@@ -620,7 +623,7 @@ export function ColumnsMenu<K extends string>({
       width={240}
       trigger={({ onClick, ref }) => (
         <button ref={ref} type="button" onClick={onClick} aria-expanded={open} className={cx(buttonClass('secondary'), 'whitespace-nowrap')}>
-          Columns ({count})
+          {label} ({count})
         </button>
       )}
     >
@@ -632,7 +635,7 @@ export function ColumnsMenu<K extends string>({
           Reset
         </button>
       </div>
-      <div className="max-h-72 overflow-y-auto">
+      <div className="max-h-[min(30rem,60dvh)] overflow-y-auto">
         {columns.map((column) => (
           <div key={column.key} className="py-1.5">
             <Checkbox
@@ -756,7 +759,7 @@ export function FilterChips({
           <span aria-hidden="true">✕</span>
         </button>
       ))}
-      <button type="button" onClick={onClearAll} className="text-xs text-gray-500 underline-offset-2 hover:text-navy-700 hover:underline">
+      <button type="button" onClick={onClearAll} className="text-xs text-gray-500 hover:text-navy-500">
         Clear all
       </button>
     </div>

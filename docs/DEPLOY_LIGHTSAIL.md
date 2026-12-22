@@ -148,18 +148,50 @@ cd ~/iac
 docker compose --env-file .env.production -f infra/docker-compose.prod.yml logs --tail 100 api worker caddy
 ```
 
-**Update to a new version** (take a backup first):
+**Update to a new version** (backup first; the second command reloads Caddy, which otherwise keeps its old settings; the third frees disk space from old builds and never touches data):
 
 ```bash
-git pull && docker compose --env-file .env.production -f infra/docker-compose.prod.yml up -d --build
+bash scripts/backup.sh && git pull && docker compose --env-file .env.production -f infra/docker-compose.prod.yml up -d --build
+docker compose --env-file .env.production -f infra/docker-compose.prod.yml up -d --force-recreate caddy
+docker image prune -f
 ```
+
+**Go back to the previous version** if an update misbehaves. Database changes are not undone; if the older version cannot run on the newer database, restore the backup taken before the update.
+
+```bash
+git log --oneline -5
+git checkout <previous commit>
+docker compose --env-file .env.production -f infra/docker-compose.prod.yml up -d --build
+```
+
+Return with `git checkout main` once it is fixed.
+
+**Email switch:** email to people is **off** until `.env.production` has `OUTBOUND_NOTIFICATIONS=on`. While it is off, queued mail (invitations and password resets too) is dropped, not saved for later. Rerun the step 6 command after changing it.
 
 With a zip, upload and unzip the new version over the folder instead of `git pull`, keeping `.env.production`.
 
-**Database backup:**
+**Database backup:** saves to `~/iac-backups`, checks the file can be read, and keeps the last 14 days.
 
 ```bash
-docker compose --env-file .env.production -f infra/docker-compose.prod.yml exec -T db pg_dump -U iac_owner -Fc iac > ~/iac-$(date +%F).dump
+bash scripts/backup.sh
+```
+
+Run it every night at 1:30 (server time) by adding this line in `crontab -e`:
+
+```
+30 1 * * * cd ~/iac && bash scripts/backup.sh >> ~/iac-backups/backup.log 2>&1
+```
+
+A backup on the same server is lost with the server. Turn on Lightsail snapshots (below), and copy the backups elsewhere: with the AWS CLI set up, add `BACKUP_S3_URI=s3://your-bucket/iac` before `bash` in that line. Backups hold personal data, so keep the bucket private. Keep the encryption keys from `.env.production` in a password manager, separate from the backups: sign-in codes cannot be recovered without them.
+
+**Test a backup** every few months. This loads it into a separate database, counts the assets and removes it again; the live data is not touched:
+
+```bash
+C="docker compose --env-file .env.production -f infra/docker-compose.prod.yml exec -T db"
+$C createdb -U iac_owner iac_restore_check
+$C pg_restore -U iac_owner --no-owner --no-privileges -d iac_restore_check < "$(ls -t ~/iac-backups/*.dump | head -1)"
+$C psql -U iac_owner -d iac_restore_check -c "SELECT count(*) FROM assets"
+$C dropdb -U iac_owner iac_restore_check
 ```
 
 **Server backup:** Lightsail → instance → **Snapshots** → enable **automatic snapshots** (a few dollars a month).
@@ -173,7 +205,7 @@ docker compose --env-file .env.production -f infra/docker-compose.prod.yml exec 
 | Browser shows a certificate error | DNS isn't pointing at the static IP yet, or ports 80/443 aren't open. Wait 10 minutes after the DNS change, then check `logs caddy`. |
 | "Request origin is not allowed" | You're using an address other than `https://<DOMAIN>`. Always use exactly that one. |
 | Build stops with "Killed" | Out of memory. Make sure the swap from step 3 is on (`free -h`), or use the 4 GB plan. |
-| No emails arrive | Check `logs worker`. Check the app password and `SMTP_*` values; after editing `.env.production`, rerun the step 6 command. |
+| No emails arrive | Check `OUTBOUND_NOTIFICATIONS=on` is set (see Email switch), then `logs worker`. Check the app password and `SMTP_*` values; after editing `.env.production`, rerun the step 6 command. |
 | `api` keeps restarting | Check `logs api migrate grants`. Usually a typo in `.env.production`. |
 
 ## 11. Moving from sslip.io to the real domain

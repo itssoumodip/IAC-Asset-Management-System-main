@@ -69,6 +69,8 @@ export async function assetFieldRestrictions(
     if (row.denied_view === roles.length) hidden.add(row.field_name);
     if (row.denied_edit === roles.length) locked.add(row.field_name);
   }
+  // The sale price is money like the cost: settings saved before it existed cover it too.
+  for (const fields of [hidden, locked]) if (fields.has('purchaseCost')) fields.add('disposalProceeds');
   return { hidden, locked };
 }
 

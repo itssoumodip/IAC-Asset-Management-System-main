@@ -22,8 +22,10 @@ import { z } from 'zod';
 import { Db } from './db';
 import { submitAssetToFinance } from './finance-submit';
 import { DomainService } from './domain';
+import { canViewInvoices } from './subscriptions';
 import {
   assetInput,
+  assetScope,
   camel,
   found,
   id,
@@ -40,7 +42,7 @@ import { ExtractionError, localTextExtractor } from './invoice-ocr';
 import { AuthRequest, SessionGuard, assertVersion } from './security';
 
 export const INVOICE_MAX_BYTES = 10 * 1024 * 1024;
-const MIMES = ['application/pdf', 'image/jpeg', 'image/png'] as const;
+type InvoiceMime = 'application/pdf' | 'image/jpeg' | 'image/png';
 
 const uploadInput = z
   .object({
@@ -74,7 +76,7 @@ const financeCommentInput = z.object({ body: text(2000) }).strict();
  * What the file really is, from its first bytes. A PDF's header may follow a few junk bytes
  * (some scanners and accounting exports add them); readers accept it anywhere in the first 1 KB.
  */
-export function sniff(bytes: Buffer): (typeof MIMES)[number] | null {
+export function sniff(bytes: Buffer): InvoiceMime | null {
   if (bytes.subarray(0, 1024).includes('%PDF-', 0, 'latin1')) return 'application/pdf';
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
   if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])))
@@ -303,15 +305,25 @@ export class FinanceService {
         )
       )[0],
     );
-    if (!can(req.user, 'asset.view_private')) {
-      const linkedTeams = await this.db.query(
-        'SELECT owning_team_id FROM assets WHERE id=ANY($1::uuid[])',
-        [row.asset_ids],
+    if (can(req.user, 'asset.finance_edit')) return row;
+    // Same rule as the page it is shown on: an asset this person can see, or a subscription
+    // invoice for those who may see them.
+    const values: unknown[] = [row.asset_ids];
+    const scope = assetScope(req.user, values);
+    const linked = await this.db.query(
+      `SELECT a.owning_team_id FROM assets a WHERE a.id=ANY($1::uuid[]) AND ${scope}`,
+      values,
+    );
+    if (linked.some((asset) => can(req.user, 'asset.view_private') || this.canUpload(req, asset.owning_team_id)))
+      return row;
+    if (canViewInvoices(req.user)) {
+      const [subscription] = await this.db.query(
+        'SELECT 1 FROM subscription_invoices WHERE invoice_id=$1 LIMIT 1',
+        [invoiceId],
       );
-      if (!linkedTeams.some((asset) => this.canUpload(req, asset.owning_team_id)))
-        throw new ForbiddenException('Insufficient permission');
+      if (subscription) return row;
     }
-    return row;
+    throw new ForbiddenException('Insufficient permission');
   }
 
   async get(req: AuthRequest, invoiceId: string) {
@@ -400,7 +412,7 @@ export class FinanceService {
     if (!['PENDING', 'APPROVED', 'REJECTED'].includes(status))
       throw new UnprocessableEntityException('Invalid status');
     const values: any[] = [status];
-    const where = ['a.finance_status=$1'];
+    const where = ['a.finance_status=$1', 'a.removed_at IS NULL'];
     for (const [key, column] of [['teamId', 'owning_team_id']] as const)
       if (p[key]) {
         values.push(p[key]);

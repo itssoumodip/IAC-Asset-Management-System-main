@@ -169,7 +169,7 @@ export function Procurement() {
       <PageTitle
         eyebrow="FINANCE & REPORTS"
         title="Procurement"
-        description="Approved requests to buy, out-of-stock products, basic purchase record (supplier, date, qty, amount)."
+        description="A record of what was bought: supplier, date, quantity and amount."
       />
       <ErrorNotice error={action.error ?? query.error} />
       {query.data ? <ProcurementInsights data={data} /> : null}

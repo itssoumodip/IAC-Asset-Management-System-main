@@ -164,6 +164,11 @@ describe('inventory HTTP integration', { skip: !connection, concurrency: false }
     assert.equal(r.stock_status, 'Out of stock');
     // "Kept at": every counted asset is in exactly one place (removed ones are not counted).
     assert.equal(r.places.reduce((n: number, p: any) => n + p.count, 0), r.total_count);
+    // Kept in two places: each shows its own count, not the total.
+    await db.query('UPDATE assets SET location_id=$2 WHERE id=(SELECT id FROM assets WHERE asset_type=$1 AND removed_at IS NULL LIMIT 1)', [refs.ASSET_TYPE2, childLoc]);
+    const apart = row(await list(admin, `&owningTeamId=${IT_TEAM_ID}`), refs.ASSET_TYPE2);
+    assert.deepEqual(apart.places.map((p: any) => p.count), [1, 1]);
+    await db.query('UPDATE assets SET location_id=NULL WHERE asset_type=$1', [refs.ASSET_TYPE2]);
   });
 
   it('filters by q, category, team and location (including children)', async () => {

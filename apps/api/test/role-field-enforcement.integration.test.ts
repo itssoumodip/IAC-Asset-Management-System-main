@@ -44,6 +44,8 @@ test('a field is hidden only when every role of the user denies it', async () =>
     const employee = await assetFieldRestrictions(db, { roles: ['EMPLOYEE'] }, c);
     assert.ok(employee.hidden.has('purchaseCost'));
     assert.ok(employee.locked.has('purchaseCost'));
+    // The sale price follows the cost, also for settings saved before it existed.
+    assert.ok(employee.hidden.has('disposalProceeds') && employee.locked.has('disposalProceeds'));
     // FINANCE has no row for the field, so a user holding both roles still sees it.
     const both = await assetFieldRestrictions(db, { roles: ['EMPLOYEE', 'FINANCE'] }, c);
     assert.equal(both.hidden.has('purchaseCost'), false);

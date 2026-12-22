@@ -10,7 +10,7 @@ import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import type { Actor, AuthRequest } from './security';
 import { Db } from './db';
-import { can, teamsFor, visibleAssetFields, type Action } from './policy';
+import { INSURER_ASSET_FIELDS, can, teamsFor, visibleAssetFields, type Action } from './policy';
 export const IT_TEAM_ID = '00000000-0000-4000-8000-000000000001';
 export const ADM_TEAM_ID = '00000000-0000-4000-8000-000000000002';
 export const PRJ_TEAM_ID = '00000000-0000-4000-8000-000000000003';
@@ -92,6 +92,8 @@ export const assetInput = z
     disposalDate: optionalDate,
     disposalMethod: optionalText(),
     disposalReference: optionalText(),
+    // What was received for it: 0 when scrapped, lost or given away.
+    disposalProceeds: money,
     dataWipeRequired: z.enum(['Yes', 'No', 'Not Applicable']).nullable().optional(),
     remarks: optionalText(5000),
     commentType: optionalText(),
@@ -280,6 +282,8 @@ export function requestPage(query: any, fields: string[]) {
         category: z.string().max(2000).optional(),
         assetType: z.string().max(4000).optional(),
         manufacturer: z.string().max(4000).optional(),
+        // One supplier name, matched the way vendors are (letter case, spaces and dots ignored).
+        supplier: z.string().trim().max(200).optional(),
         condition: z.string().max(2000).optional(),
         riskLevel: z.string().max(2000).optional(),
         ownershipType: z.string().max(2000).optional(),
@@ -463,6 +467,7 @@ export const privateAssetColumns = [
   'supplier',
   'insurance_policy_number',
   'disposal_reference',
+  'disposal_proceeds',
   'remarks',
   'comment_type',
   'finance_pending',
@@ -474,9 +479,14 @@ export const privateAssetColumns = [
   'updated_at',
 ];
 export function assetColumns(actor: Actor) {
-  const insurerFields = visibleAssetFields(actor);
-  const columns = insurerFields.length
-    ? ['id', 'asset_code', 'version', ...insurerFields]
+  // The insurer's fields come from the Field permissions page, by form name (purchaseCost) or
+  // column (purchase_cost). Only real asset columns pass; with none ticked, just the code shows.
+  const known = new Set([...employeeAssetColumns, ...privateAssetColumns, ...INSURER_ASSET_FIELDS]);
+  const insurerFields = visibleAssetFields(actor)
+    .map((f) => f.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`))
+    .filter((f) => known.has(f));
+  const columns = actor.roles.includes('INSURER')
+    ? [...new Set(['id', 'asset_code', 'version', ...insurerFields])]
     : [...employeeAssetColumns, ...(can(actor, 'asset.view_private') ? privateAssetColumns : [])];
   return columns
     .map((c) => `a.${c}`)
@@ -674,7 +684,12 @@ export async function validateAsset(
     throw new UnprocessableEntityException('Warranty predates purchase');
   if (data.lastAuditDate && data.nextAuditDate && data.nextAuditDate <= data.lastAuditDate)
     throw new UnprocessableEntityException('Next audit must follow last audit');
-  if (terminal.has(data.status) && (!data.disposalDate || !data.disposalReference))
+  if (data.disposalProceeds != null && !data.disposalDate)
+    throw new UnprocessableEntityException('Enter the disposal date with the sale price');
+  // An old record already closed without its evidence can still have its other details corrected.
+  const alreadyIncomplete =
+    previous && previous.status === data.status && (!previous.disposalDate || !previous.disposalReference);
+  if (terminal.has(data.status) && !alreadyIncomplete && (!data.disposalDate || !data.disposalReference))
     throw new UnprocessableEntityException(
       'Terminal assets require disposal date and evidence reference',
     );

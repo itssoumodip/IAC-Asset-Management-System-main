@@ -23,7 +23,12 @@ export function SessionProvider({ children }: PropsWithChildren) {
         user:
           query.error instanceof ApiError && query.error.status === 401 ? undefined : query.data,
         loading: query.isPending,
-        error: query.error instanceof ApiError && query.error.status === 401 ? null : query.error,
+        // A failed background check keeps the page (and anything typed in it) while the person is
+        // still known; only a first load with no answer shows the error.
+        error:
+          query.data || (query.error instanceof ApiError && query.error.status === 401)
+            ? null
+            : query.error,
         refresh: query.refetch,
       }}
     >
@@ -45,6 +50,11 @@ export function can(user: User | undefined, action: Action, teamId?: string): bo
   if (caps.global?.includes(action)) return true;
   if (teamId) return caps.teams?.[teamId]?.includes(action) ?? false;
   return Object.values(caps.teams ?? {}).some((list) => list.includes(action));
+}
+/** An outside insurer and nothing else: never sees the staff or vendor lists. */
+export function insurerOnly(user: User | undefined) {
+  return !!user && user.roles.includes('INSURER') && !(user.teams ?? []).length
+    && user.roles.every((role) => role === 'INSURER' || role === 'EMPLOYEE');
 }
 export function isStaff(user: User | undefined) {
   return can(user, 'ticket.work');

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { useAction } from '../hooks';
@@ -18,16 +18,18 @@ import {
   actionsClass,
   buttonClass,
 } from './ui';
+import { LeaveFormLink, useLeaveForm } from './leave-form';
 import { useReferences, ReferenceBadge } from './References';
 import { FormTransfer } from './DataTransfer';
 import { PersonPicker } from './PersonPicker';
+import { canSplit } from '../split-items';
 
 export function AssetAssignTransfer() {
   const refs = useReferences();
   const { id } = useParams();
   const [params] = useSearchParams();
   const transfer = params.get('transfer') === '1';
-  const navigate = useNavigate();
+  const leave = useLeaveForm();
   const asset = useQuery({
     queryKey: ['asset', id],
     queryFn: ({ signal }) => api<Asset>(`/assets/${id}`, { signal }),
@@ -95,15 +97,15 @@ export function AssetAssignTransfer() {
       .then(() => true)
       .catch(() => false);
     if (result) {
-      navigate(`/assets/${id}`);
+      leave(`/assets/${id}`);
     }
   }
 
   return (
     <>
-      <Link className={backLinkClass} to={`/assets/${id}`}>
+      <LeaveFormLink className={backLinkClass} to={`/assets/${id}`}>
         ← Asset details
-      </Link>
+      </LeaveFormLink>
       <PageTitle
         title={transfer ? 'Transfer custody' : 'Assign an asset'}
         description={
@@ -120,6 +122,13 @@ export function AssetAssignTransfer() {
         <div className="narrow">
           <Panel title={`${data.assetCode} · ${data.description}`}>
             <ReferenceBadge refs={refs.data} kind="STATUS" value={data.status} />
+            {canSplit(data.quantity, data.quantityUnit) ? (
+              <div className={noticeClass('warning')} role="note">
+                This record covers {data.quantity} items, so all {data.quantity} go to the same person. To
+                give them to different people,{' '}
+                <Link to={`/assets/${data.id}?split=1`}>split it into separate items</Link> first.
+              </div>
+            ) : null}
             {!custodyAvailable ? (
               <div className={noticeClass('warning')}>
                 {transfer
@@ -207,8 +216,8 @@ export function AssetAssignTransfer() {
                 <button
                   type="button"
                   className={buttonClass('secondary')}
-                  disabled={action.isPending || !ready || (transfer && !note.trim())}
-                  onClick={() => navigate(`/assets/${id}`)}
+                  disabled={action.isPending}
+                  onClick={() => leave(`/assets/${id}`)}
                 >
                   Cancel
                 </button>
@@ -233,7 +242,7 @@ export function AssetAssignTransfer() {
 }
 
 function canAssign(asset: Asset) {
-  return asset.status === 'In Store' && !asset.currentAssignment;
+  return ['In Store', 'Ready to Assign'].includes(asset.status) && !asset.currentAssignment;
 }
 function canTransfer(asset: Asset) {
   const terminal = new Set(['Retired', 'Disposed', 'Sold', 'Scrapped']);

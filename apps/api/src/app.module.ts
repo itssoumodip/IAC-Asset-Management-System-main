@@ -48,6 +48,7 @@ import { SubscriptionInvoiceController, SubscriptionInvoiceService } from './sub
 import { PersonProfileController, PersonProfileService } from './person-profile';
 import { VendorController, VendorService } from './vendors';
 import { PendingController, PendingService } from './pending';
+import { ManagementReportController, ManagementReportService } from './management-report';
 import {
   DirectoryController,
   UserPhotoController,
@@ -102,6 +103,7 @@ import {
     PersonProfileController,
     VendorController,
     PendingController,
+    ManagementReportController,
   ],
   providers: [
     Db,
@@ -138,6 +140,7 @@ import {
     PersonProfileService,
     VendorService,
     PendingService,
+    ManagementReportService,
     ProcurementService,
     ApprovalsService,
     ExportJobsService,

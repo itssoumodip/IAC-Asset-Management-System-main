@@ -2,6 +2,9 @@ import { Db } from './db';
 import { configuration, decrypt, outboundNotificationsEnabled } from './config';
 import nodemailer from 'nodemailer';
 import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ZohoSyncService, zohoClientFromEnv } from './zoho';
 import { processPendingInvoices } from './invoice-ocr';
 import { refreshDashboardSummary } from './dashboard-summary';
@@ -156,6 +159,8 @@ export function nightlySyncDue(
   const day = `${get('year')}-${get('month')}-${get('day')}`;
   return { due: Number(get('hour')) >= 2 && day !== lastRunDay, day };
 }
+/** Touched after every finished cycle; the container's health check fails when it goes stale. */
+const HEARTBEAT = join(tmpdir(), 'iac-worker-alive');
 async function run() {
   const db = new Db();
   let stopping = false;
@@ -217,9 +222,12 @@ async function run() {
             process.stderr.write('Missing subscription invoice reminders failed; retrying next hour.\n'),
           );
         }
+        await writeFile(HEARTBEAT, new Date().toISOString()).catch(() => undefined);
         if (!mailed && !read && !exported) await new Promise((r) => setTimeout(r, 1000));
-      } catch {
-        process.stderr.write('Email worker cycle failed; retrying.\n');
+      } catch (error) {
+        // The code or type only: a message may hold an address or other personal data.
+        const cause = (error as any)?.code ?? (error as any)?.name ?? 'unknown';
+        process.stderr.write(`Email worker cycle failed (${cause}); retrying.\n`);
         await new Promise((r) => setTimeout(r, 5000));
       }
     }

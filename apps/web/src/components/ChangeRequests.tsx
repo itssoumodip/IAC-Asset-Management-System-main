@@ -64,7 +64,7 @@ export function AssetEditApprovals() {
           <article key={request.id} className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
               <div className="min-w-0">
-                <Link to={`/assets/${request.assetId}`} className="font-medium text-navy-700 no-underline hover:underline">
+                <Link to={`/assets/${request.assetId}`} className="font-medium text-navy-700 no-underline hover:text-navy-500">
                   {request.assetCode}
                 </Link>
                 <p className="mt-0.5 text-xs text-gray-500">

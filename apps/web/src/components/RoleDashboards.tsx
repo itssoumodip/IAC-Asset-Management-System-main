@@ -29,7 +29,7 @@ import {
 const plain = (n: number) => n.toLocaleString('en-IN');
 const financeMoney = (n: number | null | undefined) => (n == null ? '—' : inrShort(n));
 const viewLink = (to: string, label = 'Open') => (
-  <Link to={to} className="text-xs font-medium text-navy-700 no-underline hover:underline">
+  <Link to={to} className="text-xs font-medium text-navy-700 no-underline hover:text-navy-500">
     {label}
   </Link>
 );
@@ -445,7 +445,7 @@ export function FinanceWork({ shell = false }: { shell?: boolean } = {}) {
                       <div className="min-w-0 flex-1">
                         <Link
                           to="/finance"
-                          className="text-sm font-medium text-navy-700 no-underline hover:underline"
+                          className="text-sm font-medium text-navy-700 no-underline hover:text-navy-500"
                         >
                           {i.assetCode}
                         </Link>
@@ -987,7 +987,7 @@ export function InsurerDashboard() {
                       <AssetPicture assetId={x.id} size={32} />
                       <Link
                         to={`/assets/${x.id}`}
-                        className="font-mono text-xs font-medium text-navy-700 no-underline hover:underline"
+                        className="font-mono text-xs font-medium text-navy-700 no-underline hover:text-navy-500"
                       >
                         {x.assetCode}
                       </Link>

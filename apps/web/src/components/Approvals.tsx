@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAction } from '../hooks';
 import { can, useSession } from '../session';
@@ -8,20 +8,18 @@ import type { User } from '../types';
 import { AssetEditApprovals, canReviewAssetEdits } from './ChangeRequests';
 import { useListFilters } from './ColumnFilter';
 import {
-  Badge,
   Empty,
   ErrorNotice,
-  Field,
   Loading,
   PageTitle,
   Panel,
   tableWrapClass,
-  actionsClass,
   buttonClass,
   tableClass,
   cx,
   displayDate,
-  inputClass,
+  linkClass,
+  useReasonDialog,
 } from './ui';
 
 /** Queues read from /approvals (team leads and Super Admin). */
@@ -39,7 +37,14 @@ type ApprovalItem = {
   before: string;
   after: string;
   when: string;
+  /** What the person asking wrote. */
   reason?: string;
+  requestNumber?: number;
+  teamCode?: string | null;
+  specification?: string | null;
+  /** How many the store has; only sent to the team that hands the item over. */
+  inStock?: number;
+  neededBy?: string | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
 };
 
@@ -68,7 +73,7 @@ export function Approvals() {
   const asked = params.get('tab') as ApprovalTab | null;
   const tab: ApprovalTab = asked && visibleTabs.includes(asked) ? asked : (visibleTabs[0] ?? 'requests');
   const setTab = (next: ApprovalTab) => setParams(next === visibleTabs[0] ? {} : { tab: next }, { replace: true });
-  const [reason, setReason] = useState('');
+  const [askReason, reasonDialog] = useReasonDialog();
   const [pendingId, setPendingId] = useState<string | null>(null);
   const action = useAction<{ approved: number }>();
 
@@ -93,41 +98,31 @@ export function Approvals() {
   const allPending = items.filter((item) => item.status === 'PENDING');
   // Column filters (before the early returns: hooks must always run in the same order).
   const list = useListFilters(allPending, [
-    { key: 'request', title: 'Request', value: (i) => i.action },
-    { key: 'who', title: 'Who', value: (i) => i.requester },
-    { key: 'role', title: 'Role', value: (i) => i.requesterRole },
+    { key: 'item', title: tab === 'transfers' ? 'Asset' : 'Item', value: (i) => i.entityLabel },
+    { key: 'who', title: 'Asked by', value: (i) => i.requester },
   ]);
   const pending = list.filtered;
+  const transfers = tab === 'transfers';
 
-
-  async function approve(item: ApprovalItem) {
-    if (!item.id || action.isPending) return;
-    setPendingId(item.id);
-    try {
-      await action.mutateAsync({
-        path: `/approvals/${item.id}`,
-        method: 'PATCH',
-        body: { decision: 'APPROVED', reason: reason.trim() },
+  async function decide(item: ApprovalItem, decision: 'APPROVED' | 'REJECTED') {
+    if (action.isPending) return;
+    let reason = '';
+    if (decision === 'REJECTED') {
+      const answer = await askReason({
+        title: `Reject ${item.entityLabel}?`,
+        message: `${item.requester} will see this reason.`,
+        confirmLabel: 'Reject',
+        danger: true,
       });
-      setReason('');
-      setPendingId(null);
-    } catch {
-      setPendingId(null);
+      if (!answer) return;
+      reason = answer;
     }
-  }
-
-  async function reject(item: ApprovalItem) {
-    if (!item.id || action.isPending || !reason.trim()) return;
     setPendingId(item.id);
     try {
-      await action.mutateAsync({
-        path: `/approvals/${item.id}`,
-        method: 'PATCH',
-        body: { decision: 'REJECTED', reason: reason.trim() },
-      });
-      setReason('');
-      setPendingId(null);
+      await action.mutateAsync({ path: `/approvals/${item.id}`, method: 'PATCH', body: { decision, reason } });
     } catch {
+      // Shown by the notice at the top of the page.
+    } finally {
       setPendingId(null);
     }
   }
@@ -166,14 +161,11 @@ export function Approvals() {
                   '-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap',
                   tab === t ? 'border-navy-700 text-navy-700' : 'border-transparent text-gray-600 hover:text-gray-900',
                 )}
-                onClick={() => {
-                  setTab(t);
-                  setReason('');
-                }}
+                onClick={() => setTab(t)}
               >
                 {TAB_LABELS[t]}
                 {count > 0 ? (
-                  <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[11px] leading-none font-semibold text-white">{count}</span>
+                  <span className="rounded-full bg-navy-100 px-2 py-1 text-[11px] leading-none font-semibold text-navy-700 tabular-nums">{count}</span>
                 ) : null}
               </button>
             );
@@ -188,97 +180,108 @@ export function Approvals() {
         <ErrorNotice error={query.error} retry={() => void query.refetch()} />
       ) : (
       <Panel
-        title={`${TAB_LABELS[tab]} (${allPending.length} pending)`}
-        action={list.active ? <span className="text-sm text-gray-500">{pending.length} shown</span> : undefined}
+        title={transfers ? 'Transfers waiting for your decision' : 'Requests waiting for your decision'}
+        action={
+          <div className="flex items-center gap-3">
+            {list.active ? <span className="text-sm text-gray-500">{pending.length} shown</span> : null}
+            {list.button}
+          </div>
+        }
       >
-        <div className="mb-2 flex justify-end">{list.button}</div>
         {list.chips}
         {pending.length ? (
           <div className={tableWrapClass}>
-            <table className={cx(tableClass, 'approval-table')}>
+            <table className={tableClass}>
               <thead>
                 <tr>
-                  <th>Request{list.funnel('request')}</th>
-                  <th>Who{list.funnel('who')}</th>
-                  <th>Role{list.funnel('role')}</th>
-                  <th>Before → After</th>
-                  <th>When</th>
-                  <th>Actions</th>
+                  <th>{transfers ? 'Asset' : 'Item'}{list.funnel('item')}</th>
+                  <th>Asked by{list.funnel('who')}</th>
+                  {transfers ? (
+                    <th>From → To</th>
+                  ) : (
+                    <>
+                      <th>Request</th>
+                      <th>In store</th>
+                      <th>Needed by</th>
+                    </>
+                  )}
+                  <th>Asked on</th>
+                  <th>Decision</th>
                 </tr>
               </thead>
               <tbody>
-                {pending.map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      <div className="approval-request">
-                        <strong>{item.entityLabel}</strong>
-                        <span className="cell-description">{item.action}</span>
-                      </div>
-                    </td>
-                    <td>{item.requester}</td>
-                    <td>
-                      <Badge value={item.requesterRole} />
-                    </td>
-                    <td>
-                      <span className="mono">{item.before}</span> →{' '}
-                      <span className="mono">{item.after}</span>
-                    </td>
-                    <td>{displayDate(item.when, true)}</td>
-                    <td>
-                      <div className={actionsClass}>
-                        <button
-                          type="button"
-                          className={buttonClass('secondary', 'sm')}
-                          disabled={action.isPending || pendingId === item.id}
-                          onClick={() => approve(item)}
-                        >
-                          {pendingId === item.id ? 'Approving…' : 'Approve'}
-                        </button>
-                        <button
-                          type="button"
-                          className={buttonClass('secondary', 'sm')}
-                          disabled={action.isPending || pendingId === item.id || !reason.trim()}
-                          onClick={() => reject(item)}
-                        >
-                          Reject
-                        </button>
-                      </div>
-                      {!reason.trim() && (
-                        <p className="mt-1 text-xs text-gray-500">Type a reason below to reject.</p>
+                {pending.map((item) => {
+                  const note = [item.specification, item.reason].filter(Boolean).join(' · ');
+                  return (
+                    <tr key={item.id}>
+                      <td>
+                        <div className="max-w-80 min-w-0 whitespace-normal">
+                          {transfers ? (
+                            <Link to={`/assets/${item.entityId}`} className={linkClass}>{item.entityLabel}</Link>
+                          ) : (
+                            <span className="font-medium text-gray-900">{item.entityLabel}</span>
+                          )}
+                          {note ? <p className="m-0 mt-0.5 text-xs break-words text-gray-500">{note}</p> : null}
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap">{item.requester}</td>
+                      {transfers ? (
+                        <td>{item.before} → {item.after}</td>
+                      ) : (
+                        <>
+                          <td>
+                            <div>
+                              <Link to={`/requests?tab=team&open=${item.entityId}`} className={linkClass}>
+                                #{item.requestNumber}
+                              </Link>
+                              {item.teamCode ? <p className="m-0 mt-0.5 text-xs text-gray-500">For {item.teamCode}</p> : null}
+                            </div>
+                          </td>
+                          <td>
+                            {item.inStock == null ? (
+                              '—'
+                            ) : item.inStock > 0 ? (
+                              item.inStock
+                            ) : (
+                              <span className="text-red-700">None</span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap">{item.neededBy ? displayDate(item.neededBy) : 'Not given'}</td>
+                        </>
                       )}
-                    </td>
-                  </tr>
-                ))}
+                      <td className="whitespace-nowrap">{displayDate(item.when, true)}</td>
+                      <td data-label="">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            className={buttonClass('primary', 'sm')}
+                            disabled={action.isPending}
+                            onClick={() => void decide(item, 'APPROVED')}
+                          >
+                            {pendingId === item.id ? 'Saving…' : 'Approve'}
+                          </button>
+                          <button
+                            type="button"
+                            className={buttonClass('secondary', 'sm')}
+                            disabled={action.isPending}
+                            onClick={() => void decide(item, 'REJECTED')}
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         ) : (
-          <Empty title={list.active ? 'Nothing matches these filters' : 'No pending approvals'}>
-            {list.active ? 'Remove a filter to see more.' : `All ${TAB_LABELS[tab].toLowerCase()} are up to date.`}
+          <Empty title={list.active ? 'Nothing matches these filters' : 'Nothing is waiting for you'}>
+            {list.active ? 'Remove a filter to see more.' : `New ${TAB_LABELS[tab].toLowerCase()} appear here.`}
           </Empty>
         )}
-        {pending.length > 0 && (
-          <div className="mt-4 grid gap-2 border-t border-gray-100 pt-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-            <Field label="Reason (needed to reject)" htmlFor="approval-reason">
-              <textarea
-                id="approval-reason"
-                className={cx(inputClass, 'h-auto py-2')}
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-                maxLength={1000}
-                rows={2}
-              />
-            </Field>
-            <button
-              type="button"
-              className={buttonClass('secondary')}
-              disabled={action.isPending || !reason.trim()}
-              onClick={() => setReason('')}
-            >
-              Clear
-            </button>
-          </div>
-        )}
+        {reasonDialog}
       </Panel>
       )}
     </>
