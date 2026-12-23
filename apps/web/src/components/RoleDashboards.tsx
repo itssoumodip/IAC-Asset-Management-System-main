@@ -9,7 +9,7 @@ import { summaryLine } from '../executive';
 import { SectionTabs, inrShort } from './OverviewDashboard';
 import { PageReveal } from './PageReveal';
 import { BarList, Card, EmptyChart, StatTile } from './charts';
-import { Badge, ErrorNotice, Loading, buttonClass, displayDate } from './ui';
+import { Badge, ErrorNotice, Loading, buttonClass, cx, displayDate } from './ui';
 import { AssetPicture } from './AssetPicture';
 import { useCareSummary } from './AssetCare';
 import { WaitingOnYou } from './WaitingOnYou';
@@ -569,7 +569,7 @@ export function StoreDashboard() {
           name: string;
           inStoreCount: number;
           assetCount: number;
-          purchaseValue: number;
+          purchaseValue: number | null;
         }[];
       }>('/store', { signal }),
   });
@@ -598,7 +598,13 @@ export function StoreDashboard() {
   const storeSummary = useQuery({
     queryKey: ['store-dash', 'summary'],
     queryFn: ({ signal }) =>
-      api<{ underRepair: number; issuedThisMonth?: number; idleOver180?: number }>(
+      api<{
+        readyToIssue: number;
+        underRepair: number;
+        issuedThisMonth?: number;
+        idleOver180?: number;
+        byType: { label: string; value: number }[];
+      }>(
         '/store/summary',
         {
           signal,
@@ -614,8 +620,12 @@ export function StoreDashboard() {
   });
   const ss = storeSummary.data;
   const items = stores.data?.items ?? [];
-  const inStore = items.reduce((s, l) => s + l.inStoreCount, 0);
-  const value = items.reduce((s, l) => s + l.purchaseValue, 0);
+  // Everything ready to give out, wherever it is kept: stock often sits in a room, not in a
+  // place marked as a store, and must still be counted here.
+  const inStore = ss?.readyToIssue ?? items.reduce((s, l) => s + l.inStoreCount, 0);
+  // Prices are left out by the server for people who may not see them.
+  const seesValue = items.some((l) => l.purchaseValue != null);
+  const value = items.reduce((s, l) => s + (l.purchaseValue ?? 0), 0);
   const label: Record<string, string> = {
     ASSET_RECEIVED: 'Received into store',
     ASSET_ISSUED: 'Issued to a person',
@@ -639,11 +649,11 @@ export function StoreDashboard() {
         <Loading label="Loading store…" />
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className={cx('grid grid-cols-2 gap-3', seesValue ? 'lg:grid-cols-4' : 'lg:grid-cols-3')}>
             <StatTile
               label="In store"
               value={plain(inStore)}
-              detail="Across all stores and racks"
+              detail="Ready to give to someone"
               to="/store"
             />
             <StatTile
@@ -658,7 +668,7 @@ export function StoreDashboard() {
               detail="Stores and racks"
               to="/locations"
             />
-            <StatTile label="Value in store" value={inrShort(value)} detail="Purchase cost" />
+            {seesValue ? <StatTile label="Value in store" value={inrShort(value)} detail="Purchase cost" /> : null}
           </div>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <StatTile
@@ -687,6 +697,7 @@ export function StoreDashboard() {
             />
           </div>
           <div className="grid gap-6 lg:grid-cols-2">
+            {items.length ? (
             <Card title="Items per store" action={viewLink('/store')}>
               <BarList
                 valueLabel="In store"
@@ -698,6 +709,15 @@ export function StoreDashboard() {
                 }))}
               />
             </Card>
+            ) : (
+            <Card title="In store by type" action={viewLink('/store')}>
+              <BarList
+                valueLabel="In store"
+                empty="Nothing in store"
+                items={(ss?.byType ?? []).slice(0, 8)}
+              />
+            </Card>
+            )}
             <Card title="Recent store activity">
               {activity.data?.items.length ? (
                 <ul className="divide-y divide-gray-100">

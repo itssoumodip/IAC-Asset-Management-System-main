@@ -24,7 +24,7 @@ import {
   ProcurementDashboard,
   StoreDashboard,
 } from './RoleDashboards';
-import { Badge, ErrorNotice, Loading, buttonClass, cx, displayDate } from './ui';
+import { Badge, ErrorNotice, Loading, buttonClass, cx, displayDate, noticeClass } from './ui';
 import { AssetPicture } from './AssetPicture';
 import { DepreciationOverview } from './FinanceDashboard';
 import { dashboardFy } from '../finance-dashboard';
@@ -258,7 +258,8 @@ export function UserDashboard() {
       />
     );
   if (roles.includes('FINANCE')) return withInsights(<FinanceDashboard />, 'finance', true);
-  if (can(user, 'ticket.work')) return withInsights(<TeamDashboard />, 'team');
+  if (can(user, 'ticket.work') && user?.teams?.length) return withInsights(<TeamDashboard />, 'team');
+  if (roles.includes('TECHNICIAN')) return <EmployeeDashboard needsTeam />;
   if (roles.includes('STORE')) return withInsights(<StoreDashboard />, 'store');
   if (roles.includes('PROCUREMENT')) return withInsights(<ProcurementDashboard />, 'procurement');
   if (roles.includes('AUDITOR')) return withInsights(<AuditorDashboard />, 'auditor');
@@ -665,7 +666,7 @@ function MaintenanceCard({ maintenance }: { maintenance?: MaintenanceSummary }) 
  * Everyone else (employees): not a dashboard, just what they need. Items to confirm, the
  * equipment they hold and their own support requests, on one page with no tabs or charts.
  */
-function EmployeeDashboard() {
+function EmployeeDashboard({ needsTeam = false }: { needsTeam?: boolean }) {
   const { user } = useSession();
   const summary = useSummary();
   const assets = useQuery({
@@ -692,14 +693,25 @@ function EmployeeDashboard() {
         title="Your workspace"
         line={summaryLine([
           { label: 'to confirm', count: toConfirm.length },
-          { label: 'open requests', count: openRequests.length },
+          { label: 'open support tickets', count: openRequests.length },
         ])}
         actions={
-          <Link to="/tickets/new" className={buttonClass()}>
-            Report a problem
-          </Link>
+          <>
+            <Link to="/requests?tab=new" className={buttonClass('secondary')}>
+              Request an item
+            </Link>
+            <Link to="/tickets/new" className={buttonClass()}>
+              Report a problem
+            </Link>
+          </>
         }
       />
+      {needsTeam ? (
+        <div className={noticeClass('warning')} role="note">
+          You are a Technician but not in a team yet, so no tickets can be given to you. Ask an admin to add you to
+          a team.
+        </div>
+      ) : null}
       <ErrorNotice
         error={summary.error ?? assets.error ?? tickets.error}
         retry={() => void assets.refetch()}
@@ -708,33 +720,7 @@ function EmployeeDashboard() {
       {/* Approvals as a reporting manager or named approver, requests sent back, items to confirm. */}
       <WaitingOnYou />
 
-      {toConfirm.length ? (
-        <section className="rounded-xl border border-yellow-200 bg-yellow-50 p-5">
-          <h2 className="text-sm font-semibold text-yellow-900">
-            {toConfirm.length === 1
-              ? 'One item is waiting for you to confirm'
-              : `${toConfirm.length} items are waiting for you to confirm`}
-          </h2>
-          <p className="mt-0.5 text-sm text-yellow-900">
-            Check that you received them and that the details are right.
-          </p>
-          <ul className="mt-3 flex flex-wrap gap-2">
-            {toConfirm.slice(0, 4).map((a) => (
-              <li
-                key={a.id}
-                className="rounded-lg bg-white px-3 py-1.5 text-sm text-gray-800 ring-1 ring-yellow-200"
-              >
-                <span className="font-medium">{a.assetCode}</span> · {a.description}
-              </li>
-            ))}
-          </ul>
-          <Link to="/my-assets" className={cx(buttonClass('primary', 'sm'), 'mt-4')}>
-            Confirm now
-          </Link>
-        </section>
-      ) : null}
-
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 max-[650px]:[&>*]:px-3">
         <StatTile
           label="With you"
           value={plain(mine.length)}
@@ -748,9 +734,9 @@ function EmployeeDashboard() {
           to="/my-assets"
         />
         <StatTile
-          label="Open requests"
+          label="Open tickets"
           value={plain(openRequests.length)}
-          detail="Support you asked for"
+          detail="Problems you reported"
           to="/tickets"
         />
       </div>
@@ -798,7 +784,7 @@ function EmployeeDashboard() {
           )}
         </Card>
         <Card
-          title="Your support requests"
+          title="Your support tickets"
           action={
             <Link
               to="/tickets"
@@ -832,7 +818,7 @@ function EmployeeDashboard() {
             </ul>
           ) : (
             <div className="flex flex-col items-center gap-3 py-6 text-center">
-              <p className="text-sm text-gray-500">You have not raised any requests.</p>
+              <p className="text-sm text-gray-500">You have not reported any problems.</p>
               <Link to="/tickets/new" className={buttonClass('secondary', 'sm')}>
                 Report a problem
               </Link>

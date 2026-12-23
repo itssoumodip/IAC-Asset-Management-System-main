@@ -858,6 +858,7 @@ interface AuditEvent {
   entityType?: string;
   entityId?: string;
   actorId?: string;
+  actorName?: string | null;
   summary?: unknown;
   requestId?: string;
 }
@@ -872,6 +873,7 @@ export function AuditView() {
         title="Audit trail"
         description="Timestamped activity across assets, custody, accounts, and support."
       />
+      <div className="mb-4">
       <ExportRecords
         name="audit-trail"
         columns={[
@@ -880,6 +882,7 @@ export function AuditView() {
           'action',
           'entityType',
           'entityId',
+          'actorName',
           'actorId',
           'requestId',
           'changes',
@@ -895,12 +898,14 @@ export function AuditView() {
             action: item.action ?? item.eventType,
             entityType: item.entityType,
             entityId: item.entityId,
+            actorName: item.actorName ?? '',
             actorId: item.actorId,
             requestId: item.requestId,
             changes: item.changes,
           }))
         }
       />
+      </div>
       <Panel>
         <div className="mb-4 max-w-xs">
           <Select
@@ -952,7 +957,7 @@ export function AuditView() {
                         {humaniseAction(item.action ?? item.eventType ?? 'Recorded event')}
                       </td>
                       <td>
-                        <span className="capitalize">{item.entityType?.toLowerCase()}</span>
+                        <span>{humaniseAction(item.entityType ?? '')}</span>
                         <span
                           className="ml-1.5 font-mono text-xs text-gray-400"
                           title={item.entityId}
@@ -962,9 +967,7 @@ export function AuditView() {
                       </td>
                       <td>
                         {item.actorId ? (
-                          <span className="font-mono text-xs" title={item.actorId}>
-                            {item.actorId.slice(0, 8)}
-                          </span>
+                          <span title={item.actorId}>{item.actorName ?? 'Removed account'}</span>
                         ) : (
                           'System'
                         )}

@@ -377,15 +377,26 @@ export function SectionTabs<T extends string>({
   // Keep the chosen tab in view when the bar scrolls sideways (phones).
   const bar = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const el = bar.current?.querySelector<HTMLElement>('[aria-selected="true"]');
-    el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [value]);
+    const box = bar.current;
+    if (!box) return;
+    // Centred, and only the bar moves: the page itself must not jump.
+    const centre = () => {
+      const el = box.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (el) box.scrollLeft = el.offsetLeft - (box.clientWidth - el.offsetWidth) / 2;
+    };
+    centre();
+    // The tabs get wider when the font or a count badge arrives; keep the chosen one in view.
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(centre);
+    for (const tab of box.children) watch.observe(tab);
+    return () => watch.disconnect();
+  }, [value, sections.length]);
   return (
     <div
       ref={bar}
       role="tablist"
       aria-label="Sections"
-      className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 [scrollbar-width:none] sm:self-start [&::-webkit-scrollbar]:hidden"
+      className="relative flex max-w-full gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 [scrollbar-width:none] sm:self-start [&::-webkit-scrollbar]:hidden"
     >
       {sections.map((s) => (
         <button

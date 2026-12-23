@@ -60,7 +60,11 @@ export function isStaff(user: User | undefined) {
   return can(user, 'ticket.work');
 }
 export function roleLabel(role: Role) {
-  return role.replace('_', ' ');
+  return role
+    .toLowerCase()
+    .split('_')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
 }
 export function teamChipLabel(team: TeamMembership) {
   return `${team.teamCode} · ${team.level === 'LEAD' ? 'Lead' : 'Member'}`;

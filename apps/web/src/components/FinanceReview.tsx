@@ -94,7 +94,7 @@ function ExtractionNote({ invoice }: { invoice: InvoiceMeta }) {
   if (invoice.extractionState === 'FAILED')
     return (
       <div className={noticeClass('warning')} role="status">
-        {invoice.extractionError ?? 'The invoice could not be read'} Enter the values by hand.
+        {(invoice.extractionError ?? 'The invoice could not be read').replace(/[.\s]*$/, '.')} Enter the values by hand.
       </div>
     );
   return null;

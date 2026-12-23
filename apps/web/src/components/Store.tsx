@@ -395,11 +395,14 @@ function StoreWorkspace() {
       <ErrorNotice error={locations.error ?? returns.error ?? activity.error ?? summary.error ?? storeStock.error} />
 
       <div className="flex flex-col gap-6">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        <div className={cx('grid grid-cols-2 gap-3 sm:grid-cols-3', s?.storeValue != null ? 'xl:grid-cols-6' : 'xl:grid-cols-5')}>
           <StatTile label="Ready to issue" value={n(s?.readyToIssue)} detail="In store or ready" to={teamLink('/assets?status=In%20Store,Ready%20to%20Assign')} />
           <StatTile label="With staff" value={n(s?.withStaff)} detail="Out on assignment" to={teamLink('/assets?status=In%20Use,Assigned')} />
           <StatTile label="Under repair" value={n(s?.underRepair)} detail="Not issuable yet" to={teamLink('/assets?status=Under%20Repair')} />
-          <StatTile label="Value in store" value={s && s.storeValue != null ? formatInr(s.storeValue) : '—'} detail="Purchase cost of stock" />
+          {/* Only for people who may see prices. */}
+          {s?.storeValue != null ? (
+            <StatTile label="Value in store" value={formatInr(s.storeValue)} detail="Purchase cost of stock" />
+          ) : null}
           <StatTile label="Received" value={n(s?.receivedLast4Weeks)} detail="Last 4 weeks, incl. returns" />
           <StatTile label="Issued" value={n(s?.issuedLast4Weeks)} detail="Last 4 weeks" />
         </div>

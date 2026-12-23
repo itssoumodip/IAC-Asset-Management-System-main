@@ -16,6 +16,7 @@ import { Db } from './db';
 import { camel, canSomewhere, id, parse } from './domain-helpers';
 import { assertCan, can } from './policy';
 import { AuthRequest, SessionGuard } from './security';
+import { canManageVendors } from './vendors';
 
 const LIMIT = 25;
 const query = z
@@ -44,11 +45,16 @@ export class PeopleService {
   /**
    * Same search without an asset: the Store "Issue to user" form and the new-asset form (no asset
    * yet). Custody is team-scoped, so a team member who may record custody for any of their teams
-   * may search; the asset's own team is checked again when the custody is saved.
+   * may search; the asset's own team is checked again when the custody is saved. The vendor form
+   * (Finance and Procurement too) uses it to pick who deals with a vendor.
    */
   async assignableAnywhere(req: AuthRequest, raw: unknown) {
     const input = parse(query, raw ?? {});
-    if (!can(req.user, 'store.operations') && !canSomewhere(req.user, 'asset.custody'))
+    if (
+      !can(req.user, 'store.operations') &&
+      !canSomewhere(req.user, 'asset.custody') &&
+      !canManageVendors(req.user)
+    )
       throw new ForbiddenException('Insufficient permission');
     return this.search(input);
   }

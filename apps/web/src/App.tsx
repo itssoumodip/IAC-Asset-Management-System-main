@@ -58,7 +58,7 @@ import { VendorDetail, VendorForm, VendorList, canManageVendors, canViewVendors 
 import { Insurance, WarrantyExpiry, canSeeInsurance, canSeeWarranty } from './components/AssetCare';
 import { Procurement } from './components/Procurement';
 import { NotificationsPage, useUnreadNotificationCount } from './components/Notifications';
-import { useAction } from './hooks';
+import { useAction, useShowMessages } from './hooks';
 import { IMPORT_TOOLS_ENABLED } from './components/DataTransfer';
 import { greeting, todayLabel } from './executive';
 import type { Action, User } from './types';
@@ -470,6 +470,7 @@ function Shell() {
   const [menuOpen, setMenuOpen] = useState(false);
   // Phone card layout for every table: label each cell with its column name.
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null);
+  useShowMessages(mainEl);
   useCardTableLabels(mainEl);
   // Desktop only: hide the sidebar to give pages the full width. Remembered per browser.
   const [collapsed, setCollapsed] = useState(() => {
@@ -1032,7 +1033,7 @@ function ProfilePage({ user }: { user: User }) {
           {profileAction.isPending ? 'Saving…' : 'Save account details'}
         </button>
       </form>
-      <p className="profile-notice">
+      <p className="profile-notice mt-3">
         Portal notice: {user?.portalNoticeVersion ?? '1'} ·{' '}
         {user?.portalAcceptedAt ? 'Accepted' : 'Pending'}
       </p>
@@ -1075,7 +1076,9 @@ export function App() {
             <Route path="/assets" element={<AssetList />} />
             <Route path="/a/:assetCode" element={<ScanPage />} />
             <Route path="/assets/:id" element={<AssetDetail />} />
-            <Route path="/transfers" element={<TeamTransfers />} />
+            <Route element={<Guard allow={canOpenTransfers} />}>
+              <Route path="/transfers" element={<TeamTransfers />} />
+            </Route>
             <Route path="/tickets" element={<TicketList />} />
             <Route path="/tickets/new" element={<TicketForm />} />
             <Route path="/tickets/:id" element={<TicketDetail />} />
@@ -1200,6 +1203,7 @@ export function App() {
         <Route
           path="*"
           element={
+            <div className="mx-auto max-w-xl px-4 py-16">
             <Empty
               title="Page not found"
               action={
@@ -1210,6 +1214,7 @@ export function App() {
             >
               This page is not available.
             </Empty>
+            </div>
           }
         />
       </Routes>

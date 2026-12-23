@@ -24,6 +24,7 @@ import {
   approvalOwner,
   assertCan,
   can,
+  insurerOnly,
 } from './policy';
 import {
   IT_TEAM_ID,
@@ -223,9 +224,9 @@ export class AssetDomain extends MasterDomain {
       // Also matches the person currently holding the asset (custodian name).
       values.push(`%${p.q.replace(/[\\%_]/g, '\\$&')}%`);
       where.push(
-        `(a.asset_code ILIKE $${values.length} OR a.description ILIKE $${values.length} OR a.serial_number ILIKE $${values.length} OR a.model ILIKE $${values.length} OR a.manufacturer ILIKE $${values.length} OR a.barcode ILIKE $${values.length}${maySeeSupplier ? ` OR a.supplier ILIKE $${values.length}` : ''}
+        `(a.asset_code ILIKE $${values.length} OR a.description ILIKE $${values.length} OR a.serial_number ILIKE $${values.length} OR a.model ILIKE $${values.length} OR a.manufacturer ILIKE $${values.length} OR a.barcode ILIKE $${values.length}${maySeeSupplier ? ` OR a.supplier ILIKE $${values.length}` : ''}${insurerOnly(req.user) ? '' : `
           OR a.id IN (SELECT hs.asset_id FROM assignments hs JOIN users hu ON hu.id = hs.user_id
-                      WHERE hs.ended_at IS NULL AND hu.display_name ILIKE $${values.length}))`,
+                      WHERE hs.ended_at IS NULL AND hu.display_name ILIKE $${values.length})`})`,
       );
     }
     const ilike = (column: string, value: string) => {
@@ -306,7 +307,8 @@ export class AssetDomain extends MasterDomain {
   async attachCurrentAssignments(actor: Actor, items: any[], client?: PoolClient) {
     if (!items.length) return;
     const values: any[] = [items.map((a) => a.id)];
-    const all = can(actor, 'asset.view_all');
+    // An outside insurer sees the assets, never which member of staff holds them.
+    const all = can(actor, 'asset.view_all') && !insurerOnly(actor);
     const own = all ? '' : ' AND s.user_id=$2';
     if (!all) values.push(actor.id);
     const assignments = await this.db.query(

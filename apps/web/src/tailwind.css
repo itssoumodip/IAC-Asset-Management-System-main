@@ -224,6 +224,8 @@ html.installed-app body { touch-action: pan-x pan-y; }
     color: var(--color-gray-800);
   }
   .card-table > table > tbody > tr > td * { white-space: normal; }
+  /* A button keeps its words whole; the row of buttons wraps instead. */
+  .card-table > table > tbody > tr > td :is(a, button).inline-flex.rounded-lg { white-space: nowrap; overflow-wrap: normal; }
   .card-table > table > tbody > tr > td::before {
     display: block;
     margin-bottom: 2px;

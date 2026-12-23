@@ -2,6 +2,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  ForbiddenException,
   Get,
   Inject,
   Param,
@@ -17,7 +18,7 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { Db } from './db';
 import { assetScope, camel, found, id, parse, text } from './domain-helpers';
-import { assertCan, can } from './policy';
+import { assertCan, can, insurerOnly } from './policy';
 import { assetFieldRestrictions } from './role-field';
 import { AuthRequest, SessionGuard, assertVersion } from './security';
 
@@ -277,6 +278,8 @@ export class LocationsService {
 
   async assets(req: AuthRequest, locationId: string, query: unknown) {
     id(locationId);
+    // Lists serial numbers and holders, which an outside insurer may not see.
+    if (insurerOnly(req.user)) throw new ForbiddenException('Insufficient permission');
     const [location] = await this.db.query(
       'SELECT id, code, level, name, parent_id FROM locations WHERE id=$1',
       [locationId],

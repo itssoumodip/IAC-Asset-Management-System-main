@@ -16,7 +16,7 @@ import {
 import { z } from 'zod';
 import { Db } from './db';
 import { AuthRequest, SessionGuard } from './security';
-import { assertCan } from './policy';
+import { assertCan, can } from './policy';
 import {
   camel,
   eligibleEmployee,
@@ -57,6 +57,8 @@ export class StoreService {
 
   async listStore(req: AuthRequest) {
     assertCan(req.user, 'store.operations');
+    // Purchase values only for people who may see prices.
+    const money = can(req.user, 'asset.view_private');
 
     const rows = await this.db.query(`
       SELECT
@@ -86,7 +88,7 @@ export class StoreService {
         assetCount: r.asset_count,
         inStoreCount: r.in_store_count,
         assignedCount: r.assigned_count,
-        purchaseValue: Number(r.purchase_value || 0),
+        purchaseValue: money ? Number(r.purchase_value || 0) : null,
       })),
     };
   }
@@ -422,8 +424,11 @@ export class StoreService {
     ]);
     const sum = (key: 'received' | 'issued', last: number) =>
       weeks.slice(-last).reduce((s: number, w: any) => s + w[key], 0);
-    // Value in store is purchase cost: hidden when the Assets field permissions hide it.
-    const costHidden = (await assetFieldRestrictions(this.db, req.user)).hidden.has('purchaseCost');
+    // Value in store is purchase cost: only for people who may see prices, and hidden when the
+    // Assets field permissions hide it.
+    const costHidden =
+      !can(req.user, 'asset.view_private') ||
+      (await assetFieldRestrictions(this.db, req.user)).hidden.has('purchaseCost');
     return {
       readyToIssue: counts.ready,
       underRepair: counts.repair,

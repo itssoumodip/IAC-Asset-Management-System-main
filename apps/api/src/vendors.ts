@@ -86,6 +86,13 @@ export class VendorService {
     if (!canManageVendors(actor)) throw new ForbiddenException('Only team members, Finance or Procurement can change vendors');
   }
 
+  /** Field permissions, plus: who supplied which asset is only for people who may see suppliers. */
+  private async restrictions(actor: Actor) {
+    const limits = await pageRestrictions(this.db, actor, 'vendor');
+    if (!can(actor, 'asset.view_private')) limits.hidden.add('assets');
+    return limits;
+  }
+
   async list(req: AuthRequest, query: unknown) {
     this.assertView(req.user);
     const p = parse(listQuery, query ?? {});
@@ -120,11 +127,12 @@ export class VendorService {
         LIMIT 1000`,
       values,
     );
-    const { hidden } = await pageRestrictions(this.db, req.user, 'vendor');
+    const { hidden } = await this.restrictions(req.user);
     return {
       items: rows.map((row: any) => hideFields(mapVendor(row), 'vendor', hidden)),
       showsSubscriptions: subs && !hidden.has('subscriptions'),
       showsMoney: money && !hidden.has('assets'),
+      showsAssets: !hidden.has('assets'),
     };
   }
 
@@ -199,7 +207,7 @@ export class VendorService {
           )
         : Promise.resolve(null),
     ]);
-    const { hidden, locked } = await pageRestrictions(this.db, req.user, 'vendor');
+    const { hidden, locked } = await this.restrictions(req.user);
     // The Assets tab of Field permissions also applies to the vendor's assets (cost, invoice…).
     const assetHidden = (await assetFieldRestrictions(this.db, req.user)).hidden;
     const listed = assets.map((a: any) => ({
@@ -227,6 +235,7 @@ export class VendorService {
       // Which fields the form should show read-only for this person.
       lockedFields: [...locked],
       showsMoney: money && !assetHidden.has('purchaseCost'),
+      showsAssets: !hidden.has('assets'),
       assets: listed,
       subscriptions: subscriptions
         ? subscriptions.map((s: any) => ({

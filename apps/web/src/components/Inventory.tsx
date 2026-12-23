@@ -445,7 +445,7 @@ export function Inventory() {
           <Loading label="Loading inventory…" />
         ) : rows.length ? (
           <div className={tableWrapClass}>
-            <table className={cx(tableClass, '[&_.num]:text-right [&_.num]:tabular-nums [&_td.num]:min-w-0 md:[&_.num]:!px-1.5')}>
+            <table className={cx(tableClass, '[&_.num]:text-right [&_.num]:tabular-nums [&_td.num]:min-w-0 md:[&_.num]:!px-1.5 md:[&_td]:!px-2 md:[&_th]:!px-2')}>
               <thead>
                 <tr>
                   <th>
@@ -529,7 +529,7 @@ export function Inventory() {
                     ) : null}
                     <td>
                       <Link className={linkClass} to={viewHref(item)}>
-                        View assets
+                        View
                       </Link>
                     </td>
                   </tr>

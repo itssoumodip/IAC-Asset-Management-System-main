@@ -2,7 +2,7 @@ import { Controller, Get, Inject, Injectable, Param, Req, UseGuards } from '@nes
 import { Db } from './db';
 import { NON_REPORTABLE_STATUSES, assetScope, found, parse, text } from './domain-helpers';
 import { AuthRequest, SessionGuard } from './security';
-import { can } from './policy';
+import { can, insurerOnly } from './policy';
 
 const codeInput = text(200);
 
@@ -71,7 +71,9 @@ export class ScanService {
     // people already allowed to see staff photos: the holder, support staff, catalog users.
     const photoOk =
       !!row.employee_id &&
-      (req.user.id === row.employee_id || can(req.user, 'ticket.work') || can(req.user, 'asset.view_all'));
+      (req.user.id === row.employee_id ||
+        can(req.user, 'ticket.work') ||
+        (can(req.user, 'asset.view_all') && !insurerOnly(req.user)));
     return {
       id: row.id as string,
       assetCode: row.asset_code as string,

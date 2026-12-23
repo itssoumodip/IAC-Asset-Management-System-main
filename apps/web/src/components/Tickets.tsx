@@ -192,6 +192,7 @@ export function TicketList() {
           raises tickets sees their own list and the button to raise one. */}
       {deskView ? <SupportInsights /> : null}
       {deskView ? (
+        <div className="mb-4">
         <ExportRecords
           name="tickets"
           columns={ticketExportColumns}
@@ -211,6 +212,7 @@ export function TicketList() {
             )
           }
         />
+        </div>
       ) : null}
       {notice ? (
         <div className={noticeClass('success')} role="status">
@@ -922,33 +924,38 @@ export function TicketDetail() {
           ) : undefined
         }
       />
-      <ExportRecords
-        name={`ticket-${ticket.ticketNumber}`}
-        columns={[
-          ...ticketExportColumns,
-          'updateKind',
-          'updateVisibility',
-          'updateBody',
-          'updateCreatedAt',
-        ]}
-        load={async () => {
-          const [current, updates] = await Promise.all([
-            api<Ticket>(`/tickets/${ticket.id}`),
-            fetchAllPages(`/tickets/${ticket.id}/updates`),
-          ]);
-          const rows = updates.filter((item) => staff || item.visibility === 'PUBLIC');
-          const details = ticketExportRow(current);
-          return rows.length
-            ? rows.map((item) => ({
-                ...details,
-                updateKind: item.kind ?? '',
-                updateVisibility: item.visibility ?? '',
-                updateBody: item.body ?? '',
-                updateCreatedAt: item.createdAt ?? '',
-              }))
-            : [details];
-        }}
-      />
+      {/* Exporting and the note about internal replies are for the people who work the ticket. */}
+      {staff ? (
+      <div className="mb-4">
+        <ExportRecords
+          name={`ticket-${ticket.ticketNumber}`}
+          columns={[
+            ...ticketExportColumns,
+            'updateKind',
+            'updateVisibility',
+            'updateBody',
+            'updateCreatedAt',
+          ]}
+          load={async () => {
+            const [current, updates] = await Promise.all([
+              api<Ticket>(`/tickets/${ticket.id}`),
+              fetchAllPages(`/tickets/${ticket.id}/updates`),
+            ]);
+            const rows = updates.filter((item) => staff || item.visibility === 'PUBLIC');
+            const details = ticketExportRow(current);
+            return rows.length
+              ? rows.map((item) => ({
+                  ...details,
+                  updateKind: item.kind ?? '',
+                  updateVisibility: item.visibility ?? '',
+                  updateBody: item.body ?? '',
+                  updateCreatedAt: item.createdAt ?? '',
+                }))
+              : [details];
+          }}
+        />
+      </div>
+      ) : null}
       <ErrorNotice
         error={action.error}
         retry={() => {
@@ -1208,6 +1215,7 @@ export function TicketDetail() {
               </div>
             ) : null}
           </Panel>
+          {staff ? (
           <div className="self-start rounded-xl border border-gray-200 bg-white p-5 text-sm text-gray-600">
             <h3 className="mb-2 text-sm font-semibold text-navy-900">Who sees replies</h3>
             <p>
@@ -1218,6 +1226,7 @@ export function TicketDetail() {
               Closing a ticket doesn't change who holds the asset or its stock status.
             </p>
           </div>
+          ) : null}
         </aside>
       </div>
     </>

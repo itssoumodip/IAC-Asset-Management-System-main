@@ -773,7 +773,7 @@ export function AssetDetailZoho() {
               maxLength={5000}
             />
           </Field>
-          <button className={buttonClass()} disabled={action.isPending || !reason.trim()}>
+          <button className={buttonClass()} disabled={action.isPending || !condition || !reason.trim()}>
             Confirm return
           </button>
         </form>

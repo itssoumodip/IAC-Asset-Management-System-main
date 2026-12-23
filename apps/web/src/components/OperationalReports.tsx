@@ -132,8 +132,8 @@ export function TicketResponseTimes() {
                   <th>Priority</th>
                   <th>Created</th>
                   <th>First response</th>
-                  <th>First response hours</th>
-                  <th>Resolution hours</th>
+                  <th>Hours to respond</th>
+                  <th>Hours to fix</th>
                 </tr>
               </thead>
               <tbody>
@@ -148,7 +148,7 @@ export function TicketResponseTimes() {
                     }}
                   >
                     <td>
-                      <Link to={`/tickets/${row.id}`} className="mono">
+                      <Link to={`/tickets/${row.id}`} className="font-medium text-navy-700 no-underline hover:text-navy-500">
                         #{row.ticketNumber}
                       </Link>
                     </td>
@@ -157,15 +157,17 @@ export function TicketResponseTimes() {
                     <td>
                       <Badge value={row.status} />
                     </td>
-                    <td>{row.priority}</td>
+                    <td>
+                      <Badge value={row.priority} />
+                    </td>
                     <td>{displayDate(row.createdAt, true)}</td>
                     <td>
                       {row.firstResponseAt
                         ? displayDate(row.firstResponseAt, true)
                         : 'Awaiting response'}
                     </td>
-                    <td className="mono">{row.responseTimeHours ?? '—'}</td>
-                    <td className="mono">{row.resolutionTimeHours ?? '—'}</td>
+                    <td className="tabular-nums">{row.responseTimeHours ?? '—'}</td>
+                    <td className="tabular-nums">{row.resolutionTimeHours ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>

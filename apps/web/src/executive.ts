@@ -122,5 +122,14 @@ export function formatHours(hours: number | null | undefined) {
 export function summaryLine(parts: { label: string; count: number }[]) {
   const active = parts.filter((part) => part.count > 0);
   if (!active.length) return 'Nothing needs your attention right now.';
-  return active.map((part) => `${part.count} ${part.label}`).join(' · ');
+  return active
+    .map((part) => {
+      // "1 open support ticket", not "1 open support tickets".
+      const label =
+        part.count === 1
+          ? part.label.replace(/\b(ticket|item|asset|request|subscription)s\b/, '$1')
+          : part.label;
+      return `${part.count} ${label}`;
+    })
+    .join(' · ');
 }

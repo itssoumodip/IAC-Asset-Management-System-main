@@ -78,6 +78,17 @@ export function insurerOnly(actor: PolicyActor): boolean {
     && actor.roles.every((role) => role === 'INSURER' || role === 'EMPLOYEE');
 }
 
+/**
+ * Roles whose work covers the whole register. What they see of each asset is still limited:
+ * prices and supplier only with asset.view_private, an Insurer only the approved fields.
+ */
+const WHOLE_REGISTER: readonly string[] = [
+  'SUPER_ADMIN', 'FINANCE', 'EXECUTIVE', 'STORE', 'AUDITOR', 'INSURER', 'PROCUREMENT',
+];
+export function seesWholeRegister(actor: Pick<PolicyActor, 'roles'>): boolean {
+  return actor.roles.some((role) => WHOLE_REGISTER.includes(role));
+}
+
 export const WRITE_OFF_STATUSES: ReadonlySet<string> = new Set(['Retired', 'Disposed', 'Sold', 'Lost', 'Stolen', 'Scrapped']);
 
 interface Rule {

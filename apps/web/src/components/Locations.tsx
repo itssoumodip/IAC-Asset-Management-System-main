@@ -712,7 +712,7 @@ export function Locations() {
           <td>{money(node.subtreePurchaseValue)}</td>
           <td>{money(node.subtreeCurrentValue)}</td>
           <td>
-            <div className="location-row-actions">
+            <div className="flex flex-wrap items-center gap-2 md:flex-nowrap">
               <button
                 className={buttonClass('secondary', 'sm')}
                 type="button"

@@ -389,8 +389,8 @@ export function Verification() {
             <table className={cx(tableClass, 'category-table')}>
               <thead>
                 <tr>
-                  <th>Cycle</th>
                   <th>Location{cycleFilters.funnel('location')}</th>
+                  <th>Checked by</th>
                   <th>Status{cycleFilters.funnel('status')}</th>
                   <th>Started</th>
                   <th>Items</th>
@@ -403,8 +403,8 @@ export function Verification() {
               <tbody>
                 {cycleFilters.filtered.map((c) => (
                   <tr key={c.id}>
-                    <td className="mono">{c.cycleId}</td>
-                    <td>{c.locationName}</td>
+                    <td className="font-medium text-gray-900">{c.locationName}</td>
+                    <td>{c.auditorName}</td>
                     <td>
                       <Badge
                         value={
@@ -486,7 +486,7 @@ export function Verification() {
       </Panel>
 
       {activeCycleId && (
-        <Panel title={`Cycle items — ${activeCycleId}`}>
+        <Panel title={`Items to check · ${cycles.data?.items.find((c) => c.id === activeCycleId)?.locationName ?? 'this location'}`}>
           <p className="muted">
             {finished
               ? 'This check is finished. These are its results.'

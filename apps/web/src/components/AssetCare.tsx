@@ -780,7 +780,7 @@ export function WarrantyExpiry() {
                             />
                           </td>
                           <td>{r.owningTeam ?? '—'}</td>
-                          <td className="max-w-56 text-sm text-gray-600">{r.location ?? '—'}</td>
+                          <td className="!min-w-44 max-w-56 text-sm text-gray-600">{r.location ?? '—'}</td>
                           {canEdit ? (
                             <td>
                               <Link
@@ -1080,7 +1080,7 @@ export function Insurance() {
                               {r.purchaseCost != null ? inr(r.purchaseCost) : '—'}
                             </td>
                           ) : null}
-                          <td className="max-w-56 text-sm text-gray-600">{r.location ?? '—'}</td>
+                          <td className="!min-w-44 max-w-56 text-sm text-gray-600">{r.location ?? '—'}</td>
                           <td className="text-right tabular-nums">{r.repairCount}</td>
                           {canEdit ? (
                             <td>

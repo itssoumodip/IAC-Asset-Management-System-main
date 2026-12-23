@@ -75,6 +75,7 @@ interface VendorDetailData extends Vendor {
   createdBy: string | null;
   canManage: boolean;
   showsMoney: boolean;
+  showsAssets: boolean;
   assets: {
     id: string;
     assetCode: string;
@@ -172,7 +173,7 @@ export function VendorList() {
   const query = useQuery({
     queryKey: ['vendors', q],
     queryFn: ({ signal }) =>
-      api<{ items: Vendor[]; showsSubscriptions: boolean; showsMoney: boolean }>(`/vendors?status=ALL${q ? `&q=${encodeURIComponent(q)}` : ''}`, { signal }),
+      api<{ items: Vendor[]; showsSubscriptions: boolean; showsMoney: boolean; showsAssets: boolean }>(`/vendors?status=ALL${q ? `&q=${encodeURIComponent(q)}` : ''}`, { signal }),
     placeholderData: (previous) => previous,
   });
   const [columns, setColumns] = useState<VendorColumn[]>(() => {
@@ -193,6 +194,8 @@ export function VendorList() {
   const all = query.data?.items ?? [];
   const showsMoney = !!query.data?.showsMoney;
   const showsSubs = !!query.data?.showsSubscriptions;
+  // Who supplied what is only for people who may see suppliers.
+  const showsAssets = query.data?.showsAssets !== false;
   const people = new Map<string, string>();
   for (const v of all) for (const p of v.referencePeople) people.set(p.userId, p.name);
   const count = (pred: (v: Vendor) => boolean) => all.filter(pred).length;
@@ -216,15 +219,19 @@ export function VendorList() {
         .map(([id, name]) => ({ value: id, label: `${name} (${count((v) => v.referencePeople.some((p) => p.userId === id))})` })),
       selected: sel('reference'),
     },
-    {
-      key: 'supplied',
-      title: 'Assets',
-      options: [
-        { value: 'yes', label: `Supplied our assets (${count((v) => (v.assetCount ?? 0) > 0)})` },
-        { value: 'no', label: `No assets yet (${count((v) => !v.assetCount)})` },
-      ],
-      selected: sel('supplied'),
-    },
+    ...(showsAssets
+      ? [
+          {
+            key: 'supplied',
+            title: 'Assets',
+            options: [
+              { value: 'yes', label: `Supplied our assets (${count((v) => (v.assetCount ?? 0) > 0)})` },
+              { value: 'no', label: `No assets yet (${count((v) => !v.assetCount)})` },
+            ],
+            selected: sel('supplied'),
+          },
+        ]
+      : []),
     {
       key: 'status',
       title: 'Status',
@@ -263,7 +270,7 @@ export function VendorList() {
     setParams(p, { replace: true });
   };
   const allowed = vendorColumns.filter(
-    (c) => (c.key !== 'value' || showsMoney) && (c.key !== 'subscriptions' || showsSubs),
+    (c) => (c.key !== 'value' || showsMoney) && (c.key !== 'assets' || showsAssets) && (c.key !== 'subscriptions' || showsSubs),
   );
   const shown = allowed.filter((c) => columns.includes(c.key));
   const filterFor: Partial<Record<VendorColumn, VendorFilter>> = { score: 'score', reference: 'reference', assets: 'supplied', status: 'status' };
@@ -359,7 +366,7 @@ export function VendorList() {
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatTile label="Vendors" value={String(items.length)} detail={filtering ? `Of ${all.length} in total` : `${count((v) => v.status === 'ACTIVE')} active`} />
         <StatTile label="Average score" value={avg == null ? '—' : `${avg.toFixed(1)} / 10`} detail={`${rated.length} rated`} />
-        <StatTile label="Supplied our assets" value={String(supplying)} detail="Linked by supplier name" />
+        {showsAssets ? <StatTile label="Supplied our assets" value={String(supplying)} detail="Linked by supplier name" /> : null}
         {showsMoney ? <StatTile label="Value supplied" value={formatInr(value)} detail="Purchase cost of their assets" /> : null}
       </div>
       <Panel title="All vendors" action={<span className="text-sm text-gray-500">{items.length} of {all.length} shown</span>}>
@@ -782,14 +789,14 @@ export function VendorDetail() {
       />
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatTile label="Score" value={v.score == null ? 'Not rated' : `${v.score} / 10`} detail={v.status === 'ACTIVE' ? 'Active vendor' : 'Inactive'} />
-        <StatTile label="Assets supplied" value={String(v.assets.length)} detail="Supplier matches this name" />
+        {v.showsAssets !== false ? <StatTile label="Assets supplied" value={String(v.assets.length)} detail="Supplier matches this name" /> : null}
         {v.showsMoney ? <StatTile label="Value supplied" value={formatInr(value)} detail="Purchase cost" /> : null}
         {v.subscriptions ? <StatTile label="Subscriptions" value={String(v.subscriptions.length)} detail="Vendor matches this name" /> : null}
       </div>
 
       <div className="flex flex-col">
         <div className="order-2 flex min-w-0 flex-col">
-          <Panel
+          {v.showsAssets !== false ? <Panel
             title={`Assets supplied · ${v.assets.length}`}
             action={v.showsMoney && v.assets.length ? (
               <Link to={`/assets?supplier=${encodeURIComponent(v.name)}`} className={cx(buttonClass('secondary', 'sm'), 'no-underline')}>
@@ -862,7 +869,7 @@ export function VendorDetail() {
                 No assets yet. Set an asset’s <strong className="font-medium">Supplier</strong> to “{v.name}” and it appears here.
               </p>
             )}
-          </Panel>
+          </Panel> : null}
           {v.subscriptions ? (
             <Panel title={`Subscriptions · ${v.subscriptions.length}`}>
               {v.subscriptions.length ? (

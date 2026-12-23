@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { Db } from './db';
 import { assetScope, financialYearClause } from './domain-helpers';
-import { can } from './policy';
+import { can, insurerOnly, seesWholeRegister } from './policy';
 import { AuthRequest, SessionGuard } from './security';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -153,9 +153,7 @@ export class InsightsService {
     // assets yet are listed too, with 0.
     const teamValues: unknown[] = [];
     const visible = scopeFor(req, teamValues);
-    const wholeRegister = req.user.roles.some((r) =>
-      ['SUPER_ADMIN', 'FINANCE', 'EXECUTIVE'].includes(r),
-    );
+    const wholeRegister = seesWholeRegister(req.user);
     teamValues.push((req.user.teams ?? []).map((t) => t.teamId));
     const mine = teamValues.length;
     const teams = await this.db.query(
@@ -187,7 +185,8 @@ export class InsightsService {
       completeness: row.completeness,
       idle: row.idle,
       byYear: stripMoney(row.by_year),
-      bySupplier: stripMoney(row.by_supplier),
+      // Suppliers follow the same rule as costs (see the asset list).
+      bySupplier: money ? stripMoney(row.by_supplier) : [],
       age: row.age,
       warranty: row.warranty,
       custody: row.custody,
@@ -214,6 +213,8 @@ export class InsightsService {
 
   /** People who currently hold assets the viewer may see, most first (for charts and the filter). */
   async holders(req: AuthRequest, teamId?: string, fy?: string) {
+    // An outside insurer never sees who works here.
+    if (insurerOnly(req.user)) return [];
     const values: unknown[] = [];
     const scope = scopeFor(req, values, teamId, fy);
     const rows = await this.db.query(

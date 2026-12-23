@@ -4,7 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { useAction, usePages } from '../hooks';
-import { can, useSession } from '../session';
+import { can, insurerOnly, useSession } from '../session';
+import { canSeeWarranty } from './AssetCare';
 import type { Asset, AssignablePerson, InvoiceMeta } from '../types';
 import { fetchAllPages } from '../transfer-files';
 import { catalogHref, rememberCatalogSearch } from '../catalog-return';
@@ -194,6 +195,9 @@ const attentionLabels: Record<string, string> = {
 
 /** Small row of live numbers above the catalog; each one opens the matching list. */
 function CatalogSnapshot({ active }: { active?: string }) {
+  const { user } = useSession();
+  // The warranty page is for leadership, Finance, auditors and teams; others get no link to it.
+  const warranty = canSeeWarranty(user);
   const summary = useQuery({
     queryKey: ['dashboard'],
     queryFn: ({ signal }) =>
@@ -220,13 +224,13 @@ function CatalogSnapshot({ active }: { active?: string }) {
     </Link>
   );
   return (
-    <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+    <div className={cx('mb-4 grid grid-cols-2 gap-3', warranty ? 'sm:grid-cols-3 xl:grid-cols-6' : insurerOnly(user) ? 'sm:grid-cols-3' : 'sm:grid-cols-4')}>
       {tile('All assets', n(a.total), a.records != null && a.records !== a.total ? `In ${n(a.records)} rows` : 'In the register', '/assets', !active)}
       {tile('In use', n(a.assigned), a.total ? `${Math.round((a.assigned / a.total) * 100)}% of assets` : 'Assigned', '/assets?status=In%20Use,Assigned')}
       {tile('In store', n(a.inStore), 'Ready to issue', '/assets?status=In%20Store')}
-      {tile('Not confirmed', n(a.pendingAcknowledgements), 'Holder has not confirmed', '/assets?attention=unconfirmed', active === 'unconfirmed', a.pendingAcknowledgements > 0)}
-      {tile('Warranty ≤ 30 days', n(a.warrantyExpiring), 'Ending soon', '/warranty-expiry?show=due30', false, a.warrantyExpiring > 0)}
-      {tile('No warranty date', n(summary.data?.unknownCounts?.warrantyExpiry), 'Add the end date', '/assets?attention=no_warranty', active === 'no_warranty')}
+      {insurerOnly(user) ? null : tile('Not confirmed', n(a.pendingAcknowledgements), 'Holder has not confirmed', '/assets?attention=unconfirmed', active === 'unconfirmed', a.pendingAcknowledgements > 0)}
+      {warranty ? tile('Warranty ≤ 30 days', n(a.warrantyExpiring), 'Ending soon', '/warranty-expiry?show=due30', false, a.warrantyExpiring > 0) : null}
+      {warranty ? tile('No warranty date', n(summary.data?.unknownCounts?.warrantyExpiry), 'Add the end date', '/assets?attention=no_warranty', active === 'no_warranty') : null}
     </div>
   );
 }
@@ -2644,6 +2648,7 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
                 )}
               </div>
             ) : null}
+            <div className="mt-5">
             <Field label="Configuration" htmlFor="configuration">
               <textarea
                 id="configuration"
@@ -2652,6 +2657,7 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
                 maxLength={5000}
               />
             </Field>
+            </div>
             {/* Rarely needed: only items that already carry their own barcode or QR label. */}
             <details className="mt-5 rounded-lg border border-gray-200 px-4 py-3" open={moreOpen}>
               <summary className="cursor-pointer text-sm font-medium text-gray-700">

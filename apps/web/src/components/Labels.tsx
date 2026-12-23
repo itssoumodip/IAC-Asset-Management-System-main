@@ -363,7 +363,7 @@ export function LabelPrintPage() {
         return refs.data?.teams?.find((t) => t.id === asset.owningTeamId)?.name ?? '—';
       case 'locationId': {
         const place = refs.data?.locations.find((l) => l.id === asset.locationId);
-        return place ? <span className="text-sm text-gray-700">{place.path ?? locationLabel(place)}</span> : <span className="text-gray-400">No location</span>;
+        return place ? <span className="block text-sm text-gray-700 md:min-w-44">{place.path ?? locationLabel(place)}</span> : <span className="text-gray-400">No location</span>;
       }
       case 'status':
         return <Badge value={asset.status} />;

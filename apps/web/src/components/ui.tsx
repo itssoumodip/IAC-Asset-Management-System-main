@@ -242,6 +242,16 @@ export function PageTitle({
     </header>
   );
 }
+/** "locationId" → "Location", "purchaseCost" → "Purchase cost". */
+function fieldWords(name: string) {
+  const words = name
+    .replace(/Id$/, '')
+    .replace(/([A-Z])/g, ' $1')
+    .replace(/[_.]/g, ' ')
+    .trim()
+    .toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => void }) {
   if (!error) return null;
   const message =
@@ -252,12 +262,12 @@ export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => vo
       role="alert"
     >
       <strong className="font-semibold">Action needed</strong>
-      <p className="mt-0.5">{message}</p>
+      <p className="mt-0.5">{message === 'Invalid fields' ? 'Please check these details.' : message}</p>
       {error instanceof ApiError && error.fields ? (
         <ul className="mt-1 list-disc pl-5">
           {Object.entries(error.fields).map(([name, text]) => (
             <li key={name}>
-              {name}: {text}
+              {fieldWords(name)}: {text}
             </li>
           ))}
         </ul>

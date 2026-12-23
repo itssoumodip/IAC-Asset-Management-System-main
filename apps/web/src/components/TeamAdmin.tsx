@@ -268,7 +268,7 @@ function TeamRow({ team, save }: { team: TeamRowData; save: SaveFn }) {
         />
       </td>
       <td>
-        <div className="flex flex-nowrap items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center gap-2 md:flex-nowrap md:justify-end">
           <Link to={`/team/${team.id}`} className={buttonClass('secondary', 'sm')}>
             Members
           </Link>

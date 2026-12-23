@@ -47,10 +47,14 @@ export class DomainService extends ImportDomain {
       `SELECT coalesce(sum(a.pieces),0)::int AS total,count(*)::int AS records,coalesce(sum(a.pieces) FILTER(WHERE a.status IN ('Assigned','In Use')),0)::int AS assigned,coalesce(sum(a.pieces) FILTER(WHERE a.status='In Store'),0)::int AS in_store,coalesce(sum(a.pieces) FILTER(WHERE a.warranty_expiry BETWEEN (now() AT TIME ZONE 'Asia/Kolkata')::date AND (now() AT TIME ZONE 'Asia/Kolkata')::date+30),0)::int AS warranty_expiring,coalesce(sum(a.pieces) FILTER(WHERE a.warranty_expiry IS NULL),0)::int AS unknown_warranty,coalesce(sum(a.pieces) FILTER(WHERE a.amc_applies AND a.amc_expiry IS NULL),0)::int AS unknown_amc${can(req.user, 'asset.view_private') ? ',count(*) FILTER(WHERE a.finance_pending)::int AS finance_pending' : ''} FROM assets a WHERE ${assetWhere}`,
       assetValues,
     );
-    const pendingValues: any[] = [req.user.id];
+    // Handovers not confirmed yet: in the assets this person may see, or their own only.
+    const pendingValues: any[] = [];
+    const pendingWhere = can(req.user, 'asset.view_all')
+      ? assetScope(req.user, pendingValues)
+      : `s.user_id=$${pendingValues.push(req.user.id)}`;
     const [{ pending }] = await this.db.query(
-      `SELECT coalesce(sum(a.pieces),0)::int AS pending FROM assignments s JOIN assets a ON a.id=s.asset_id WHERE s.ended_at IS NULL AND s.acknowledgement='PENDING' ${can(req.user, 'asset.view_all') ? '' : 'AND s.user_id=$1'}`,
-      can(req.user, 'asset.view_all') ? [] : pendingValues,
+      `SELECT coalesce(sum(a.pieces),0)::int AS pending FROM assignments s JOIN assets a ON a.id=s.asset_id WHERE s.ended_at IS NULL AND s.acknowledgement='PENDING' AND a.removed_at IS NULL AND ${pendingWhere}`,
+      pendingValues,
     );
     const ticketValues: any[] = [];
     const ticketWhere = ticketScope(req.user, ticketValues);
@@ -104,7 +108,7 @@ export class DomainService extends ImportDomain {
     values.push(p.limit + 1);
     return page(
       await this.db.query(
-        `SELECT id,actor_id,actor_kind,entity_type,entity_id,action,changes,request_id,occurred_at FROM audit_events WHERE ${where.join(' AND ')} ORDER BY occurred_at DESC,id DESC LIMIT $${values.length}`,
+        `SELECT id,actor_id,(SELECT u.display_name FROM users u WHERE u.id=audit_events.actor_id) AS actor_name,actor_kind,entity_type,entity_id,action,changes,request_id,occurred_at FROM audit_events WHERE ${where.join(' AND ')} ORDER BY occurred_at DESC,id DESC LIMIT $${values.length}`,
         values,
       ),
       p.limit,

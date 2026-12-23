@@ -7,10 +7,11 @@ import {
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import './validation-messages';
 import type { PoolClient } from 'pg';
 import type { Actor, AuthRequest } from './security';
 import { Db } from './db';
-import { INSURER_ASSET_FIELDS, can, teamsFor, visibleAssetFields, type Action } from './policy';
+import { INSURER_ASSET_FIELDS, can, seesWholeRegister, teamsFor, visibleAssetFields, type Action } from './policy';
 export const IT_TEAM_ID = '00000000-0000-4000-8000-000000000001';
 export const ADM_TEAM_ID = '00000000-0000-4000-8000-000000000002';
 export const PRJ_TEAM_ID = '00000000-0000-4000-8000-000000000003';
@@ -348,13 +349,14 @@ export function page(
   };
 }
 /**
- * Super Admin, Finance and Executive see every asset. Team users see their own teams'
+ * Super Admin, Finance, Executive, Store, Auditor, Insurer and Procurement see every asset (which
+ * fields they see is decided separately). A Technician sees the assets on their own tickets. Team users see their own teams'
  * assets plus assets owned by teams they have view_grants on (ADM<->PRJ shared viewing).
  * IT is not shared: IT sees only IT; ADM/PRJ never see IT items. Anyone with the Employee
  * role also sees assets currently assigned to them.
  */
 export function assetScope(actor: Actor, values: any[]) {
-  if (actor.roles.some((r) => ['SUPER_ADMIN', 'FINANCE', 'EXECUTIVE'].includes(r))) return 'TRUE';
+  if (seesWholeRegister(actor)) return 'TRUE';
   if (actor.roles.includes('TECHNICIAN')) {
     values.push(actor.id);
     return `EXISTS(
