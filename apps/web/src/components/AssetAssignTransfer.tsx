@@ -17,6 +17,7 @@ import {
   noticeClass,
   actionsClass,
   buttonClass,
+  cx,
 } from './ui';
 import { LeaveFormLink, useLeaveForm } from './leave-form';
 import { useReferences, ReferenceBadge } from './References';
@@ -110,8 +111,8 @@ export function AssetAssignTransfer() {
         title={transfer ? 'Transfer custody' : 'Assign an asset'}
         description={
           transfer
-            ? 'Record a custody transfer. The previous assignment closes and the new recipient confirms receipt.'
-            : 'Record a clear handover. The employee receives a notification and verifies the asset separately.'
+            ? 'Pass this asset from its current holder to someone else. The new holder is asked to confirm they received it.'
+            : 'Choose who receives this asset. They get a message and are asked to confirm they received it.'
         }
       />
       <ErrorNotice error={asset.error} />
@@ -121,7 +122,9 @@ export function AssetAssignTransfer() {
       ) : data ? (
         <div className="narrow">
           <Panel title={`${data.assetCode} · ${data.description}`}>
-            <ReferenceBadge refs={refs.data} kind="STATUS" value={data.status} />
+            <div className="mb-4">
+              <ReferenceBadge refs={refs.data} kind="STATUS" value={data.status} />
+            </div>
             {canSplit(data.quantity, data.quantityUnit) ? (
               <div className={noticeClass('warning')} role="note">
                 This record covers {data.quantity} items, so all {data.quantity} go to the same person. To
@@ -132,8 +135,8 @@ export function AssetAssignTransfer() {
             {!custodyAvailable ? (
               <div className={noticeClass('warning')}>
                 {transfer
-                  ? 'This asset has no transferable current custody. Review its details before continuing.'
-                  : 'This asset must be In Store without current custody before it can be assigned.'}{' '}
+                  ? 'Nobody holds this asset now, so it cannot be transferred.'
+                  : 'Only an asset that is in store and held by nobody can be assigned.'}{' '}
                 <Link to="/assignments/new">Choose another asset</Link>.
               </div>
             ) : null}
@@ -165,7 +168,7 @@ export function AssetAssignTransfer() {
                 action.reset();
               }}
             />
-            <form className="form-stack subsection" onSubmit={submit}>
+            <form className="form-stack mt-5 [&_p]:m-0" onSubmit={submit}>
               <PersonPicker
                 label={transfer ? 'Transfer to' : 'Assign to'}
                 people={listed}
@@ -178,20 +181,18 @@ export function AssetAssignTransfer() {
                 describedBy="assignment-eligibility"
               />
               {selectedEmployee?.state === 'DIRECTORY' ? (
-                <p className="muted">
-                  <Badge value="DIRECTORY" label="No login" /> This person has no portal login, so
-                  no assignment email is sent. Record the handover in person.
+                <p className="text-sm text-gray-500">
+                  <Badge value="DIRECTORY" label="No login" /> This person cannot sign in here, so no
+                  email is sent. Hand the asset over in person.
                 </p>
               ) : null}
-              <p id="assignment-eligibility" className="muted">
-                Recipients are active employees with portal access, or people synced from the staff
-                directory who have not left.
+              <p id="assignment-eligibility" className="-mt-3 text-xs text-gray-500">
+                Anyone in the staff list who has not left.
+                {transfer ? ' The current holder is not listed.' : ''}
               </p>
-              {!items.length ? (
-                <p className="muted">
-                  No eligible employees are loaded. Complete invitation acceptance, email
-                  verification and portal access, then refresh this page. Current custodians cannot
-                  be selected for a transfer to themselves.
+              {!items.length && !employees.isFetching ? (
+                <p className="text-sm text-gray-500">
+                  Nobody was found. Check the spelling, or ask an admin to add this person.
                 </p>
               ) : null}
               <Field
@@ -207,12 +208,12 @@ export function AssetAssignTransfer() {
                 />
               </Field>
               <div className={noticeClass()}>
-                Effective immediately.{' '}
+                This takes effect straight away.{' '}
                 {transfer
-                  ? 'The previous custodian is notified, and the new employee must confirm receipt.'
-                  : 'A new pending verification is created.'}
+                  ? 'The previous holder gets a message, and the new holder must confirm they received it.'
+                  : 'The new holder must confirm they received it.'}
               </div>
-              <div className={actionsClass}>
+              <div className={cx(actionsClass, 'max-[650px]:[&>*]:h-11 max-[650px]:[&>*]:flex-1')}>
                 <button
                   type="button"
                   className={buttonClass('secondary')}

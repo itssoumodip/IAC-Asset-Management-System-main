@@ -6,7 +6,7 @@ import { formatInr } from '../admin-insights';
 import { useSession } from '../session';
 import type { Asset } from '../types';
 import { summaryLine } from '../executive';
-import { SectionTabs, inrShort } from './OverviewDashboard';
+import { FigureStrip, SectionTabs, inrShort, openLink } from './OverviewDashboard';
 import { PageReveal } from './PageReveal';
 import { BarList, Card, EmptyChart, StatTile } from './charts';
 import { Badge, ErrorNotice, Loading, buttonClass, cx, displayDate } from './ui';
@@ -28,11 +28,6 @@ import {
 
 const plain = (n: number) => n.toLocaleString('en-IN');
 const financeMoney = (n: number | null | undefined) => (n == null ? '—' : inrShort(n));
-const viewLink = (to: string, label = 'Open') => (
-  <Link to={to} className="text-xs font-medium text-navy-700 no-underline hover:text-navy-500">
-    {label}
-  </Link>
-);
 
 /**
  * Every dashboard has the same order: title, then asset insights (`top`), then the role's own
@@ -140,6 +135,43 @@ export function DashboardExtras() {
   return extras ? <>{extras}</> : null;
 }
 
+/** Title and quick actions of a home page; on phones the buttons share the full width. */
+export function DashboardHeader({
+  title,
+  line,
+  actions,
+}: {
+  title: string;
+  line?: string;
+  actions?: ReactNode;
+}) {
+  return (
+    <header className="flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0">
+        <h1 className="m-0 text-2xl font-semibold tracking-tight text-navy-900 max-[650px]:text-xl">{title}</h1>
+        {line ? <p className="mt-1 mb-0 text-sm text-gray-500">{line}</p> : null}
+      </div>
+      {actions ? (
+        <div className="flex flex-wrap gap-2 max-[650px]:w-full max-[650px]:[&>*]:h-[44px] max-[650px]:[&>*]:flex-1">
+          {actions}
+        </div>
+      ) : null}
+    </header>
+  );
+}
+
+/** An empty card that says what to do next. */
+export function EmptyWithAction({ text, to, label }: { text: string; to: string; label: string }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 py-6 text-center">
+      <p className="m-0 text-sm text-gray-500">{text}</p>
+      <Link to={to} className={cx(buttonClass('secondary', 'sm'), 'max-[650px]:h-[44px]')}>
+        {label}
+      </Link>
+    </div>
+  );
+}
+
 function Shell({
   title,
   line,
@@ -153,13 +185,7 @@ function Shell({
 }) {
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight text-navy-900">{title}</h1>
-          {line ? <p className="mt-1 text-sm text-gray-500">{line}</p> : null}
-        </div>
-        {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
-      </header>
+      <DashboardHeader title={title} line={line} actions={actions} />
       <DashboardTabs overview={children} footer={<MyItemsStrip />} />
     </div>
   );
@@ -188,11 +214,11 @@ function MyItemsStrip() {
           <span className="ml-2 font-medium text-yellow-800">· {toConfirm} to confirm</span>
         ) : null}
       </span>
-      <span className="flex gap-2">
+      <span className="flex gap-2 max-[650px]:w-full max-[650px]:[&>*]:h-[44px] max-[650px]:[&>*]:flex-1">
         <Link to="/my-assets" className={buttonClass('secondary', 'sm')}>
           My assets
         </Link>
-        <Link to="/tickets/new" className={buttonClass('ghost', 'sm')}>
+        <Link to="/tickets/new" className={buttonClass('secondary', 'sm')}>
           Report a problem
         </Link>
       </span>
@@ -200,15 +226,33 @@ function MyItemsStrip() {
   );
 }
 
-function AttentionLink({ label, count, to }: { label: string; count: number | null; to: string }) {
+function AttentionLink({
+  label,
+  detail,
+  count,
+  to,
+}: {
+  label: string;
+  detail?: string;
+  count: number | null;
+  to: string;
+}) {
   return (
-    <li>
+    <li className="-mb-px border-b border-gray-100">
       <Link
         to={to}
-        className="flex items-center gap-3 py-2 text-sm no-underline hover:text-navy-700"
+        className="flex h-full min-h-12 items-center gap-3 rounded-md px-1 py-2 text-sm no-underline hover:bg-gray-50 focus-visible:-outline-offset-2"
       >
-        <span className="flex-1 text-gray-700">{label}</span>
-        <span className={`tabular-nums font-semibold ${count ? 'text-red-700' : 'text-gray-500'}`}>
+        <span className="min-w-0 flex-1 text-gray-800">
+          {label}
+          {detail ? <span className="block text-xs text-gray-500">{detail}</span> : null}
+        </span>
+        <span
+          className={cx(
+            'font-semibold tabular-nums',
+            count == null ? 'text-gray-400' : count ? 'text-red-700' : 'text-gray-500',
+          )}
+        >
           {count == null ? '—' : plain(count)}
         </span>
         <span aria-hidden="true" className="text-gray-400">
@@ -329,34 +373,61 @@ export function FinanceWork({ shell = false }: { shell?: boolean } = {}) {
         <Loading label="Loading Finance…" />
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatTile
-              label="Waiting for review"
-              value={plain(pendingAssets)}
-              detail="New and corrected assets"
-              to="/finance"
-            />
-            <StatTile
-              label="Missing cost"
-              value={plain(missingCost)}
-              detail={`${noInvoice} without an invoice`}
-              to="/finance"
-            />
-            <StatTile
-              label="Pending asset value"
-              value={inrShort(queueSummary.data?.pendingValue ?? 0)}
-              detail="Value awaiting Finance decision"
-              to="/finance"
-            />
-            <StatTile
-              label="Subscription invoices waiting"
-              value={subscriptionInvoices.data ? plain(pendingSubscriptionCount) : '—'}
-              detail="Approval needed"
-              to="/finance"
-            />
-          </div>
+          <Card title="To follow up" action={openLink('/finance', 'Open review queue')}>
+            {attentionReady && !needsAttention ? (
+              <p className="mt-0 mb-2 text-sm text-gray-600">Nothing needs Finance right now.</p>
+            ) : null}
+            <ul className="-my-1 grid gap-x-10 overflow-hidden lg:grid-cols-2">
+              <AttentionLink
+                label="Assets waiting for review"
+                detail={
+                  queueSummary.data?.oldestWaitDays == null
+                    ? 'New and corrected assets'
+                    : `The oldest has waited ${Math.round(queueSummary.data.oldestWaitDays)} days`
+                }
+                count={queueSummary.data ? pendingAssets : null}
+                to="/finance"
+              />
+              <AttentionLink
+                label="Of these, without a cost"
+                detail={queueSummary.data ? `${plain(noInvoice)} without an invoice` : 'Assets with no purchase cost'}
+                count={queueSummary.data ? missingCost : null}
+                to="/finance"
+              />
+              <AttentionLink
+                label="Subscription invoices waiting"
+                detail="Your approval is needed"
+                count={subscriptionInvoices.data ? pendingSubscriptionCount : null}
+                to="/finance"
+              />
+              <AttentionLink
+                label="Subscription invoices missing"
+                detail="Billing periods with no invoice added"
+                count={missingSubscriptionInvoices.data ? missingPeriods : null}
+                to="/finance"
+              />
+              <AttentionLink
+                label="Assets left out of Schedule II"
+                detail="A cost, date or category is missing"
+                count={books.data ? bookGaps : null}
+                to={depreciationHref({ tab: 'gaps' })}
+              />
+              <AttentionLink
+                label="Income Tax blocks without an opening value"
+                detail="Add it in Depreciation settings"
+                count={books.data ? books.data.openingMissingBlocks.length : null}
+                to="/depreciation/settings"
+              />
+            </ul>
+          </Card>
           {/* Money this year and the cover gap: the figures Finance reports upward. */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatTile
+              label="Value waiting for review"
+              value={inrShort(queueSummary.data?.pendingValue ?? 0)}
+              detail="Assets not approved yet"
+              to="/finance"
+            />
             <StatTile
               label={`Approved in ${fyLabel(fy)}`}
               value={inrShort(queueSummary.data?.approvedValueThisYear ?? 0)}
@@ -370,16 +441,6 @@ export function FinanceWork({ shell = false }: { shell?: boolean } = {}) {
               to={depreciationHref({ fy, tab: 'incomeTax' })}
             />
             <StatTile
-              label="Longest wait"
-              value={
-                queueSummary.data?.oldestWaitDays == null
-                  ? '—'
-                  : `${Math.round(queueSummary.data.oldestWaitDays)} days`
-              }
-              detail="Oldest asset waiting for review"
-              to="/finance"
-            />
-            <StatTile
               label="Value not insured"
               value={insurance?.value ? inrShort(insurance.value.atRisk) : '—'}
               detail={
@@ -390,52 +451,11 @@ export function FinanceWork({ shell = false }: { shell?: boolean } = {}) {
               to="/insurance?show=missing,expired"
             />
           </div>
-          <Card title="Finance attention" action={viewLink('/finance', 'Open review queue')}>
-            <p className="mb-2 text-sm text-gray-600">
-              {!attentionReady
-                ? 'Loading current queues…'
-                : needsAttention
-                  ? 'These queues and book checks need follow-up.'
-                  : 'No outstanding Finance actions.'}
-            </p>
-            <ul className="divide-y divide-gray-100">
-              <AttentionLink
-                label="Asset reviews waiting"
-                count={queueSummary.data ? pendingAssets : null}
-                to="/finance"
-              />
-              <AttentionLink
-                label="Pending assets missing cost"
-                count={queueSummary.data ? missingCost : null}
-                to="/finance"
-              />
-              <AttentionLink
-                label="Subscription invoices awaiting approval"
-                count={subscriptionInvoices.data ? pendingSubscriptionCount : null}
-                to="/finance"
-              />
-              <AttentionLink
-                label="Subscription billing periods missing"
-                count={missingSubscriptionInvoices.data ? missingPeriods : null}
-                to="/finance"
-              />
-              <AttentionLink
-                label="Assets excluded from Schedule II totals"
-                count={books.data ? bookGaps : null}
-                to={depreciationHref({ tab: 'gaps' })}
-              />
-              <AttentionLink
-                label="Income Tax blocks missing opening WDV"
-                count={books.data ? books.data.openingMissingBlocks.length : null}
-                to="/depreciation/settings"
-              />
-            </ul>
-          </Card>
           <div className="grid gap-6 lg:grid-cols-5">
             <Card
               title="Review queue"
-              className="lg:col-span-3"
-              action={viewLink('/finance', 'Open queue')}
+              className={rejectedAssets ? 'lg:col-span-3' : 'lg:col-span-5'}
+              action={openLink('/finance', 'Open queue')}
             >
               {waiting.length ? (
                 <ul className="divide-y divide-gray-100">
@@ -445,7 +465,7 @@ export function FinanceWork({ shell = false }: { shell?: boolean } = {}) {
                       <div className="min-w-0 flex-1">
                         <Link
                           to="/finance"
-                          className="text-sm font-medium text-navy-700 no-underline hover:text-navy-500"
+                          className="max-[650px]:-my-[13px] max-[650px]:block max-[650px]:py-[13px] text-sm font-medium text-navy-700 no-underline hover:text-navy-500"
                         >
                           {i.assetCode}
                         </Link>
@@ -466,8 +486,18 @@ export function FinanceWork({ shell = false }: { shell?: boolean } = {}) {
               ) : (
                 <EmptyChart>Nothing waiting for review</EmptyChart>
               )}
+              {rejectedAssets || !(queueSummary.data || rejected.data) ? null : (
+                <p className="mt-3 mb-0 border-t border-gray-100 pt-3 text-xs text-gray-500">
+                  Nothing is sent back to a team right now.
+                </p>
+              )}
             </Card>
-            <Card title="Sent back to teams" className="lg:col-span-2">
+            {rejectedAssets ? (
+            <Card
+              title="Sent back to teams"
+              className="lg:col-span-2"
+              action={<span className="text-xs text-gray-500">{plain(rejectedAssets)}</span>}
+            >
               {rejected.data?.items.length ? (
                 <ul className="divide-y divide-gray-100">
                   {rejected.data.items.slice(0, 6).map((i) => (
@@ -486,6 +516,7 @@ export function FinanceWork({ shell = false }: { shell?: boolean } = {}) {
                 <EmptyChart>Nothing waiting on a team’s correction</EmptyChart>
               )}
             </Card>
+            ) : null}
           </div>
         </>
       )}
@@ -493,14 +524,7 @@ export function FinanceWork({ shell = false }: { shell?: boolean } = {}) {
   );
   if (!shell) return body;
   return (
-    <Shell
-      title="Finance"
-      line={summaryLine([
-        { label: 'waiting for your review', count: pendingAssets },
-        { label: 'without a cost', count: missingCost },
-        { label: 'sent back to teams', count: rejectedAssets },
-      ])}
-    >
+    <Shell title="Finance">
       {body}
     </Shell>
   );
@@ -518,7 +542,7 @@ export function FinanceOverviewCard({ fy: selectedFy }: { fy?: number } = {}) {
   return (
     <Card
       title={`Depreciation · ${fyLabel(fy)}`}
-      action={viewLink(depreciationHref({ fy }), 'Open depreciation')}
+      action={openLink(depreciationHref({ fy }), 'Open depreciation')}
     >
       {books.isError ? (
         <ErrorNotice error={books.error} retry={() => void books.refetch()} />
@@ -634,10 +658,6 @@ export function StoreDashboard() {
   return (
     <Shell
       title="Store"
-      line={summaryLine([
-        { label: 'items in store', count: inStore },
-        { label: 'ready to assign', count: ready.data?.items.length ?? 0 },
-      ])}
       actions={
         <Link to="/store" className={buttonClass()}>
           Open store
@@ -649,56 +669,62 @@ export function StoreDashboard() {
         <Loading label="Loading store…" />
       ) : (
         <>
-          <div className={cx('grid grid-cols-2 gap-3', seesValue ? 'lg:grid-cols-4' : 'lg:grid-cols-3')}>
-            <StatTile
-              label="In store"
-              value={plain(inStore)}
-              detail="Ready to give to someone"
-              to="/store"
-            />
-            <StatTile
-              label="Ready to assign"
-              value={plain(ready.data?.items.length ?? 0)}
-              detail="Prepared for hand-over"
-              to="/assets?status=Ready%20to%20Assign"
-            />
-            <StatTile
-              label="Store locations"
-              value={plain(items.length)}
-              detail="Stores and racks"
-              to="/locations"
-            />
-            {seesValue ? <StatTile label="Value in store" value={inrShort(value)} detail="Purchase cost" /> : null}
-          </div>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatTile
-              label="Issued this month"
-              value={ss?.issuedThisMonth == null ? '—' : plain(ss.issuedThisMonth)}
-              detail="From the store to people"
-              to="/store"
-            />
-            <StatTile
-              label="Approved to hand over"
-              value={handOver.data ? plain(handOver.data.toFulfil.length) : '—'}
-              detail="Requests waiting for an item"
-              to="/requests"
-            />
-            <StatTile
-              label="Idle over 180 days"
-              value={ss?.idleOver180 == null ? '—' : plain(ss.idleOver180)}
-              detail="In store, not moved in six months"
-              to="/assets?status=In%20Store"
-            />
-            <StatTile
-              label="Under repair"
-              value={ss ? plain(ss.underRepair) : '—'}
-              detail="Out of service for now"
-              to="/assets?status=Under%20Repair"
+          <div className="grid gap-3">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <StatTile
+                label="Approved to hand over"
+                value={handOver.data ? plain(handOver.data.toFulfil.length) : '—'}
+                detail="Requests waiting for an item"
+                to="/requests"
+              />
+              <StatTile
+                label="In store"
+                value={plain(inStore)}
+                detail="Ready to give to someone"
+                to="/store"
+              />
+              <StatTile
+                label="Ready to assign"
+                value={plain(ready.data?.items.length ?? 0)}
+                detail="Prepared for hand-over"
+                to="/assets?status=Ready%20to%20Assign"
+              />
+              <StatTile
+                label="Issued this month"
+                value={ss?.issuedThisMonth == null ? '—' : plain(ss.issuedThisMonth)}
+                detail="From the store to people"
+                to="/store"
+              />
+            </div>
+            <FigureStrip
+              items={[
+                {
+                  label: 'Not moved for 180 days',
+                  value: ss?.idleOver180 == null ? '—' : plain(ss.idleOver180),
+                  detail: 'Still in store',
+                  to: '/assets?status=In%20Store',
+                },
+                {
+                  label: 'Under repair',
+                  value: ss ? plain(ss.underRepair) : '—',
+                  detail: 'Out of service for now',
+                  to: '/assets?status=Under%20Repair',
+                },
+                {
+                  label: 'Store locations',
+                  value: plain(items.length),
+                  detail: 'Stores and racks',
+                  to: '/locations',
+                },
+                ...(seesValue
+                  ? [{ label: 'Value in store', value: inrShort(value), detail: 'Purchase cost' }]
+                  : []),
+              ]}
             />
           </div>
           <div className="grid gap-6 lg:grid-cols-2">
             {items.length ? (
-            <Card title="Items per store" action={viewLink('/store')}>
+            <Card title="Items per store" action={openLink('/store')}>
               <BarList
                 valueLabel="In store"
                 empty="No store locations yet"
@@ -710,7 +736,7 @@ export function StoreDashboard() {
               />
             </Card>
             ) : (
-            <Card title="In store by type" action={viewLink('/store')}>
+            <Card title="In store by type" action={openLink('/store')}>
               <BarList
                 valueLabel="In store"
                 empty="Nothing in store"
@@ -722,13 +748,13 @@ export function StoreDashboard() {
               {activity.data?.items.length ? (
                 <ul className="divide-y divide-gray-100">
                   {activity.data.items.slice(0, 8).map((a) => (
-                    <li key={a.id} className="flex items-center gap-3 py-2.5 text-sm">
-                      <span className="font-medium text-navy-700">{a.assetCode}</span>
-                      <span className="flex-1 truncate text-gray-700">
+                    <li key={a.id} className="flex items-center gap-3 py-2.5 text-sm max-[650px]:flex-wrap max-[650px]:gap-x-2 max-[650px]:gap-y-0">
+                      <span className="font-medium whitespace-nowrap text-gray-900">{a.assetCode}</span>
+                      <span className="min-w-0 flex-1 truncate text-gray-700 max-[650px]:order-last max-[650px]:basis-full max-[650px]:whitespace-normal">
                         {label[a.action] ?? a.action}
                         {a.locationName ? ` · ${a.locationName}` : ''}
                       </span>
-                      <span className="text-xs whitespace-nowrap text-gray-500">
+                      <span className="ml-auto text-xs whitespace-nowrap text-gray-500">
                         {displayDate(a.occurredAt)}
                       </span>
                     </li>
@@ -782,10 +808,13 @@ export function AuditorDashboard() {
   return (
     <Shell
       title="Verification"
-      line={summaryLine([
-        { label: 'cycles open', count: open.length },
-        { label: 'items still to check', count: Math.max(0, toVerify) },
-      ])}
+      line={summaryLine(
+        [
+          { label: open.length === 1 ? 'cycle open' : 'cycles open', count: open.length },
+          { label: 'items still to check', count: Math.max(0, toVerify) },
+        ],
+        '',
+      )}
       actions={
         <Link to="/verification" className={buttonClass()}>
           Start or continue a cycle
@@ -797,50 +826,56 @@ export function AuditorDashboard() {
         <Loading label="Loading verification…" />
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
-            <StatTile
-              label="Checked this year"
-              value={coverage == null ? '—' : `${coverage}%`}
-              detail={
-                v
-                  ? `${plain(v.checkedThisYear)} of ${plain(v.liveAssets)} assets`
-                  : 'Photo or stocktake'
-              }
-              to="/assets?verified=yes"
-            />
-            <StatTile
-              label="Never checked"
-              value={v ? plain(v.neverChecked) : '—'}
-              detail="No photo or stocktake yet"
-              to="/assets?verified=no"
-            />
-            <StatTile
-              label="To verify"
-              value={plain(Math.max(0, toVerify))}
-              detail="In open cycles"
-              to="/verification"
-            />
-            <StatTile
-              label="Verified"
-              value={plain(sum('verifiedItems'))}
-              detail="Found in place"
-              to="/verification"
-            />
-            <StatTile
-              label="Not found"
-              value={plain(sum('notFoundItems'))}
-              detail="Need follow-up"
-              to="/verification"
-            />
-            <StatTile
-              label="Wrong place"
-              value={plain(sum('wrongPlaceItems'))}
-              detail="Found elsewhere"
-              to="/verification"
+          <div className="grid gap-3">
+            <div className="grid grid-cols-2 gap-3">
+              <StatTile
+                label="Checked this year"
+                value={coverage == null ? '—' : `${coverage}%`}
+                detail={
+                  v
+                    ? `${plain(v.checkedThisYear)} of ${plain(v.liveAssets)} assets`
+                    : 'Photo or stocktake'
+                }
+                to="/assets?verified=yes"
+              />
+              <StatTile
+                label="Never checked"
+                value={v ? plain(v.neverChecked) : '—'}
+                detail="No photo or stocktake yet"
+                to="/assets?verified=no"
+              />
+            </div>
+            <FigureStrip
+              items={[
+                {
+                  label: 'Still to check',
+                  value: plain(Math.max(0, toVerify)),
+                  detail: 'In open cycles',
+                  to: '/verification',
+                },
+                {
+                  label: 'Found',
+                  value: plain(sum('verifiedItems')),
+                  detail: 'In the right place',
+                  to: '/verification',
+                },
+                {
+                  label: 'Not found',
+                  value: plain(sum('notFoundItems')),
+                  detail: 'Need follow-up',
+                  to: '/verification',
+                },
+                {
+                  label: 'Wrong place',
+                  value: plain(sum('wrongPlaceItems')),
+                  detail: 'Found elsewhere',
+                  to: '/verification',
+                },
+              ]}
             />
           </div>
           <div className="grid gap-6 lg:grid-cols-2 [&>*]:h-full">
-            <Card title="Verification cycles" action={viewLink('/verification')}>
+            <Card title="Verification cycles" action={openLink('/verification')}>
               {all.length ? (
                 <ul className="divide-y divide-gray-100">
                   {all.slice(0, 8).map((c) => {
@@ -852,7 +887,7 @@ export function AuditorDashboard() {
                           <span className="font-medium text-gray-900">{c.locationName}</span>
                           <span className="text-xs text-gray-500">
                             {' '}
-                            · {c.cycleId} · started {displayDate(c.startedAt)}
+                            · started {displayDate(c.startedAt)}
                           </span>
                           <span className="mt-1.5 block h-2.5 rounded-[4px] bg-gray-100">
                             <span
@@ -865,19 +900,23 @@ export function AuditorDashboard() {
                           {done}/{c.totalItems}
                         </span>
                         <Badge
-                          value={c.status === 'COMPLETED' ? 'COMPLETED' : 'IN_PROGRESS'}
-                          label={c.status.toLowerCase().replace('_', ' ')}
+                          value={c.status === 'ACTIVE' ? 'IN_PROGRESS' : c.status}
+                          label={c.status === 'COMPLETED' ? 'Finished' : c.status === 'ACTIVE' ? 'In progress' : undefined}
                         />
                       </li>
                     );
                   })}
                 </ul>
               ) : (
-                <EmptyChart>No verification cycles yet</EmptyChart>
+                <EmptyWithAction
+                  text="No verification cycles yet. Pick a place and check what is there."
+                  to="/verification"
+                  label="Start a cycle"
+                />
               )}
             </Card>
             {/* Where to plan the next stocktake: places with the most assets not checked in a year. */}
-            <Card title="Places not checked in a year" action={viewLink('/verification')}>
+            <Card title="Places not checked in a year" action={openLink('/verification')}>
               <BarList
                 valueLabel="Assets"
                 empty="Every place has been checked this year"
@@ -918,10 +957,10 @@ export function InsurerDashboard() {
   return (
     <Shell
       title="Insurance"
-      line={`${plain(insured)} of ${plain(s?.total ?? 0)} assets covered, purchase value ${formatInr(total)}.`}
+      line={`${plain(insured)} of ${plain(s?.total ?? 0)} assets insured, purchase value ${formatInr(total)}`}
       actions={
         <Link to="/insurance" className={buttonClass()}>
-          Insurance view
+          Open insurance
         </Link>
       }
     >
@@ -930,6 +969,35 @@ export function InsurerDashboard() {
         <Loading label="Loading insurance…" />
       ) : (
         <>
+          {/* What to renew first: policies ending soonest (within 90 days). */}
+          <Card
+            title="Cover ending in the next 90 days"
+            action={openLink('/insurance?show=due30,due90')}
+          >
+            {s?.soonest.filter((x) => x.cover === 'insurance').length ? (
+              <ul className="divide-y divide-gray-100">
+                {s.soonest
+                  .filter((x) => x.cover === 'insurance')
+                  .map((x) => (
+                    <li key={x.id} className="flex items-center gap-3 py-2.5 text-sm">
+                      <AssetPicture assetId={x.id} size={32} />
+                      <Link
+                        to={`/assets/${x.id}`}
+                        className="font-mono text-xs font-medium text-navy-700 no-underline hover:text-navy-500 max-[650px]:-my-[15px] max-[650px]:py-[15px]"
+                      >
+                        {x.assetCode}
+                      </Link>
+                      <span className="flex-1" />
+                      <span className="text-xs whitespace-nowrap text-gray-500">
+                        {x.days === 0 ? 'Today' : `${x.days} days · ${displayDate(x.date)}`}
+                      </span>
+                    </li>
+                  ))}
+              </ul>
+            ) : (
+              <p className="m-0 text-sm text-gray-500">No cover ends in the next 90 days.</p>
+            )}
+          </Card>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <StatTile
               label="Insured assets"
@@ -959,7 +1027,7 @@ export function InsurerDashboard() {
             />
           </div>
           <div className="grid gap-6 lg:grid-cols-2">
-            <Card title="Value by location" action={viewLink('/insurance')}>
+            <Card title="Value by location" action={openLink('/insurance')}>
               <BarList
                 valueLabel="Value"
                 format={inrShort}
@@ -971,7 +1039,7 @@ export function InsurerDashboard() {
                 }))}
               />
             </Card>
-            <Card title="Cover status" action={viewLink('/insurance')}>
+            <Card title="Cover status" action={openLink('/insurance')}>
               <BarList
                 valueLabel="Assets"
                 empty="No assets in view"
@@ -993,35 +1061,6 @@ export function InsurerDashboard() {
               />
             </Card>
           </div>
-          {/* What to renew first: policies ending soonest (within 90 days). */}
-          <Card
-            title="Cover ending in the next 90 days"
-            action={viewLink('/insurance?show=due30,due90')}
-          >
-            {s?.soonest.filter((x) => x.cover === 'insurance').length ? (
-              <ul className="divide-y divide-gray-100">
-                {s.soonest
-                  .filter((x) => x.cover === 'insurance')
-                  .map((x) => (
-                    <li key={x.id} className="flex items-center gap-3 py-2.5 text-sm">
-                      <AssetPicture assetId={x.id} size={32} />
-                      <Link
-                        to={`/assets/${x.id}`}
-                        className="font-mono text-xs font-medium text-navy-700 no-underline hover:text-navy-500"
-                      >
-                        {x.assetCode}
-                      </Link>
-                      <span className="flex-1" />
-                      <span className="text-xs whitespace-nowrap text-gray-500">
-                        {x.days === 0 ? 'Today' : `${x.days} days · ${displayDate(x.date)}`}
-                      </span>
-                    </li>
-                  ))}
-              </ul>
-            ) : (
-              <EmptyChart>No cover ends in the next 90 days</EmptyChart>
-            )}
-          </Card>
         </>
       )}
     </Shell>
@@ -1086,7 +1125,6 @@ export function ProcurementDashboard() {
   return (
     <Shell
       title="Procurement"
-      line={summaryLine([{ label: 'approved items to buy', count: lines.length }])}
       actions={
         <Link to="/procurement" className={buttonClass()}>
           Record a purchase
@@ -1098,62 +1136,6 @@ export function ProcurementDashboard() {
         <Loading label="Loading procurement…" />
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatTile
-              label="To buy"
-              value={plain(lines.length)}
-              detail={`${units} units approved`}
-            />
-            <StatTile
-              label="Purchases this month"
-              value={plain(thisMonth.length)}
-              detail="Recorded"
-              to="/procurement"
-            />
-            <StatTile
-              label="Spent this month"
-              value={inrShort(spentThisMonth)}
-              detail="Recorded amount"
-              to="/procurement"
-            />
-            <StatTile
-              label={`Spent in ${fyLabel(currentFy(new Date()))}`}
-              value={inrShort(spentThisFy)}
-              detail={`${plain(vendors.size)} suppliers · ${plain(purchases.data?.items.length ?? 0)} purchases on record`}
-              to="/procurement"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatTile
-              label="Waiting longest"
-              value={oldestWait == null ? '—' : `${plain(oldestWait)} days`}
-              detail="Oldest approved line not bought"
-            />
-            <StatTile
-              label="Units to buy"
-              value={plain(units)}
-              detail={`Across ${plain(lines.length)} approved lines`}
-            />
-            <StatTile
-              label="Average purchase"
-              value={thisMonth.length ? inrShort(spentThisMonth / thisMonth.length) : '—'}
-              detail="This month"
-              to="/procurement"
-            />
-            <StatTile
-              label="Biggest supplier"
-              value={
-                vendors.size
-                  ? inrShort(Math.max(...[...vendors.values()].map((v) => v.spend)))
-                  : '—'
-              }
-              detail={
-                [...vendors.entries()].sort((a, b) => b[1].spend - a[1].spend)[0]?.[0] ??
-                'No purchases this year'
-              }
-              to="/procurement"
-            />
-          </div>
           <div className="grid gap-6 lg:grid-cols-5">
             <Card title="Approved requests to buy" className="lg:col-span-3">
               {lines.length ? (
@@ -1184,7 +1166,7 @@ export function ProcurementDashboard() {
             <Card
               title="Recent purchases"
               className="lg:col-span-2"
-              action={viewLink('/procurement')}
+              action={openLink('/procurement')}
             >
               {purchases.data?.items.length ? (
                 <ul className="divide-y divide-gray-100">
@@ -1207,9 +1189,67 @@ export function ProcurementDashboard() {
               )}
             </Card>
           </div>
+          <div className="grid gap-3">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <StatTile
+                label="To buy"
+                value={plain(lines.length)}
+                detail={`${units} units approved`}
+              />
+              <StatTile
+                label="Purchases this month"
+                value={plain(thisMonth.length)}
+                detail="Recorded"
+                to="/procurement"
+              />
+              <StatTile
+                label="Spent this month"
+                value={inrShort(spentThisMonth)}
+                detail="Recorded amount"
+                to="/procurement"
+              />
+              <StatTile
+                label={`Spent in ${fyLabel(currentFy(new Date()))}`}
+                value={inrShort(spentThisFy)}
+                detail={`${plain(vendors.size)} suppliers · ${plain(purchases.data?.items.length ?? 0)} purchases on record`}
+                to="/procurement"
+              />
+            </div>
+            <FigureStrip
+              items={[
+                {
+                  label: 'Waiting longest',
+                  value: oldestWait == null ? '—' : `${plain(oldestWait)} ${oldestWait === 1 ? 'day' : 'days'}`,
+                  detail: 'Oldest approved item not bought',
+                },
+                {
+                  label: 'Units to buy',
+                  value: plain(units),
+                  detail: `Across ${plain(lines.length)} approved items`,
+                },
+                {
+                  label: 'Average purchase',
+                  value: thisMonth.length ? inrShort(spentThisMonth / thisMonth.length) : '—',
+                  detail: 'This month',
+                  to: '/procurement',
+                },
+                {
+                  label: 'Biggest supplier',
+                  value: vendors.size
+                    ? inrShort(Math.max(...[...vendors.values()].map((v) => v.spend)))
+                    : '—',
+                  detail:
+                    [...vendors.entries()].sort((a, b) => b[1].spend - a[1].spend)[0]?.[0] ??
+                    'No purchases this year',
+                  to: '/procurement',
+                },
+              ]}
+            />
+          </div>
+          {vendors.size ? (
           <Card
             title={`Spend by supplier, ${fyLabel(currentFy(new Date()))}`}
-            action={viewLink('/procurement')}
+            action={openLink('/procurement')}
           >
             <BarList
               valueLabel="Spend"
@@ -1224,6 +1264,7 @@ export function ProcurementDashboard() {
                 }))}
             />
           </Card>
+          ) : null}
         </>
       )}
     </Shell>

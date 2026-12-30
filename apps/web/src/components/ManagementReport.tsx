@@ -9,10 +9,10 @@ import { BarList, Card, ColumnChart, EmptyChart, StatTile } from './charts';
 import { ColumnsMenu } from './ColumnFilter';
 import { inrShort } from './OverviewDashboard';
 import { ReportAssetSection, printTable } from './ReportAssets';
-import { Empty, ErrorNotice, Loading, PageTitle, buttonClass, displayDate, cx, linkClass, noticeClass, tableClass, tableWrapClass } from './ui';
+import { ErrorNotice, Loading, PageTitle, buttonClass, displayDate, cx, linkClass, noticeClass, tableClass, tableWrapClass } from './ui';
 
 const money = (value: number | null) => (value == null ? '—' : inrShort(value));
-const full = (value: number | null) => (value == null ? '—' : formatInr(value));
+const full = (value: number | null) => (value == null ? <span className="text-gray-400">—</span> : formatInr(value));
 const monthName = (day: string) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', year: '2-digit', timeZone: 'UTC' });
 const grid = 'grid gap-4 empty:hidden lg:grid-cols-2 print:grid-flow-dense print:grid-cols-2 print:gap-3 [&>*]:break-inside-avoid';
@@ -131,13 +131,13 @@ function Report({ d, parts }: { d: ManagementReportData; parts: ReportPart[] }) 
         {has('life') ? <Card title="When assets reach the end of useful life">
           <div className={cx(tableWrapClass, printTable)}>
             <table className={tableClass}>
-              <thead><tr><th>When</th><th>Assets</th><th>Purchase cost</th></tr></thead>
+              <thead><tr><th>When</th><th className="text-right">Assets</th><th className="text-right">Purchase cost</th></tr></thead>
               <tbody>
                 {d.replacement.steps.map((s) => (
                   <tr key={s.years}>
                     <td>{s.count ? <Link to={reportListLink(`life${s.years}`)} className={linkClass}>{stepLabel(s.years)}</Link> : stepLabel(s.years)}</td>
-                    <td className="tabular-nums">{s.count.toLocaleString('en-IN')}</td>
-                    <td className="tabular-nums">{full(s.cost)}</td>
+                    <td className="text-right tabular-nums">{s.count.toLocaleString('en-IN')}</td>
+                    <td className="text-right tabular-nums">{full(s.cost)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -156,22 +156,22 @@ function Report({ d, parts }: { d: ManagementReportData; parts: ReportPart[] }) 
           {d.upcoming.items.length ? (
             <div className={cx(tableWrapClass, printTable)}>
               <table className={tableClass}>
-                <thead><tr><th>Subscription</th><th>Due</th><th>Amount</th></tr></thead>
+                <thead><tr><th>Subscription</th><th>Due</th><th className="text-right">Amount</th></tr></thead>
                 <tbody>
                   {d.upcoming.items.map((u) => (
                     <tr key={u.id}>
                       <td>
                         <Link to={`/subscriptions/${u.id}`} className={`${linkClass} !whitespace-normal`}>{u.name}</Link>
-                        <span className="block text-xs text-gray-500">{u.autoRenew ? 'Renews automatically' : 'Needs a decision'}</span>
+                        <span className="block text-xs text-gray-500">{u.autoRenew ? 'Renews by itself' : 'Needs a decision'}</span>
                       </td>
                       <td className="whitespace-nowrap">{displayDate(u.date)}</td>
-                      <td className="tabular-nums">{full(u.cost)}</td>
+                      <td className="text-right tabular-nums">{full(u.cost)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          ) : <Empty title="No renewals due" />}
+          ) : <EmptyChart>No renewals due</EmptyChart>}
           {d.upcoming.count > d.upcoming.items.length ? (
             <p className="mt-3 text-xs text-gray-500">Showing the first {d.upcoming.items.length} of {d.upcoming.count}.</p>
           ) : null}
@@ -180,19 +180,19 @@ function Report({ d, parts }: { d: ManagementReportData; parts: ReportPart[] }) 
           {d.savings.seats.items.length ? (
             <div className={cx(tableWrapClass, printTable)}>
               <table className={tableClass}>
-                <thead><tr><th>Subscription</th><th>Unused</th><th>Cost a year</th></tr></thead>
+                <thead><tr><th>Subscription</th><th className="text-right">Unused</th><th className="text-right">Cost a year</th></tr></thead>
                 <tbody>
                   {d.savings.seats.items.map((s) => (
                     <tr key={s.id}>
                       <td><Link to={`/subscriptions/${s.id}`} className={linkClass}>{s.name}</Link></td>
-                      <td className="tabular-nums">{s.free} of {s.seats}</td>
-                      <td className="tabular-nums">{full(s.yearly)}</td>
+                      <td className="text-right tabular-nums">{s.free} of {s.seats}</td>
+                      <td className="text-right tabular-nums">{full(s.yearly)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          ) : <Empty title="Every paid seat has a user" />}
+          ) : <EmptyChart>Every paid seat has a user</EmptyChart>}
         </Card> : null}
       </div>
       {has('cover') ? <Card title="Cover ending in the next 90 days" className="break-inside-avoid">

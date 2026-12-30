@@ -45,6 +45,17 @@ export function pendingRowsToShow(list: PendingList | undefined): PendingItem[] 
   return (list?.items ?? []).filter((item) => item.count > 0);
 }
 
+/** The kinds of work the panel lists now, so a page does not show the same fact a second time. */
+export function useWaitingKeys() {
+  return new Set(pendingRowsToShow(usePending().data).map((row) => row.key));
+}
+
+const arrow = (
+  <svg viewBox="0 0 20 20" fill="none" className="size-4 shrink-0 text-gray-400" aria-hidden="true">
+    <path d="m8 5 5 5-5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
 /**
  * "Waiting on you": one row per kind of pending work with its count, each opening the page where
  * the person acts. Shown near the top of every home page.
@@ -108,6 +119,33 @@ export function WaitingOnYou({ className }: { className?: string }) {
       </section>
     );
 
+  // One kind of work: a single line across the panel, the same height as "All caught up".
+  const only = rows.length === 1 ? rows[0] : undefined;
+  if (only)
+    return (
+      <section
+        className={cx('overflow-hidden rounded-xl border border-gray-200 bg-white', className)}
+        aria-labelledby="waiting-on-you"
+      >
+        <Link
+          to={only.href}
+          className="flex items-center gap-3 px-5 py-3.5 no-underline transition-colors hover:bg-gray-50 focus-visible:-outline-offset-2 max-[650px]:px-4"
+        >
+          <span className="grid size-7 shrink-0 place-items-center" aria-hidden="true">
+            <span className={cx('size-2.5 rounded-full', toneDot[only.tone])} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 id="waiting-on-you" className="m-0 text-sm font-semibold text-navy-900">
+              Waiting on you
+            </h2>
+            <span className="block text-sm text-gray-700">{only.label}</span>
+          </div>
+          <span className="text-lg font-semibold text-navy-900 tabular-nums">{plain(only.count)}</span>
+          {arrow}
+        </Link>
+      </section>
+    );
+
   return (
     <section
       className={cx('flex min-w-0 flex-col rounded-xl border border-gray-200 bg-white', className)}
@@ -121,23 +159,31 @@ export function WaitingOnYou({ className }: { className?: string }) {
           {plain(total)} {total === 1 ? 'item' : 'items'}
         </span>
       </header>
-      <ul className="m-0 grid list-none grid-cols-1 gap-x-6 px-3 py-2 lg:grid-cols-2">
-        {rows.map((row) => (
-          <li key={row.key} className="min-w-0 border-b border-gray-100 last:border-b-0 lg:border-b-0">
-            <Link
-              to={row.href}
-              className="flex min-h-11 items-center gap-3 rounded-md px-2 py-2.5 no-underline hover:bg-gray-50"
-            >
-              <span className={cx('size-2 shrink-0 rounded-full', toneDot[row.tone])} aria-hidden="true" />
-              <span className="min-w-0 flex-1 text-sm text-gray-800">{row.label}</span>
-              <span className="text-sm font-semibold text-gray-900 tabular-nums">{plain(row.count)}</span>
-              <svg viewBox="0 0 20 20" fill="none" className="size-4 shrink-0 text-gray-400" aria-hidden="true">
-                <path d="m8 5 5 5-5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {/* Each row draws a line below it; the last line falls outside the list and is cut off. */}
+      <div className="px-3 py-1.5 max-[650px]:px-2">
+        <ul
+          className={cx(
+            'm-0 grid list-none grid-cols-1 gap-x-6 overflow-hidden p-0 lg:grid-cols-2',
+            rows.length % 3 === 0
+              ? 'xl:grid-cols-3'
+              : 'lg:[&>li:last-child:nth-child(odd)]:col-span-2',
+          )}
+        >
+          {rows.map((row) => (
+            <li key={row.key} className="-mb-px min-w-0 border-b border-gray-100">
+              <Link
+                to={row.href}
+                className="flex min-h-[44px] items-center gap-3 rounded-md px-2 py-2.5 no-underline hover:bg-gray-50 focus-visible:-outline-offset-2"
+              >
+                <span className={cx('size-2 shrink-0 rounded-full', toneDot[row.tone])} aria-hidden="true" />
+                <span className="min-w-0 flex-1 text-sm text-gray-800">{row.label}</span>
+                <span className="text-sm font-semibold text-gray-900 tabular-nums">{plain(row.count)}</span>
+                {arrow}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
     </section>
   );
 }
@@ -161,7 +207,7 @@ export function MenuCount({ count = 0 }: { count?: number }) {
   if (!count) return null;
   return (
     <span
-      className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-navy-100 px-2 text-[11px] leading-none font-semibold text-navy-700 tabular-nums"
+      className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-navy-100 px-2 text-[11px] group-aria-[current=page]:bg-white leading-none font-semibold text-navy-700 tabular-nums"
       title={`${count} waiting on you`}
     >
       {count > 999 ? '999+' : count}

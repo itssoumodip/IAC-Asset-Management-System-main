@@ -14,6 +14,8 @@ import {
   Panel,
   Select,
   buttonClass,
+  formStackClass,
+  noticeClass,
   tableClass,
   tableWrapClass,
   cx,
@@ -156,12 +158,12 @@ export function DepreciationSettings() {
       />
       <ErrorNotice error={action.error ?? query.error} retry={() => void query.refetch()} />
       {message ? (
-        <p role="status" className="text-sm text-navy-700">
+        <p role="status" className={noticeClass('success')}>
           {message}
         </p>
       ) : null}
       <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_minmax(340px,0.6fr)]">
-        <Panel title="Asset-level calculation methods">
+        <Panel className="mb-0" title="Asset-level calculation methods">
           <p className="mb-4 text-sm text-gray-600">
             Reusable methods assigned to individual assets. The Schedule II and Income Tax books below use separate accounting settings.
           </p>
@@ -186,6 +188,7 @@ export function DepreciationSettings() {
                     <tr key={method.code}>
                       <td>
                         <span className="block min-w-40 font-medium text-gray-900">{method.label}</span>
+                        {/* The register import matches its "Depreciation Method" column on this code. */}
                         <span className="block text-xs text-gray-500">{method.code}</span>
                       </td>
                       <td>
@@ -199,7 +202,7 @@ export function DepreciationSettings() {
                         {method.calculationType === 'SLM'
                           ? 'Useful life per asset'
                           : method.calculationType === 'NONE'
-                            ? '—'
+                            ? <span className="text-gray-400">—</span>
                             : `${method.ratePercent ?? 15}% yearly`}
                       </td>
                       <td>{method.categoryLabel ?? 'All categories'}</td>
@@ -238,7 +241,7 @@ export function DepreciationSettings() {
           )}
         </Panel>
         <Panel title={editing ? `Edit ${editing.label}` : 'Create an asset-level method'}>
-          <form className="form-stack" onSubmit={save}>
+          <form className={formStackClass} onSubmit={save}>
             <Field label="Method name" htmlFor="method-label">
               <input
                 id="method-label"
@@ -310,15 +313,17 @@ export function DepreciationSettings() {
                 onChange={(checked) => setForm({ ...form, active: checked })}
               />
             ) : null}
-            <Field label="Reason for change" htmlFor="method-reason">
-              <textarea
-                id="method-reason"
-                required
-                maxLength={1000}
-                value={form.reason}
-                onChange={(event) => setForm({ ...form, reason: event.target.value })}
-              />
-            </Field>
+            <div>
+              <Field label="Reason for change" htmlFor="method-reason">
+                <textarea
+                  id="method-reason"
+                  required
+                  maxLength={1000}
+                  value={form.reason}
+                  onChange={(event) => setForm({ ...form, reason: event.target.value })}
+                />
+              </Field>
+            </div>
             <div className="flex flex-wrap gap-2">
               <button className={buttonClass()} disabled={action.isPending || !form.reason.trim()}>
                 {action.isPending ? 'Saving…' : editing ? 'Save method' : 'Create method'}

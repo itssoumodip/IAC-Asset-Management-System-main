@@ -1,7 +1,13 @@
-import type { ButtonHTMLAttributes, KeyboardEvent as ReactKeyboardEvent, PropsWithChildren, ReactNode } from 'react';
+import type {
+  ButtonHTMLAttributes,
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  PropsWithChildren,
+  ReactNode,
+} from 'react';
 import { useState, useEffect, useId, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ApiError } from '../api';
 
 /** Joins class names, skipping empty values. */
@@ -12,7 +18,7 @@ export function cx(...names: (string | false | null | undefined)[]) {
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 type ButtonSize = 'sm' | 'md';
 const buttonBase =
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy-500 disabled:cursor-not-allowed disabled:opacity-55';
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy-500 disabled:cursor-not-allowed disabled:opacity-55 max-[650px]:min-h-[44px]';
 const buttonVariants: Record<ButtonVariant, string> = {
   primary:
     'border border-navy-700 bg-navy-700 text-white hover:border-navy-800 hover:bg-navy-800 active:bg-navy-900',
@@ -38,7 +44,7 @@ export const linkClass =
 export const actionsClass = 'flex flex-wrap items-center gap-2';
 /** Back link above a page title. */
 export const backLinkClass =
-  'mb-3 inline-flex items-center gap-1 text-sm font-medium text-gray-500 no-underline hover:text-navy-700';
+  'mb-3 inline-flex items-center gap-1 text-sm font-medium text-gray-500 no-underline hover:text-navy-700 max-[650px]:mb-1 max-[650px]:min-h-[44px]';
 /** Small uppercase label above a value. */
 export const metaLabelClass =
   'mb-1 block text-[11px] font-semibold tracking-wide text-gray-500 uppercase';
@@ -53,10 +59,65 @@ export const searchFormClass =
 // card-table: on phones each row becomes a card (styles.css; labels filled in by App.tsx).
 export const tableWrapClass = 'max-w-full overflow-x-auto card-table';
 
+// Things inside a row that keep their own click.
+const rowControls =
+  'a,button,input,select,textarea,label,summary,[role="button"],[role="combobox"],[role="dialog"]';
+/**
+ * Makes a whole table row open a page: `const openRow = useRowOpen();` then
+ * `<tr {...openRow('/people/1')}>`. Keep a real link in the row for keyboard and screen readers.
+ */
+export function useRowOpen(): (path: string) => {
+  className: string;
+  onClick: (event: ReactMouseEvent) => void;
+} {
+  const navigate = useNavigate();
+  return (path) => ({
+    className: 'cursor-pointer',
+    onClick: (event) => {
+      if (event.defaultPrevented || event.shiftKey || event.altKey) return;
+      const row = event.currentTarget;
+      const target = event.target as Element;
+      // A list or pop-up drawn elsewhere on the page still sends its clicks here through React.
+      if (!row.contains(target)) return;
+      const control = target.closest(rowControls);
+      if ((control && row.contains(control)) || window.getSelection()?.toString()) return;
+      if (event.ctrlKey || event.metaKey) window.open(path, '_blank', 'noopener');
+      else navigate(path);
+    },
+  });
+}
+
+/** Column name shown on phone cards; none for a column of buttons. */
+export function cardLabel(heading: string) {
+  const text = heading.trim();
+  return /^(actions?|open)$/i.test(text) ? '' : text;
+}
+/**
+ * True when a cell holds nothing worth a line on a phone card: blank or only a dash. A drawn
+ * bar or colour dot (it has a style or a spoken name) is not blank.
+ */
+export function isBlankCell(cell: Pick<Element, 'textContent' | 'querySelector'>) {
+  return (
+    /^[-–—]?$/.test((cell.textContent ?? '').trim()) &&
+    !cell.querySelector('a,button,input,select,textarea,img,svg,canvas,[role],[aria-label],[style]')
+  );
+}
+/** Sets a cell's column name (unless the page gave one) and marks it when it is blank. */
+export function markCardCell(cell: Element, index: number, headings: string[]) {
+  // The first cell is the card's title, so it always shows.
+  cell.toggleAttribute('data-empty', index > 0 && isBlankCell(cell));
+  if (cell.hasAttribute('data-label') && !cell.hasAttribute('data-label-auto')) return;
+  const text = cell.hasAttribute('colspan') ? '' : (headings[index] ?? '');
+  if (cell.getAttribute('data-label') !== text) cell.setAttribute('data-label', text);
+  cell.setAttribute('data-label-auto', '');
+}
+
+const cardTables = '.card-table > table';
 /**
  * Gives every cell of a ".card-table" table the name of its column (data-label), so the phone
- * card layout can show it. Runs once for the whole app and follows table updates. A cell that
- * already has its own data-label (set by the page) keeps it.
+ * card layout can show it, and marks blank cells (data-empty), which phones hide. Runs once for
+ * the whole app and follows table updates. A cell that already has its own data-label (set by
+ * the page) keeps it. Also runs the sideways scroll hint of the same tables.
  */
 export function useCardTableLabels(root: HTMLElement | null) {
   useEffect(() => {
@@ -68,35 +129,106 @@ export function useCardTableLabels(root: HTMLElement | null) {
         .map((n) => n.textContent ?? '')
         .join('')
         .trim();
-      return own || (th.getAttribute('aria-label') === 'Open' ? '' : (th.textContent ?? '').trim());
+      return cardLabel(own || (th.textContent ?? ''));
     };
-    const label = () => {
-      root.querySelectorAll('.card-table > table').forEach((table) => {
-        const headings = Array.from(table.querySelectorAll(':scope > thead > tr:last-child > th')).map(headingOf);
-        if (!headings.length) return;
-        table.querySelectorAll(':scope > tbody > tr').forEach((row) => {
-          Array.from(row.children).forEach((cell, i) => {
-            if (cell.hasAttribute('data-label') && !cell.hasAttribute('data-label-auto')) return;
-            const text = cell.hasAttribute('colspan') ? '' : (headings[i] ?? '');
-            if (cell.getAttribute('data-label') !== text) cell.setAttribute('data-label', text);
-            cell.setAttribute('data-label-auto', '');
-          });
+    const headingsOf = (table: Element) =>
+      Array.from(table.querySelectorAll(':scope > thead > tr:last-child > th')).map(headingOf);
+    const markRow = (row: Element, headings: string[]) =>
+      Array.from(row.children).forEach((cell, i) => markCardCell(cell, i, headings));
+    const markTable = (table: Element) => {
+      const headings = headingsOf(table);
+      if (!headings.length) return;
+      table.querySelectorAll(':scope > tbody > tr').forEach((row) => markRow(row, headings));
+    };
+    root.querySelectorAll(cardTables).forEach(markTable);
+    // Only the rows and tables that changed are read again. Attributes are not watched, so the
+    // marks set here do not wake it up.
+    const observer = new MutationObserver((records) => {
+      const tables = new Set<Element>();
+      const rows = new Set<Element>();
+      for (const { target, addedNodes } of records) {
+        const el = target instanceof Element ? target : target.parentElement;
+        const row = el?.closest(`${cardTables} > tbody > tr`);
+        const table = el?.closest(cardTables);
+        if (row) rows.add(row);
+        else if (table) tables.add(table);
+        addedNodes.forEach((node) => {
+          if (!(node instanceof Element)) return;
+          if (node.matches(cardTables)) tables.add(node);
+          node.querySelectorAll(cardTables).forEach((inner) => tables.add(inner));
         });
+      }
+      tables.forEach(markTable);
+      const headings = new Map<Element, string[]>();
+      rows.forEach((row) => {
+        const table = row.closest(cardTables);
+        if (!table || tables.has(table)) return;
+        if (!headings.has(table)) headings.set(table, headingsOf(table));
+        if (headings.get(table)!.length) markRow(row, headings.get(table)!);
       });
-    };
-    label();
-    // childList only: setting the labels (attributes) does not wake it up again.
-    const observer = new MutationObserver(label);
-    observer.observe(root, { childList: true, subtree: true });
+    });
+    observer.observe(root, { childList: true, characterData: true, subtree: true });
     return () => observer.disconnect();
+  }, [root]);
+  useScrollHints(root);
+}
+
+/**
+ * Marks each wide table's box with the side that has more columns (data-more-left / -right);
+ * tailwind.css draws the soft fade there.
+ */
+function useScrollHints(root: HTMLElement | null) {
+  useEffect(() => {
+    if (!root) return;
+    const measure = (box: Element) => {
+      const left = box.scrollLeft;
+      const right = box.scrollWidth - box.clientWidth - left;
+      // A few pixels are rounding, not a hidden column.
+      box.toggleAttribute('data-more-left', left > 4);
+      box.toggleAttribute('data-more-right', right > 4);
+    };
+    const sizes = new ResizeObserver((entries) => {
+      new Set(entries.map((entry) => entry.target.closest('.card-table'))).forEach((box) => {
+        if (box) measure(box);
+      });
+    });
+    const seen = new WeakSet<Element>();
+    // The box and its table are both watched: either one can change width.
+    const watch = (from: Element) =>
+      [from, ...from.querySelectorAll(`.card-table, ${cardTables}`)].forEach((el) => {
+        if (seen.has(el) || !el.matches(`.card-table, ${cardTables}`)) return;
+        seen.add(el);
+        sizes.observe(el);
+      });
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Element && event.target.matches('.card-table')) measure(event.target);
+    };
+    watch(root);
+    const added = new MutationObserver((records) =>
+      records.forEach((record) =>
+        record.addedNodes.forEach((node) => {
+          if (node instanceof Element) watch(node);
+        }),
+      ),
+    );
+    added.observe(root, { childList: true, subtree: true });
+    // Scroll events do not bubble, so listen on the way down.
+    root.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    return () => {
+      added.disconnect();
+      sizes.disconnect();
+      root.removeEventListener('scroll', onScroll, { capture: true });
+    };
   }, [root]);
 }
 /** Styles a whole data table (header, cells, rows) from the <table> element. */
 export const tableClass = cx(
-  'w-full min-w-0 border-collapse text-left text-sm',
-  '[&_th]:border-b [&_th]:border-gray-200 [&_th]:bg-gray-50 [&_th]:px-3 [&_th]:py-2.5 [&_th]:text-xs [&_th]:font-medium [&_th]:tracking-normal [&_th]:whitespace-nowrap [&_th]:text-gray-500 [&_th]:normal-case',
-  '[&_td]:border-b [&_td]:border-gray-100 [&_td]:px-3 [&_td]:py-3 [&_td]:min-w-24 [&_td]:align-middle [&_td]:text-gray-700 [&_td:first-child]:max-w-none [&_td:first-child]:whitespace-nowrap',
+  'w-full min-w-0 border-collapse text-left text-sm tabular-nums',
+  '[&_th]:border-b [&_th]:border-gray-200 [&_th]:bg-gray-50 [&_th]:h-10 [&_th]:px-3 [&_th]:py-2 [&_th]:text-xs [&_th]:font-medium [&_th]:tracking-normal [&_th]:whitespace-nowrap [&_th]:text-gray-500 [&_th]:normal-case',
+  '[&_td]:border-b [&_td]:border-gray-100 [&_td]:h-13 [&_td]:px-3 [&_td]:py-2.5 [&_td]:min-w-24 [&_td]:align-middle [&_td]:text-gray-700 [&_td:first-child]:max-w-none [&_td:first-child]:whitespace-nowrap',
   '[&_tbody_tr:last-child_td]:border-b-0 [&_tbody_tr:hover]:bg-gray-50/70',
+  // Paper keeps its tighter rows.
+  'print:[&_th]:h-auto print:[&_td]:h-auto',
 );
 type NoticeTone = 'info' | 'success' | 'warning' | 'danger';
 const noticeTones: Record<NoticeTone, string> = {
@@ -344,10 +476,21 @@ export function Empty({
   title,
   children,
   action,
-}: PropsWithChildren<{ title: string; action?: ReactNode }>) {
+  compact = false,
+}: PropsWithChildren<{
+  title: string;
+  action?: ReactNode;
+  /** Shorter box, for use inside a panel. */
+  compact?: boolean;
+}>) {
   return (
-    <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-10 text-center">
-      <h3 className="text-base font-semibold text-navy-900">{title}</h3>
+    <div
+      className={cx(
+        'rounded-xl border border-dashed border-gray-300 bg-white px-6 text-center',
+        compact ? 'py-5' : 'py-10',
+      )}
+    >
+      <h3 className={cx('font-semibold text-navy-900', compact ? 'text-sm' : 'text-base')}>{title}</h3>
       <div className="mx-auto mt-1 max-w-md text-sm text-gray-500">{children}</div>
       {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
     </div>
@@ -418,12 +561,14 @@ export function Badge({
   value: string | undefined | null;
   label?: string;
 }) {
-  const label = customLabel ?? (value ? value.replaceAll('_', ' ').toLowerCase() : 'Unknown');
+  // Codes (IN_PROGRESS) become plain words; names people typed (In Use) stay as they are.
+  const words = customLabel ?? (value ? (/[a-z]/.test(value) ? value : value.replaceAll('_', ' ').toLowerCase()) : 'Unknown');
+  const label = words.charAt(0).toUpperCase() + words.slice(1);
   const tone = toneClasses[badgeTone(value)];
   return (
     <span
       className={cx(
-        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-0.5 text-xs font-medium capitalize ring-1 ring-inset',
+        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset',
         tone.pill,
       )}
     >

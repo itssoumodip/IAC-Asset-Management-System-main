@@ -27,6 +27,7 @@ import {
   tableWrapClass,
   tableClass,
   cx,
+  useRowOpen,
 } from './ui';
 import { locationLabel, useReferences } from './References';
 import { BarList, Card, DonutChart, StatTile } from './charts';
@@ -59,6 +60,24 @@ type StatusView = 'all' | 'low' | 'out';
 const viewHref = (item: InventoryRow) =>
   `/assets?category=${encodeURIComponent(item.category)}&assetType=${encodeURIComponent(item.asset_type ?? '')}&owningTeamId=${encodeURIComponent(item.owning_team_id)}`;
 const ALL_TEAMS = '__all';
+/**
+ * The server calls every type with none available "Out of stock". That is only a problem when a
+ * minimum was set. Otherwise it is "All in use" when every item is assigned, or "None available"
+ * when some are broken, sold or lost. The numbers do not change.
+ */
+function stockWords(item: InventoryRow): { value: string; label: string } {
+  if (item.stock_status !== 'Out of stock')
+    return { value: item.stock_status === 'Low stock' ? 'PENDING' : 'In Stock', label: item.stock_status };
+  if (item.min_in_store > 0) return { value: 'Out of stock', label: 'Out of stock' };
+  return { value: '', label: item.total_count > 0 && item.assigned_count === item.total_count ? 'All in use' : 'None available' };
+}
+/** The filter lists the server's groups; this one covers "All in use" too. */
+const stockGroupLabel = (status: string) => (status === 'Out of stock' ? 'None available' : status);
+
+/** A count; zeros are gray so the real numbers stand out. */
+function CountCell({ value }: { value: number }) {
+  return <td className={cx('num', value === 0 && '!text-gray-400')}>{value.toLocaleString('en-IN')}</td>;
+}
 
 function MinCell({ item, canEdit }: { item: InventoryRow; canEdit: boolean }) {
   const queryClient = useQueryClient();
@@ -81,9 +100,15 @@ function MinCell({ item, canEdit }: { item: InventoryRow; canEdit: boolean }) {
   const valid = /^\d{1,7}$/.test(draft);
   const dirty = draft !== String(item.min_in_store);
   return (
-    <span className="flex flex-col items-start gap-1">
+    <span className="flex flex-col items-end gap-1 max-[650px]:items-start">
       <input
-        className={cx(inputClass, 'h-8 min-h-8 w-16 shrink-0 !px-2 text-right tabular-nums')}
+        // Quiet until used: a plain number on a light patch, and a full box on hover or focus.
+        className={cx(
+          inputClass,
+          'h-8 !w-14 shrink-0 !px-2 text-right tabular-nums [appearance:textfield] min-[651px]:border-transparent min-[651px]:bg-gray-50 min-[651px]:hover:border-gray-300 min-[651px]:hover:bg-white min-[651px]:focus:border-navy-500 min-[651px]:focus:bg-white',
+          draft === '0' && '!text-gray-400',
+        )}
+        title="Fewest to keep in store. Type a number to change it."
         type="number"
         min={0}
         step={1}
@@ -134,6 +159,7 @@ const FILTER_KEYS = ['type', 'category', 'team', 'stock'] as const;
 export function Inventory() {
   const { user } = useSession();
   const refs = useReferences();
+  const openRow = useRowOpen();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') ?? '');
   const search = params.get('q') ?? '';
@@ -203,7 +229,7 @@ export function Inventory() {
     { key: 'type', title: 'Product type', options: count((r) => r.asset_type || 'Unspecified').map(([v, n]) => ({ value: v, label: `${v} (${n})` })), selected: picked('type') },
     { key: 'category', title: 'Category', options: count((r) => r.category).map(([v, n]) => ({ value: v, label: `${v} (${n})` })), selected: picked('category') },
     { key: 'team', title: 'Team', options: count((r) => r.team_code).map(([v, n]) => ({ value: v, label: `${v} (${n})` })), selected: picked('team') },
-    { key: 'stock', title: 'Stock', options: count((r) => r.stock_status).map(([v, n]) => ({ value: v, label: `${v} (${n})` })), selected: picked('stock') },
+    { key: 'stock', title: 'Stock', options: count((r) => r.stock_status).map(([v, n]) => ({ value: v, label: `${stockGroupLabel(v)} (${n})` })), selected: picked('stock') },
   ];
   // Location is filtered on the server (it decides which assets a row counts), with everything
   // inside a chosen place included. Shown as the "Kept at" column's funnel, like the catalog.
@@ -243,6 +269,14 @@ export function Inventory() {
     );
 
   const filtered = Boolean(search || locationId || status !== 'all' || FILTER_KEYS.some((k) => picked(k).length));
+  const shortRows = rows
+    .map((r) => ({
+      label: `${r.asset_type || 'Unspecified'} · ${r.team_code}`,
+      value: Math.max(0, r.min_in_store - available(r)),
+      note: `min ${r.min_in_store}`,
+      to: viewHref(r),
+    }))
+    .filter((r) => r.value > 0);
   const totals = rows.reduce(
     (t, r) => ({
       total: t.total + r.total_count,
@@ -317,7 +351,7 @@ export function Inventory() {
               tone: 'text-navy-900',
             },
             { view: 'low', label: 'Low stock', detail: 'Below the minimum', value: summary?.low, tone: 'text-yellow-800' },
-            { view: 'out', label: 'Out of stock', detail: 'None available', value: summary?.out, tone: 'text-red-700' },
+            { view: 'out', label: 'None available', detail: 'All in use or elsewhere', value: summary?.out, tone: 'text-navy-900' },
           ] as const
         ).map((chip) => (
           <button
@@ -348,7 +382,7 @@ export function Inventory() {
         ))}
       </div>
       {rows.length ? (
-        <div className="mb-6 grid gap-6 lg:grid-cols-3">
+        <div className={cx('mb-6 grid gap-6', shortRows.length ? 'lg:grid-cols-3' : 'lg:grid-cols-2')}>
           <Card title="Where the assets are">
             <DonutChart
               valueLabel="Assets"
@@ -365,6 +399,7 @@ export function Inventory() {
           <Card title="Largest product types">
             <BarList
               valueLabel="Assets"
+              limit={6}
               items={rows.map((r) => ({
                 label: `${r.asset_type || 'Unspecified'} · ${r.team_code}`,
                 value: r.total_count,
@@ -373,20 +408,12 @@ export function Inventory() {
               }))}
             />
           </Card>
-          <Card title="Short of minimum stock">
-            <BarList
-              valueLabel="Short by"
-              empty="Every product type meets its minimum"
-              items={rows
-                .map((r) => ({
-                  label: `${r.asset_type || 'Unspecified'} · ${r.team_code}`,
-                  value: Math.max(0, r.min_in_store - (r.in_store_count + r.ready_count)),
-                  note: `min ${r.min_in_store}`,
-                  to: viewHref(r),
-                }))
-                .filter((r) => r.value > 0)}
-            />
-          </Card>
+          {/* Only when something is short; otherwise one line above the table says so. */}
+          {shortRows.length ? (
+            <Card title="Short of minimum stock">
+              <BarList valueLabel="Short by" limit={6} items={shortRows} />
+            </Card>
+          ) : null}
         </div>
       ) : null}
       <Panel title="Stock by product type">
@@ -437,15 +464,22 @@ export function Inventory() {
         />
         {!query.isPending ? (
           <p className="mb-3 text-sm text-gray-500" aria-live="polite">
-            Total matching product types: <span className="font-medium text-gray-900">{rows.length.toLocaleString('en-IN')}</span>
+            {/* A type owned by two teams has two rows, so this can be more than the "Product types" tile. */}
+            <span className="font-medium text-gray-900">{rows.length.toLocaleString('en-IN')}</span>{' '}
+            {rows.length === 1 ? 'stock line' : 'stock lines'} (one per product type and team)
             {' · '}Assets in them: <span className="font-medium text-gray-900">{totals.total.toLocaleString('en-IN')}</span>
+            {!filtered && rows.length && !shortRows.length
+              ? rows.some((r) => r.min_in_store > 0)
+                ? ' · Every minimum is met'
+                : ' · No minimum stock set yet'
+              : null}
           </p>
         ) : null}
         {query.isPending ? (
           <Loading label="Loading inventory…" />
         ) : rows.length ? (
           <div className={tableWrapClass}>
-            <table className={cx(tableClass, '[&_.num]:text-right [&_.num]:tabular-nums [&_td.num]:min-w-0 md:[&_.num]:!px-1.5 md:[&_td]:!px-2 md:[&_th]:!px-2')}>
+            <table className={cx(tableClass, '[&_.num]:text-right [&_.num]:tabular-nums [&_td]:!min-w-0 md:[&_.num]:!px-1.5 md:[&_td]:!px-2 md:[&_th]:!px-2')}>
               <thead>
                 <tr>
                   <th>
@@ -481,13 +515,13 @@ export function Inventory() {
                   {show('ready') ? <th className="num">Ready</th> : null}
                   {show('assigned') ? <th className="num">Assigned</th> : null}
                   {show('other') ? <th className="num">Other</th> : null}
-                  {show('min') ? <th>Minimum</th> : null}
+                  {show('min') ? <th className="num">Minimum</th> : null}
                   <th aria-label="Open" />
                 </tr>
               </thead>
               <tbody>
                 {rows.map((item) => (
-                  <tr key={`${item.category}-${item.asset_type}-${item.owning_team_id}`}>
+                  <tr key={`${item.category}-${item.asset_type}-${item.owning_team_id}`} {...openRow(viewHref(item))}>
                     <td>
                       <span className="font-medium text-gray-900">
                         {item.asset_type || 'Unspecified'}
@@ -508,22 +542,23 @@ export function Inventory() {
                             ) : null}
                           </div>
                         ) : (
-                          '—'
+                          <span className="text-gray-400">—</span>
                         )}
                       </td>
                     ) : null}
                     {show('stock') ? (
                       <td>
-                        <Badge value={item.stock_status} />
+                        <Badge {...stockWords(item)} />
                       </td>
                     ) : null}
-                    {show('total') ? <td className="num">{item.total_count}</td> : null}
-                    {show('inStore') ? <td className="num">{item.in_store_count}</td> : null}
-                    {show('ready') ? <td className="num">{item.ready_count}</td> : null}
-                    {show('assigned') ? <td className="num">{item.assigned_count}</td> : null}
-                    {show('other') ? <td className="num">{item.other_count}</td> : null}
+                    {show('total') ? <CountCell value={item.total_count} /> : null}
+                    {show('inStore') ? <CountCell value={item.in_store_count} /> : null}
+                    {show('ready') ? <CountCell value={item.ready_count} /> : null}
+                    {show('assigned') ? <CountCell value={item.assigned_count} /> : null}
+                    {show('other') ? <CountCell value={item.other_count} /> : null}
                     {show('min') ? (
-                      <td className="!min-w-0">
+                      // A click beside the box must not open the catalog and lose a number not saved yet.
+                      <td className="num cursor-default" onClick={(event) => event.stopPropagation()}>
                         <MinCell item={item} canEdit={can(user, 'asset.edit', item.owning_team_id)} />
                       </td>
                     ) : null}
@@ -539,6 +574,17 @@ export function Inventory() {
           </div>
         ) : filtered ? (
           <Empty title="No matching stock">Try clearing a filter or search term.</Empty>
+        ) : defaultOwn && !allTeams && !owningTeamId ? (
+          <Empty
+            title="Your teams have no stock"
+            action={
+              <button type="button" className={buttonClass('secondary')} onClick={() => setParam('allTeams', 'true')}>
+                Show all teams
+              </button>
+            }
+          >
+            Only stock owned by your own teams is shown here.
+          </Empty>
         ) : (
           <Empty title="No assets yet">
             Stock appears here once assets are added to the catalog.

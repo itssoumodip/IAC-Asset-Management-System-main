@@ -226,6 +226,7 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
 
   return (
     <Panel
+      className="mb-0"
       title={`Invoices${items.length ? ` · ${items.length}` : ''}`}
       action={
         data?.canUpload && !open ? (
@@ -239,7 +240,8 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
       <ErrorNotice error={query.error ?? action.error} />
       <p className="mb-4 text-xs text-gray-500">Only the IT team, Finance and auditors can see invoices. The people who use this subscription cannot.</p>
 
-      {data?.totals ? (
+      {/* Two "nothing yet" boxes say no more than the history below does. */}
+      {data?.totals && (data.totals.thisYear.length || data.totals.allTime.length) ? (
         <div className="mb-5 flex flex-col gap-3 sm:flex-row">
           <MoneyBox title={`This financial year (from ${displayDate(data.totals.yearStart)})`} rows={data.totals.thisYear} />
           <MoneyBox title="All time" rows={data.totals.allTime} />
@@ -431,11 +433,11 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
                   </p>
                 ) : null}
               </div>
-              <span className="flex shrink-0 gap-2">
-                <a href={`/api/v1/subscription-invoices/${i.id}/file`} target="_blank" rel="noreferrer noopener" className={cx(buttonClass('secondary', 'sm'), 'no-underline')} aria-label={`View ${i.fileName}`}>
+              <span className="flex shrink-0 flex-wrap gap-2">
+                <a href={`/api/v1/subscription-invoices/${i.id}/file`} target="_blank" rel="noreferrer noopener" className={cx(buttonClass('secondary', 'sm'), 'max-[650px]:min-h-[44px] no-underline')} aria-label={`View ${i.fileName}`}>
                   View
                 </a>
-                <a href={`/api/v1/subscription-invoices/${i.id}/file?download=1`} download={i.fileName} className={cx(buttonClass('secondary', 'sm'), 'no-underline')} aria-label={`Download ${i.fileName}`}>
+                <a href={`/api/v1/subscription-invoices/${i.id}/file?download=1`} download={i.fileName} className={cx(buttonClass('secondary', 'sm'), 'max-[650px]:min-h-[44px] no-underline')} aria-label={`Download ${i.fileName}`}>
                   Download
                 </a>
                 {data?.canDelete ? (
@@ -460,9 +462,8 @@ export function SubscriptionInvoicesPanel({ subscriptionId, subscriptionName }: 
   );
 }
 
-/** Finance review: live subscriptions whose billing periods ended with no invoice. */
-export function MissingSubscriptionInvoices() {
-  const query = useQuery({
+const useMissingInvoices = () =>
+  useQuery({
     queryKey: ['subscription-invoices', 'missing'],
     queryFn: ({ signal }) =>
       api<{ items: { subscriptionId: string; subscriptionName: string; subscriptionCode: string; billingCycle: string; missing: { start: string; end: string }[] }[] }>(
@@ -470,9 +471,40 @@ export function MissingSubscriptionInvoices() {
         { signal },
       ),
   });
+const useInvoiceQueue = (show: 'PENDING' | 'ALL') =>
+  useQuery({
+    queryKey: ['subscription-invoices', 'queue', show],
+    queryFn: ({ signal }) =>
+      api<{ items: SubscriptionInvoice[] }>(`/finance/subscription-invoices${show === 'PENDING' ? '?status=PENDING' : ''}`, { signal }),
+  });
+
+/** Top of Finance review: how many subscription invoices need attention, and a jump down to them. */
+export function SubscriptionInvoiceCounts() {
+  const waiting = useInvoiceQueue('PENDING').data?.items.length;
+  const missing = useMissingInvoices().data?.items.length;
+  if (waiting === undefined || missing === undefined) return null;
+  return (
+    <button
+      type="button"
+      className={buttonClass('ghost', 'sm')}
+      onClick={() => document.getElementById('subscription-invoices')?.scrollIntoView()}
+    >
+      <span>
+        Subscription invoices: <span className={waiting ? 'font-semibold text-navy-700' : undefined}>{waiting} waiting</span> · {missing} missing
+      </span>
+      <svg viewBox="0 0 16 16" className="size-3.5" aria-hidden="true">
+        <path d="M8 3v10M4 9l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      </svg>
+    </button>
+  );
+}
+
+/** Finance review: live subscriptions whose billing periods ended with no invoice. */
+export function MissingSubscriptionInvoices() {
+  const query = useMissingInvoices();
   const items = query.data?.items ?? [];
   return (
-    <Panel title={`Subscriptions missing invoices${items.length ? ` · ${items.length}` : ''}`}>
+    <Panel className="mb-0" title={`Subscriptions missing invoices${items.length ? ` · ${items.length}` : ''}`}>
       <ErrorNotice error={query.error} />
       {items.length ? (
         <ul className="divide-y divide-gray-100">
@@ -506,11 +538,7 @@ export function MissingSubscriptionInvoices() {
 export function SubscriptionInvoiceQueue() {
   const client = useQueryClient();
   const [show, setShow] = useState<'PENDING' | 'ALL'>('PENDING');
-  const query = useQuery({
-    queryKey: ['subscription-invoices', 'queue', show],
-    queryFn: ({ signal }) =>
-      api<{ items: SubscriptionInvoice[] }>(`/finance/subscription-invoices${show === 'PENDING' ? '?status=PENDING' : ''}`, { signal }),
-  });
+  const query = useInvoiceQueue(show);
   const action = useAction();
   const [askReason, reasonDialog] = useReasonDialog();
   const items = query.data?.items ?? [];
@@ -536,6 +564,7 @@ export function SubscriptionInvoiceQueue() {
 
   return (
     <Panel
+      className="mb-0"
       title={`Subscription invoices${show === 'PENDING' ? ` waiting · ${items.length}` : ''}`}
       action={
         <button type="button" className={buttonClass('ghost', 'sm')} onClick={() => setShow(show === 'PENDING' ? 'ALL' : 'PENDING')}>

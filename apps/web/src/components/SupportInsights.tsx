@@ -82,7 +82,7 @@ export function SupportInsights() {
   return (
     <section className={cx('mb-6 flex flex-col gap-6 transition-opacity', query.isFetching && 'opacity-70')}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-gray-600">
+        <p className="m-0 text-sm text-gray-600">
           <span className="font-semibold text-navy-900">{scopeLine}</span> · raised and fixed in {periodWord}; open
           counts are as of now.
         </p>
@@ -120,11 +120,11 @@ export function SupportInsights() {
           to="/tickets?status=OPEN"
         />
         <StatTile label="Without an owner" value={n(t?.unowned)} detail="Nobody has taken it" to="/tickets?unowned=1" />
-        <StatTile label="First reply" value={duration(t?.medianFirstResponseHours)} detail="Typical (median) wait" />
+        <StatTile label="First reply" value={duration(t?.medianFirstResponseHours)} detail="Typical wait" />
         <StatTile
           label="Time to fix"
           value={duration(t?.medianFixHours)}
-          detail={t?.averageFixHours != null ? `Average ${duration(t.averageFixHours)}` : 'Typical (median)'}
+          detail={t?.averageFixHours != null ? `Average ${duration(t.averageFixHours)}` : 'Typical time'}
         />
       </div>
 
@@ -160,7 +160,7 @@ export function SupportInsights() {
               items={d.byTeam.map((r) => ({
                 label: r.team,
                 value: r.raised,
-                note: `${r.fixed} fixed · ${r.open} open · fix ${duration(r.medianFixHours)}`,
+                note: `${r.fixed} fixed · ${r.open} open${r.medianFixHours == null ? '' : ` · usually fixed in ${duration(r.medianFixHours)}`}`,
                 to: `/tickets?teamId=${r.teamId}`,
               }))}
             />
@@ -179,7 +179,7 @@ export function SupportInsights() {
                 >
                   {p.raised} raised · <span className={p.open && p.priority === 'HIGH' ? 'font-semibold text-red-700' : ''}>{p.open} open</span>
                 </Link>
-                <span className="text-xs text-gray-500">fix {duration(p.medianFixHours)}</span>
+                {p.medianFixHours == null ? null : <span className="text-xs text-gray-500">usually fixed in {duration(p.medianFixHours)}</span>}
               </li>
             ))}
           </ul>
@@ -196,7 +196,7 @@ export function SupportInsights() {
                     </span>
                   </Link>
                   <span className={cx('text-xs whitespace-nowrap', o.ageDays >= 7 ? 'font-semibold text-red-700' : 'text-gray-500')}>
-                    {o.ageDays === 0 ? 'today' : `${o.ageDays}d`}
+                    {o.ageDays === 0 ? 'today' : `${o.ageDays} ${o.ageDays === 1 ? 'day' : 'days'}`}
                   </span>
                 </li>
               ))}

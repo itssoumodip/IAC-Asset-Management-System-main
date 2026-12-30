@@ -298,8 +298,8 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   cx(
     'group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm no-underline shadow-none ring-0 transition-colors duration-150 outline-none focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-navy-500',
     isActive
-      ? 'bg-navy-50 font-semibold text-navy-700'
-      : 'text-gray-600 hover:bg-gray-50 hover:text-navy-900',
+      ? 'bg-navy-100 font-semibold text-navy-800 before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-navy-700'
+      : 'text-gray-700 hover:bg-gray-50 hover:text-navy-900',
   );
 function SideLink({
   to,
@@ -324,7 +324,7 @@ function SideLink({
           <span
             className={cx(
               'grid size-5 shrink-0 place-items-center [&>svg]:size-[18px]',
-              isActive ? 'text-navy-700' : 'text-gray-400 group-hover:text-navy-700',
+              isActive ? 'text-navy-700' : 'text-gray-500 group-hover:text-navy-700',
             )}
           >
             <NavIcon name={icon} />
@@ -350,7 +350,7 @@ function NavGroup({
   if (!items.length) return null;
   return (
     <div className="mt-5 first:mt-1">
-      <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-gray-400">
+      <p className="m-0 px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-gray-500">
         {label}
       </p>
       <nav aria-label={ariaLabel} className="flex flex-col gap-0.5">
@@ -442,14 +442,14 @@ function ProfileMenu({
         <Link
           to="/profile"
           onClick={() => setOpen(false)}
-          className="flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-gray-700 no-underline hover:bg-gray-50 hover:text-navy-800"
+          className="flex min-h-[44px] items-center rounded-lg px-3 text-sm font-medium text-gray-700 no-underline hover:bg-gray-50 hover:text-navy-800"
         >
           My profile
         </Link>
         <div className="my-1 border-t border-gray-100" />
         <button
           type="button"
-          className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-gray-700 hover:bg-gray-50 hover:text-red-700"
+          className="flex min-h-[44px] w-full items-center rounded-lg px-3 text-left text-sm font-medium text-gray-700 hover:bg-gray-50 hover:text-red-700"
           onClick={() => {
             setOpen(false);
             onSignOut();
@@ -468,6 +468,8 @@ function Shell() {
   // The sidebar's catalog link reopens the last search and filters.
   const catalogLink = useCatalogHref();
   const [menuOpen, setMenuOpen] = useState(false);
+  const { pathname } = useLocation();
+  const menuList = useRef<HTMLDivElement>(null);
   // Phone card layout for every table: label each cell with its column name.
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null);
   useShowMessages(mainEl);
@@ -493,6 +495,16 @@ function Shell() {
       setMenuOpen(!menuOpen);
     }
   }
+  // A long menu (admins) can hide the open page's link below the fold: bring it to the middle.
+  useEffect(() => {
+    const box = menuList.current;
+    const link = box?.querySelector('[aria-current="page"]');
+    if (!box || !link) return;
+    const list = box.getBoundingClientRect();
+    const item = link.getBoundingClientRect();
+    if (item.top < list.top || item.bottom > list.bottom - 24)
+      box.scrollTop += item.top - list.top - (list.height - item.height) / 2;
+  }, [pathname, menuOpen, collapsed]);
   const [logoutError, setLogoutError] = useState<unknown>();
   const [signingOut, setSigningOut] = useState(false);
   const client = useQueryClient();
@@ -561,7 +573,7 @@ function Shell() {
             <strong className="text-[0.95rem] font-semibold text-navy-900">Asset Management</strong>
           </span>
         </Link>
-        <div className="flex-1 overflow-y-auto px-3 pb-4" onClick={() => setMenuOpen(false)}>
+        <div ref={menuList} className="min-h-0 flex-1 overflow-y-auto px-3 pb-9" onClick={() => setMenuOpen(false)}>
           <NavGroup label="Workspace" ariaLabel="Main navigation">
             <SideLink to="/dashboard" count={waiting['/dashboard']} icon="overview">
               {employeeHome(user) ? 'Home' : 'Dashboard'}
@@ -738,14 +750,15 @@ function Shell() {
             </NavGroup>
           ) : null}
         </div>
-        {/* px-6 matches the nav links (3 + 3), so the dot sits in the icon column. */}
-        <div className="flex shrink-0 items-center gap-3 border-t border-gray-100 bg-white px-6 py-3.5 text-xs">
+        {/* px-6 matches the nav links (3 + 3), so the dot sits in the icon column. The fade above it
+            shows that the menu goes on, instead of a link cut in half. */}
+        <div className="relative flex shrink-0 items-center gap-3 border-t border-gray-100 bg-white px-6 py-2.5 text-xs before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-8 before:bg-linear-to-t before:from-white before:to-transparent">
           <span className="grid size-5 place-items-center" aria-hidden="true">
             <span className="size-2 rounded-full bg-sky-500" />
           </span>
           <span className="flex flex-col leading-tight">
             <span className="m-0 font-medium text-gray-600">Secure staff portal</span>
-            <span className="m-0 mt-0.5 text-gray-400">Asset operations · v0.1</span>
+            <span className="m-0 mt-0.5 text-gray-500">Asset operations · v0.1</span>
           </span>
         </div>
       </aside>
@@ -793,17 +806,18 @@ function Shell() {
             </svg>
           </button>
           {/* Phones have no room for the greeting; the name keeps the bar from looking empty. */}
-          <Link to="/dashboard" className="min-w-0 truncate text-sm font-semibold text-navy-900 no-underline sm:hidden">
+          <Link to="/dashboard" className="min-w-0 truncate text-sm leading-[44px] font-semibold text-navy-900 no-underline sm:hidden">
             IAC Assets
           </Link>
           <TopbarGreeting name={user.displayName} />
-          <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-2 max-[650px]:gap-0.5">
+          {/* One height for every control on a laptop; the two shared ones are set from here. */}
+          <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-2 max-[650px]:gap-0.5 min-[901px]:[&_#view-as-select]:h-9 min-[901px]:[&>.scan-button]:h-9">
             <ViewAsMenu />
             <NavLink
               to="/notifications"
               className={({ isActive }) =>
                 cx(
-                  'relative grid size-9 place-items-center rounded-lg transition-colors [&>svg]:size-5',
+                  'relative grid size-9 shrink-0 place-items-center rounded-lg transition-colors max-[900px]:size-[44px] [&>svg]:size-5',
                   isActive
                     ? 'bg-navy-50 text-navy-700'
                     : 'text-gray-500 hover:bg-gray-100 hover:text-navy-800',
@@ -814,7 +828,7 @@ function Shell() {
               <NavIcon name="notifications" />
               {unread ? (
                 <span
-                  className="absolute top-1 right-1 grid h-4 min-w-4 place-items-center rounded-full bg-red-600 px-1 text-[10px] leading-none font-semibold text-white ring-2 ring-white"
+                  className="absolute top-1 right-1 max-[900px]:top-1.5 max-[900px]:right-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-red-600 px-1 text-[10px] leading-none font-semibold text-white ring-2 ring-white"
                   aria-hidden="true"
                 >
                   {unread > 99 ? '99+' : unread}
@@ -977,7 +991,7 @@ function ProfilePage({ user }: { user: User }) {
             />
           </Field>
           <Field label="Department" htmlFor="profile-department">
-            <span className="profile-readonly">{user?.department ?? 'Not set'}</span>
+            <span className="profile-readonly">{user?.department ?? <span className="text-gray-400">—</span>}</span>
           </Field>
           <Field label="Access roles" htmlFor="profile-roles">
             <span className="profile-readonly">
@@ -1029,13 +1043,13 @@ function ProfilePage({ user }: { user: User }) {
             />
           </Field>
         ) : null}
-        <button className="button profile-save" disabled={profileAction.isPending}>
+        <button className="button profile-save mt-5" disabled={profileAction.isPending}>
           {profileAction.isPending ? 'Saving…' : 'Save account details'}
         </button>
       </form>
       <p className="profile-notice mt-3">
-        Portal notice: {user?.portalNoticeVersion ?? '1'} ·{' '}
-        {user?.portalAcceptedAt ? 'Accepted' : 'Pending'}
+        Portal access notice, version {user?.portalNoticeVersion ?? '1'}:{' '}
+        {user?.portalAcceptedAt ? 'accepted' : 'not accepted yet'}
       </p>
       <ErrorNotice error={error} />
       <div className="profile-actions">

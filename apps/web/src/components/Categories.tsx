@@ -21,6 +21,13 @@ import {
   useConfirmDialog,
 } from './ui';
 
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** A team we cannot name: a dash until the team list has loaded, then it really is gone. */
+function UnknownTeam({ loaded }: { loaded: boolean }) {
+  return <span className="text-gray-400">{loaded ? 'Team removed' : '—'}</span>;
+}
+
 function teamLabel(team: { code: string; name: string }) {
   return team.code === team.name ? team.name : `${team.code} · ${team.name}`;
 }
@@ -66,7 +73,6 @@ export function Categories() {
   const categories: Category[] = Array.isArray(data)
     ? (data as Category[])
     : ((data as { categories?: Category[] } | undefined)?.categories ?? []);
-  const chip = 'mr-1 mb-1 inline-block rounded-md bg-gray-100 px-2 py-0.5 text-xs text-gray-700';
   const teams = refs.data?.teams?.filter((t) => t.active) ?? [];
 
   if (query.isPending) return <Loading label="Loading categories…" />;
@@ -208,13 +214,13 @@ export function Categories() {
           <div>
             <Panel title="Categories">
               <div className={tableWrapClass}>
-                <table className={cx(tableClass, 'category-table')}>
+                <table className={cx(tableClass, '[&_td]:align-top')}>
                   <thead>
                     <tr>
                       <th>Category</th>
-                      <th>Subcategories</th>
-                      <th>Owning teams</th>
                       <th>Handling team</th>
+                      <th>Owning teams</th>
+                      <th className="w-1/2">Subcategories</th>
                       <th>
                         <span className="sr-only">Actions</span>
                       </th>
@@ -224,27 +230,12 @@ export function Categories() {
                     {categories.map((cat) => (
                       <tr key={cat.categoryCode}>
                         <td>
-                          <span className="font-medium text-gray-900">{cat.categoryCode}</span>
+                          <span className="block font-medium text-gray-900">{cat.categoryCode}</span>
+                          <span className="block text-xs text-gray-500">
+                            {count((cat.subcategories ?? []).length, 'subcategory', 'subcategories')}
+                          </span>
                         </td>
-                        <td>
-                          {(cat.subcategories ?? []).map((sc) => (
-                            <span key={sc.assetTypeCode} className={chip}>
-                              {sc.label ?? sc.assetTypeCode}
-                            </span>
-                          ))}
-                          {(cat.subcategories ?? []).length ? null : <span className="text-xs text-gray-400">No subcategories yet</span>}
-                        </td>
-                        <td>
-                          {(cat.owningTeamIds ?? []).map((tid) => {
-                            const t = teams.find((team) => team.id === tid);
-                            return (
-                              <span key={tid} className={chip}>
-                                {t ? teamLabel(t) : tid}
-                              </span>
-                            );
-                          })}
-                        </td>
-                        <td>
+                        <td className="whitespace-nowrap">
                           {(() => {
                             const t = refs.data?.teams?.find(
                               (team) => team.id === cat.handlingTeamId,
@@ -252,14 +243,41 @@ export function Categories() {
                             return t ? (
                               teamLabel(t)
                             ) : (
-                              <span className="text-gray-400">Team removed</span>
+                              <UnknownTeam loaded={Boolean(refs.data)} />
                             );
                           })()}
+                        </td>
+                        <td>
+                          {(cat.owningTeamIds ?? []).map((tid) => {
+                            const t = refs.data?.teams?.find((team) => team.id === tid);
+                            return (
+                              <span key={tid} className="block whitespace-nowrap">
+                                {t ? teamLabel(t) : <UnknownTeam loaded={Boolean(refs.data)} />}
+                              </span>
+                            );
+                          })}
+                        </td>
+                        <td className="max-[650px]:col-span-full">
+                          {(cat.subcategories ?? []).length ? (
+                            <ul className="flex flex-wrap gap-1.5">
+                              {(cat.subcategories ?? []).map((sc) => (
+                                <li
+                                  key={sc.assetTypeCode}
+                                  className="rounded-md bg-gray-50 px-2 py-0.5 text-xs text-gray-600"
+                                >
+                                  {sc.label ?? sc.assetTypeCode}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <span className="text-gray-400">—</span>
+                          )}
                         </td>
                         <td>
                           <button
                             className={buttonClass('secondary', 'sm')}
                             type="button"
+                            aria-label={`Edit ${cat.categoryCode}`}
                             onClick={() => {
                               setEditing(cat);
                               setHandlingTeamId(cat.handlingTeamId);
@@ -551,6 +569,7 @@ export function Categories() {
             </div>
           </Drawer>
         </>
-      ) : null}    </>
+      ) : null}
+    </>
   );
 }

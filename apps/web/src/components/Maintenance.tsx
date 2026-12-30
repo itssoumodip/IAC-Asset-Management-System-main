@@ -446,10 +446,18 @@ function MaintenanceInsights({ team }: { team: string }) {
   const d = query.data;
   if (query.error) return <ErrorNotice error={query.error} retry={() => void query.refetch()} />;
   if (!d) return null;
+  // Only charts with something to show; a page of empty boxes tells nobody anything.
+  const show = {
+    done: d.done.some((w) => w.onTime || w.late),
+    upcoming: d.upcoming.some((w) => w.due),
+    byType: d.byType.some((r) => r.value),
+    byPerson: d.byPerson.some((r) => r.value),
+  };
+  if (!Object.values(show).some(Boolean)) return null;
   const rate = d.onTime90.total ? Math.round((d.onTime90.onTime / d.onTime90.total) * 100) : null;
   return (
-    <div className="mb-6 grid gap-6 lg:grid-cols-2">
-      <Card
+    <div className="mb-6 grid gap-6 lg:grid-cols-2 lg:[&>:last-child:nth-child(odd)]:col-span-2">
+      {show.done ? <Card
         title="Services done, last 12 weeks"
         action={
           <span className="text-xs text-gray-500">
@@ -468,8 +476,8 @@ function MaintenanceInsights({ team }: { team: string }) {
             b: w.late,
           }))}
         />
-      </Card>
-      <Card title="Coming due, next 8 weeks">
+      </Card> : null}
+      {show.upcoming ? <Card title="Coming due, next 8 weeks">
         <ColumnChart
           valueLabel="Due"
           labelHeader="Week"
@@ -482,8 +490,8 @@ function MaintenanceInsights({ team }: { team: string }) {
             detail: `Week of ${displayDate(w.weekStart)}: ${w.due} due`,
           }))}
         />
-      </Card>
-      <Card title="Schedules by asset type">
+      </Card> : null}
+      {show.byType ? <Card title="Schedules by asset type">
         <BarList
           valueLabel="Schedules"
           empty="No active schedules"
@@ -493,8 +501,8 @@ function MaintenanceInsights({ team }: { team: string }) {
             note: r.overdue ? `${r.overdue} overdue` : undefined,
           }))}
         />
-      </Card>
-      <Card title="Open work by person (next 30 days)">
+      </Card> : null}
+      {show.byPerson ? <Card title="Open work by person (next 30 days)">
         <BarList
           valueLabel="Tasks"
           empty="Nothing due in the next 30 days"
@@ -504,7 +512,7 @@ function MaintenanceInsights({ team }: { team: string }) {
             note: r.overdue ? `${r.overdue} overdue` : undefined,
           }))}
         />
-      </Card>
+      </Card> : null}
     </div>
   );
 }
@@ -552,6 +560,8 @@ export function Maintenance() {
   const summary = query.data?.summary;
   const items = list.filtered;
   const refresh = () => void query.refetch();
+  const noSchedules = summary?.active === 0 && !query.data?.items.length;
+  const teamPicker = (query.data?.teams?.length ?? 0) > 1 || team;
 
   return (
     <>
@@ -561,33 +571,51 @@ export function Maintenance() {
         title="Preventive maintenance"
         description="Repeating service tasks for assets, what is due next, and who did the work."
         action={
-          <button type="button" className={buttonClass()} onClick={() => setCreating(true)}>
-            New schedule
-          </button>
+          <div className="flex flex-wrap items-end gap-3 max-[650px]:w-full">
+            {teamPicker ? (
+              <div className="w-full sm:w-56">
+                <Select
+                  label="Team"
+                  htmlFor="maintenance-team"
+                  value={team}
+                  onChange={setTeam}
+                  menuAlign="end"
+                  options={[
+                    { value: '', label: 'All teams' },
+                    ...(query.data?.teams ?? []).map((t) => ({
+                      value: t.id,
+                      label: `${t.name} (${t.schedules})`,
+                    })),
+                  ]}
+                />
+              </div>
+            ) : null}
+            {/* With no schedules at all, the button sits in the message below instead. */}
+            {noSchedules ? null : (
+              <button type="button" className={buttonClass()} onClick={() => setCreating(true)}>
+                New schedule
+              </button>
+            )}
+          </div>
         }
       />
       <ErrorNotice error={query.error ?? stop.error} retry={refresh} />
-      {(query.data?.teams?.length ?? 0) > 1 || team ? (
-        <div className="mb-4 flex justify-end">
-          <div className="w-full sm:w-64">
-            <Select
-              label="Team"
-              htmlFor="maintenance-team"
-              value={team}
-              onChange={setTeam}
-              menuAlign="end"
-              options={[
-                { value: '', label: 'All teams' },
-                ...(query.data?.teams ?? []).map((t) => ({
-                  value: t.id,
-                  label: `${t.name} (${t.schedules})`,
-                })),
-              ]}
-            />
-          </div>
+      {noSchedules ? (
+        <div className="mb-6">
+          <Empty
+            title={team ? 'No maintenance schedules for this team' : 'No maintenance schedules yet'}
+            action={
+              <button type="button" className={buttonClass()} onClick={() => setCreating(true)}>
+                New schedule
+              </button>
+            }
+          >
+            Set up a repeating service, such as cleaning AC filters or testing a UPS battery, for one
+            asset or a whole subcategory. What is due and who did the work then show here.
+          </Empty>
         </div>
       ) : null}
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {noSchedules && !summary?.doneThisMonth ? null : <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="Overdue" value={summary?.overdue ?? '—'} detail="Past their due date" />
         <StatTile label="Due this week" value={summary?.dueThisWeek ?? '—'} detail="Next 7 days" />
         <StatTile
@@ -600,9 +628,9 @@ export function Maintenance() {
           value={summary?.doneThisMonth ?? '—'}
           detail="Completed services"
         />
-      </div>
+      </div>}
       <MaintenanceInsights team={team} />
-      <Panel>
+      {noSchedules ? null : <Panel>
         <div className="mb-4 flex flex-wrap gap-2" role="tablist">
           {views.map((v) => (
             <button
@@ -717,6 +745,7 @@ export function Maintenance() {
           </div>
         ) : (
           <Empty
+            compact
             title={
               view === 'overdue'
                 ? 'Nothing overdue'
@@ -737,7 +766,7 @@ export function Maintenance() {
               : 'Switch to All schedules to see every repeating task.'}
           </Empty>
         )}
-      </Panel>
+      </Panel>}
       {creating ? <NewSchedule onClose={() => setCreating(false)} onCreated={refresh} /> : null}
       {completing ? (
         <CompleteDrawer

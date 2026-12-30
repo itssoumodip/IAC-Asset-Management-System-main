@@ -198,12 +198,12 @@ function BlockRow({ block, opening, busy, onRate, onOpening }: {
       <td>
         <input aria-label={`${block.label} rate`} className={cx(inputClass, 'w-24')} inputMode="decimal" value={rate}
           onChange={(e) => setRate(e.target.value)} aria-invalid={!!rateError} />
-        {rateError && <span className="block text-xs text-[#CC2632]">{rateError}</span>}
+        {rateError && <span className="block text-xs text-red-600">{rateError}</span>}
       </td>
       <td>
         <input aria-label={`${block.label} opening WDV`} className={cx(inputClass, 'w-36')} inputMode="decimal" value={wdv}
           placeholder="Not entered" onChange={(e) => setWdv(e.target.value)} aria-invalid={!!wdvError} />
-        {wdvError && <span className="block text-xs text-[#CC2632]">{wdvError}</span>}
+        {wdvError && <span className="block text-xs text-red-600">{wdvError}</span>}
       </td>
       <td className="whitespace-nowrap">
         <button type="button" className={buttonClass('secondary', 'sm')}
@@ -237,7 +237,7 @@ function ClassRow({ cls, busy, onSave }: {
       <td>
         <input aria-label={`${cls.categoryCode} ${cls.assetType ?? ''} life`} className={cx(inputClass, 'w-20')} inputMode="decimal"
           value={life} onChange={(e) => setLife(e.target.value)} aria-invalid={!!lifeError} />
-        {lifeError && <span className="block text-xs text-[#CC2632]">{lifeError}</span>}
+        {lifeError && <span className="block text-xs text-red-600">{lifeError}</span>}
       </td>
       <td>
         <input aria-label={`${cls.categoryCode} ${cls.assetType ?? ''} residual percent`} className={cx(inputClass, 'w-20')}

@@ -210,6 +210,7 @@ html.installed-app body { touch-action: pan-x pan-y; }
   .card-table > table > tbody > tr > td {
     display: block;
     position: static;
+    height: auto;
     min-width: 0;
     max-width: none;
     padding: 0;
@@ -246,10 +247,60 @@ html.installed-app body { touch-action: pan-x pan-y; }
   .card-table > table > tbody > tr > td[data-label=''],
   .card-table > table > tbody > tr > td[colspan] { grid-column: 1 / -1; }
   .card-table > table > tbody > tr > td[data-label='']::before { display: none; }
-  .card-table > table > tbody > tr > td[data-label=''] > :is(a, button, div) { justify-content: flex-start; }
+  /* Button cell: buttons side by side from the left, each a comfortable touch size. */
+  .card-table > table > tbody > tr > td[data-label='']:not([colspan]):has(> :is(a, button)),
+  .card-table > table > tbody > tr > td[data-label='']:not([colspan]) > div:has(> :is(a, button)) {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  .card-table > table > tbody > tr > td[data-label='']:not([colspan]) :is(a, button).inline-flex.rounded-lg {
+    min-width: 88px;
+    min-height: 44px;
+    padding-inline: 16px;
+    font-size: 13px;
+  }
+  /* Nothing to show: no line for it (marked by useCardTableLabels). */
+  .card-table > table > tbody > tr > td[data-empty][data-label] { display: none; }
   /* A single-cell row (an empty-state message) is not a card. */
   .card-table > table > tbody > tr:has(> td:only-child) { border: 0; padding: 0; background: transparent; }
   .card-table > table > tbody > tr > td:only-child { border-bottom: 0; padding-bottom: 0; }
+}
+
+/*
+  Laptops: a table wider than its box fades at the side that has more columns (sides marked by
+  useCardTableLabels in ui.tsx). The fade shares the table's grid cell and sticks to the box edge.
+*/
+@media screen and (min-width: 651px) {
+  div.card-table:is([data-more-left], [data-more-right]) {
+    display: grid;
+    grid-template-columns: minmax(min-content, 1fr);
+  }
+  div.card-table:is([data-more-left], [data-more-right]) > table { grid-area: 1 / 1; }
+  div.card-table[data-more-left]::before,
+  div.card-table[data-more-right]::after {
+    position: sticky;
+    grid-area: 1 / 1;
+    width: 36px;
+    content: '';
+    pointer-events: none;
+  }
+  /* No z-index on the left one: a sticky first column stays on top of it. */
+  div.card-table[data-more-left]::before {
+    left: 0;
+    justify-self: start;
+    background: linear-gradient(to right, var(--color-white), transparent);
+  }
+  /* The asset catalog's sticky column has its own edge line instead. */
+  div.card-table.asset-catalog-table::before { content: none; }
+  div.card-table[data-more-right]::after {
+    right: 0;
+    z-index: 1;
+    justify-self: end;
+    background: linear-gradient(to left, var(--color-white), transparent);
+  }
 }
 
 /* Phone controls use comfortable touch targets and keep overflow inside the relevant surface. */
@@ -329,7 +380,7 @@ html.installed-app body { touch-action: pan-x pan-y; }
 }
 /* Asset catalog: the "image size" picker scales the whole row, not just the picture.
    Unlayered so it beats the table's text-sm / text-xs utilities. */
-.asset-catalog-sized td { transition: padding 140ms ease; }
+.asset-catalog-sized td { height: auto; transition: padding 140ms ease; }
 .asset-catalog-sized[data-size='s'] td { padding-top: 4px; padding-bottom: 4px; }
 .asset-catalog-sized[data-size='s'] td,
 .asset-catalog-sized[data-size='s'] td .text-sm { font-size: 12px; }

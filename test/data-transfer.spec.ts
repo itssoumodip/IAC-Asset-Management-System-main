@@ -60,6 +60,8 @@ async function mockApi(page: Page, { admin = false, failFirstCommit = false } = 
     assetEdit: {
       ...assets[0],
       status: 'In Store',
+      ownershipType: 'Owned',
+      riskLevel: 'Low',
       currentAssignment: null,
       financeStatus: undefined,
       amcApplies: false,
@@ -90,6 +92,7 @@ async function mockApi(page: Page, { admin = false, failFirstCommit = false } = 
     const json = async (body: unknown, status = 200) => route.fulfill({ status, json: body });
     if (method === 'GET' && path === '/api/v1/me')
       return json(admin ? { ...session, displayName: 'Synthetic Admin', ...superAdmin } : session);
+    if (method === 'GET' && path === '/api/v1/me/pending') return json({ items: [], total: 0 });
     if (method === 'GET' && path === '/api/v1/auth/csrf')
       return json({ csrfToken: 'synthetic-transfer-csrf' });
     if (
@@ -97,6 +100,7 @@ async function mockApi(page: Page, { admin = false, failFirstCommit = false } = 
       ['/api/v1/dashboard/holders', '/api/v1/dashboard/brands'].includes(path)
     )
       return json({ items: [] });
+    if (method === 'GET' && path === '/api/v1/dashboard') return json({});
     if (method === 'GET' && path === '/api/v1/notifications/unread-count')
       return json({ count: 0 });
     if (method === 'GET' && path === '/api/v1/references')
@@ -195,6 +199,10 @@ async function mockApi(page: Page, { admin = false, failFirstCommit = false } = 
     }
     if (method === 'GET' && /^\/api\/v1\/assets\/[^/]+\/photo$/.test(path))
       return json({ dataUrl: null, updatedAt: null });
+    if (method === 'GET' && /^\/api\/v1\/assets\/[^/]+\/photos$/.test(path))
+      return json({ max: 6, labels: ['Front', 'Back'], items: [] });
+    if (method === 'GET' && /^\/api\/v1\/assets\/[^/]+\/invoices$/.test(path))
+      return json({ items: [] });
     if (method === 'GET' && /^\/api\/v1\/assets\/[^/]+\/assignable-people$/.test(path))
       return json({ items: [] });
     if (method === 'GET' && path === `/api/v1/tickets/${ticketId}`) return json(state.ticket);
@@ -282,7 +290,7 @@ test('Admin bulk CSV preview requires explicit confirmation; expired preview can
 }) => {
   const state = await mockApi(page, { admin: true, failFirstCommit: true });
   await page.goto('/assets');
-  await page.getByText('Bulk import Asset catalog', { exact: true }).click();
+  await page.getByText('Bulk import asset catalog', { exact: true }).click();
   await importCsv(
     page,
     'Bulk import file',
@@ -399,6 +407,7 @@ test('Admin bulk CSV preview requires explicit confirmation; expired preview can
   expect(state.previews).toBe(2);
   expect(state.commits).toBe(2);
   await page.getByLabel('Search assets', { exact: true }).fill('Synthetic Bulk Alpha');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page.getByRole('row').filter({ hasText: 'Synthetic Bulk Alpha' })).toBeVisible();
   expect(state.unexpected).toEqual([]);
   await page.evaluate(() => {
@@ -415,62 +424,96 @@ test('single form CSV load and browser Excel roundtrip only populate editable fi
   page,
 }) => {
   const state = await mockApi(page, { admin: true });
-  await page.goto('/master-control');
-  await page.getByRole('button', { name: 'Edit Synthetic Operations', exact: true }).click();
-  const editor = page.locator('.master-editor');
-  await editor.getByText('Import / export form', { exact: true }).click();
+  // The edit form of one asset; the mocked record also carries private fields the form must not export.
+  await page.goto(`/assets/${assets[0].id}/edit`);
+  await expect(page.getByRole('heading', { name: 'Edit asset', exact: true })).toBeVisible();
+  const description = page.getByLabel('Description', { exact: true });
+  const amcApplies = page.getByRole('checkbox', { name: 'AMC applies to this asset', exact: true });
+  await page.getByText('Import / export form', { exact: true }).click();
   const source = csv(
-    ['__form', 'name', 'active', 'reason'],
+    ['__form', 'description', 'amcApplies', 'amcExpiry', 'reason'],
     [
       [
-        `master:departments:${departmentId}`,
-        'Synthetic Updated Operations',
-        'false',
+        'asset-edit',
+        'Synthetic updated laptop',
+        'true',
+        '2027-04-15',
         'Approved synthetic form change',
       ],
     ],
   );
-  await importCsv(page, 'Import form file', 'synthetic-master-draft.csv', source);
+  await importCsv(page, 'Import form file', 'synthetic-asset-draft.csv', source);
   await expect(
     page.getByRole('heading', { name: 'Review imported fields', exact: true }),
   ).toBeVisible();
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Synthetic Operations');
+  await expect(description).toHaveValue('Synthetic laptop 1');
+  await expect(amcApplies).not.toBeChecked();
   expect(state.writes).toEqual([]);
   await page.getByRole('button', { name: 'Load into form', exact: true }).click();
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(
-    'Synthetic Updated Operations',
-  );
-  await expect(
-    page.getByRole('checkbox', { name: 'Active for new records', exact: true }),
-  ).not.toBeChecked();
+  await expect(description).toHaveValue('Synthetic updated laptop');
+  await expect(amcApplies).toBeChecked();
   expect(state.writes).toEqual([]);
-  await page.getByLabel('Name', { exact: true }).fill("'=Synthetic literal text");
+  await description.fill("'=Synthetic literal text");
   const csvDownload = await downloadFrom(page, () =>
-    editor.getByRole('button', { name: 'Export CSV', exact: true }).click(),
+    page.getByRole('button', { name: 'Export CSV', exact: true }).click(),
   );
   const exported = await downloadText(csvDownload);
+  // Only what this person may edit: no finance fields, no version, no private columns.
   expect(exported.split(/\r?\n/)[0].replace(/^\uFEFF/, '')).toBe(
-    '"__form","name","active","reason"',
+    [
+      '__form',
+      'description',
+      'manufacturer',
+      'model',
+      'serialNumber',
+      'barcode',
+      'warrantyExpiry',
+      'lastAuditDate',
+      'nextAuditDate',
+      'disposalDate',
+      'category',
+      'assetType',
+      'ownershipType',
+      'status',
+      'condition',
+      'riskLevel',
+      'departmentId',
+      'locationId',
+      'configuration',
+      'graphics',
+      'amcExpiry',
+      'disposalMethod',
+      'commentType',
+      'dataWipeRequired',
+      'disposalReference',
+      'remarks',
+      'amcApplies',
+      'reason',
+    ]
+      .map((key) => `"${key}"`)
+      .join(','),
   );
-  expect(exported).not.toMatch(/password|secret|roles|emailVerifiedAt|portalAcceptedAt|"version"/);
+  expect(exported).not.toMatch(
+    /PRIVATE_|purchaseCost|rawFields|internalNotes|password|secret|roles|emailVerifiedAt|portalAcceptedAt|"version"/,
+  );
   expect(exported).toContain("''=Synthetic literal text");
-  await page.getByLabel('Name', { exact: true }).fill('Unsaved CSV replacement');
+  await description.fill('Unsaved CSV replacement');
   await importCsv(page, 'Import form file', csvDownload.suggestedFilename(), exported);
   await expect(
     page.getByRole('heading', { name: 'Review imported fields', exact: true }),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Load into form', exact: true }).click();
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue("'=Synthetic literal text");
+  await expect(description).toHaveValue("'=Synthetic literal text");
   expect(state.writes).toEqual([]);
-  await page.getByLabel('Name', { exact: true }).fill('Synthetic Updated Operations');
+  await description.fill('Synthetic updated laptop');
   const excelDownload = await downloadFrom(page, () =>
-    editor.getByRole('button', { name: 'Export Excel', exact: true }).click(),
+    page.getByRole('button', { name: 'Export Excel', exact: true }).click(),
   );
   expect(excelDownload.suggestedFilename()).toMatch(/\.xlsx$/);
   await excelDownload.saveAs(join(process.cwd(), 'test-results', 'data-transfer-roundtrip.xlsx'));
   const excelPath = await excelDownload.path();
   expect(excelPath).toBeTruthy();
-  await page.getByLabel('Name', { exact: true }).fill('Unapplied manual draft');
+  await description.fill('Unapplied manual draft');
   await page.getByLabel('Import form file', { exact: true }).setInputFiles({
     name: excelDownload.suggestedFilename(),
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -479,26 +522,33 @@ test('single form CSV load and browser Excel roundtrip only populate editable fi
   await expect(
     page.getByRole('heading', { name: 'Review imported fields', exact: true }),
   ).toBeVisible();
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Unapplied manual draft');
+  await expect(description).toHaveValue('Unapplied manual draft');
   await page.getByRole('button', { name: 'Load into form', exact: true }).click();
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(
-    'Synthetic Updated Operations',
-  );
+  await expect(description).toHaveValue('Synthetic updated laptop');
   expect(state.writes).toEqual([]);
   await page.getByRole('button', { name: 'Save changes', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('Synthetic Updated Operations updated.');
+  await expect(page).toHaveURL(new RegExp(`/assets/${assets[0].id}$`));
+  await expect(
+    page.getByRole('heading', { name: 'Synthetic updated laptop', exact: true }),
+  ).toBeVisible();
   expect(state.writes).toHaveLength(1);
   expect(state.writes[0]).toMatchObject({
     method: 'PATCH',
-    path: `/api/v1/master-data/departments/${departmentId}`,
+    path: `/api/v1/assets/${assets[0].id}`,
     body: {
-      name: 'Synthetic Updated Operations',
-      active: false,
+      description: 'Synthetic updated laptop',
+      amcApplies: true,
+      amcExpiry: '2027-04-15',
       reason: 'Approved synthetic form change',
     },
-    headers: { 'if-match': '"31"', 'x-csrf-token': 'synthetic-transfer-csrf' },
+    headers: { 'if-match': '"99"', 'x-csrf-token': 'synthetic-transfer-csrf' },
   });
-  expect(Object.keys(state.writes[0].body).sort()).toEqual(['active', 'name', 'reason']);
+  expect(Object.keys(state.writes[0].body).sort()).toEqual([
+    'amcApplies',
+    'amcExpiry',
+    'description',
+    'reason',
+  ]);
   expect(state.unexpected).toEqual([]);
 });
 
@@ -508,11 +558,11 @@ test('Employee exports all assigned records without private columns and imports 
   const state = await mockApi(page);
   await page.goto('/assets');
   await expect(page.getByRole('heading', { name: 'Your assets', exact: true })).toBeVisible();
-  await expect(page.getByText('Bulk import assets', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('Bulk import assignments', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: /Create asset|Edit asset/ })).toHaveCount(0);
+  await expect(page.getByText(/^Bulk import/)).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /^(Create|Add|Edit) asset$|^Edit$/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
   const file = await downloadFrom(page, () =>
-    page.getByRole('button', { name: 'Export CSV', exact: true }).click(),
+    page.getByRole('menuitem', { name: /^CSV \(\.csv\)/ }).click(),
   );
   const exported = await downloadText(file);
   expect(exported.trim().split(/\r?\n/)).toHaveLength(38);

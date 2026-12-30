@@ -130,7 +130,7 @@ export function DepreciationReport({ embedded = false }: { embedded?: boolean } 
       <span
         className={cx(
           'rounded-md px-2.5 py-1 text-xs font-semibold',
-          s.status[book] === 'CLOSED' ? 'bg-[#333F90] text-white' : 'bg-[#F0C63E]/40 text-gray-900',
+          s.status[book] === 'CLOSED' ? 'bg-navy-700 text-white' : 'bg-yellow-100 text-yellow-900',
         )}
       >
         {label}:{' '}
@@ -159,7 +159,7 @@ export function DepreciationReport({ embedded = false }: { embedded?: boolean } 
               Print / PDF
             </button>
             {canEdit && (
-              <Link to="/depreciation/settings" className={buttonClass('secondary')}>
+              <Link to="/depreciation/settings" className={cx(buttonClass('secondary'), 'max-[650px]:min-h-[44px]')}>
                 Settings
               </Link>
             )}
@@ -188,7 +188,7 @@ export function DepreciationReport({ embedded = false }: { embedded?: boolean } 
                 Print / PDF
               </button>
               {canEdit && (
-                <Link to="/depreciation/settings" className={buttonClass('secondary')}>
+                <Link to="/depreciation/settings" className={cx(buttonClass('secondary'), 'max-[650px]:min-h-[44px]')}>
                   Settings
                 </Link>
               )}
@@ -202,7 +202,7 @@ export function DepreciationReport({ embedded = false }: { embedded?: boolean } 
         </p>
       )}
 
-      <div className="flex flex-wrap items-end gap-3 print:hidden">
+      <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap print:hidden">
         <Select
           label="Financial year"
           htmlFor="fd-fy"
@@ -267,7 +267,7 @@ export function DepreciationReport({ embedded = false }: { embedded?: boolean } 
             aria-selected={tab === t.id}
             className={cx(
               'whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold',
-              tab === t.id ? 'border-[#333F90] text-[#333F90]' : 'border-transparent text-gray-600',
+              tab === t.id ? 'border-navy-700 text-navy-700' : 'border-transparent text-gray-600',
             )}
             onClick={() => selectTab(t.id)}
           >
@@ -452,7 +452,7 @@ export function DepreciationSummary({
                       <span
                         className={cx(
                           'rounded-md px-2 py-0.5 text-xs font-semibold',
-                          k.note === 'Warning' ? 'bg-gray-100 text-gray-700' : 'bg-[#CC2632]/10 text-[#CC2632]',
+                          k.note === 'Please check' ? 'bg-gray-100 text-gray-700' : 'bg-red-50 text-red-700',
                         )}
                       >
                         {k.note}
@@ -518,6 +518,10 @@ function useAssets(book: Book, filters: Record<string, string | number>, page: n
   });
 }
 
+const dash = <span className="text-gray-400">—</span>;
+/** The two statements have many money columns: tighter cells and two-line headings keep them all on a laptop. */
+const compactColumns = '[&_th]:px-2! [&_th]:align-bottom [&_th]:whitespace-normal! [&_td]:min-w-0! [&_td]:px-2!';
+
 function AssetBook({
   filters,
 }: {
@@ -551,19 +555,17 @@ function AssetBook({
       ) : !query.data ? (
         <Loading />
       ) : !rows.length ? (
-        <Empty title="No assets match these filters." />
+        <Empty compact title="No assets match these filters" />
       ) : (
         <>
           <div className={tableWrapClass}>
-            <table className={tableClass}>
+            <table className={cx(tableClass, compactColumns)}>
               <thead>
                 <tr>
                   <th className="sticky left-0 bg-white">Asset</th>
-                  <th>Category</th>
                   <th>Put to use</th>
-                  <th className="text-right">Cost</th>
-                  <th className="text-right">Residual value</th>
-                  <th className="text-right">Useful life / used / left (years)</th>
+                  <th className="text-right">Cost / residual value</th>
+                  <th className="text-right">Life / used / left (years)</th>
                   <th>Method / rate</th>
                   <th className="text-right">Opening</th>
                   <th className="text-right">Depreciation</th>
@@ -576,32 +578,37 @@ function AssetBook({
                 {rows.map((r) => (
                   <tr key={r.id} className="cursor-pointer" onClick={() => setOpen(r)}>
                     <td className="sticky left-0 bg-white">
-                      <span className="font-semibold text-[#333F90]">{r.assetCode}</span>
-                      <span className="block max-w-56 truncate text-xs text-gray-600">
+                      {/* A button, so the schedule also opens from the keyboard; the row handles the click. */}
+                      <button type="button" className="font-medium text-navy-700 hover:text-navy-500" aria-haspopup="dialog">
+                        {r.assetCode}
+                      </button>
+                      <span className="block max-w-44 truncate text-xs text-gray-600" title={r.description}>
                         {r.description}
                       </span>
+                      <span className="block max-w-44 truncate text-xs text-gray-500">{r.category}</span>
                     </td>
-                    <td>{r.category}</td>
-                    <td>{r.putToUse ? displayDate(r.putToUse) : '—'}</td>
-                    <td className="text-right">{money(r.purchaseCost)}</td>
-                    <td className="text-right">{money(r.residualValue)}</td>
+                    <td className="whitespace-nowrap">{r.putToUse ? displayDate(r.putToUse) : dash}</td>
                     <td className="text-right">
+                      {money(r.purchaseCost)}
+                      <span className="block text-xs text-gray-500">{money(r.residualValue)}</span>
+                    </td>
+                    <td className="text-right whitespace-nowrap">
                       {years(r.usefulLifeYears)} / {years(r.lifeUsed)} / {years(r.lifeLeft)}
                     </td>
                     <td>
-                      {r.depreciationMethod ?? '—'}{' '}
+                      {r.depreciationMethod ?? dash}{' '}
                       {r.ratePercent != null ? `${r.ratePercent}%` : ''}
                     </td>
                     <td className="text-right">{money(r.opening)}</td>
                     <td className="text-right">{money(r.charge)}</td>
                     <td className="text-right">{money(r.accumulated)}</td>
                     <td className="text-right">{money(r.bookValue)}</td>
-                    <td className="text-xs">
+                    <td className="max-w-32 text-xs">
                       {r.fullyDepreciated && (
                         <span className="mr-1 font-semibold text-gray-700">Fully depreciated</span>
                       )}
                       {r.nearingEnd && (
-                        <span className="mr-1 font-semibold text-[#333F90]">Nearing end</span>
+                        <span className="mr-1 font-semibold text-navy-700">Nearing end</span>
                       )}
                       {r.gaps
                         .filter(
@@ -611,7 +618,7 @@ function AssetBook({
                             g === 'NOT_IN_CLOSED_YEAR',
                         )
                         .map((g) => (
-                          <span key={g} className="mr-1 text-red-700">
+                          <span key={g} className={cx('mr-1', BLOCKING[book].includes(g) ? 'text-red-700' : 'text-gray-600')}>
                             {GAP_LABELS[g]}
                           </span>
                         ))}
@@ -681,7 +688,7 @@ function ScheduleDrawer({ row, onClose }: { row: FinanceAssetRow | null; onClose
       {row && (
         <div className="space-y-4 text-sm">
           <p>
-            <Link to={`/assets/${row.id}`} className="font-semibold text-[#333F90] no-underline hover:text-navy-500">
+            <Link to={`/assets/${row.id}`} className="font-semibold text-navy-700 no-underline hover:text-navy-500">
               Open the asset
             </Link>
             {row.scheduleIIEntry && (
@@ -788,7 +795,7 @@ function IncomeTax({ fy }: { fy: number }) {
           <Loading />
         ) : (
           <div className={tableWrapClass}>
-            <table className={tableClass}>
+            <table className={cx(tableClass, compactColumns)}>
               <thead>
                 <tr>
                   <th className="sticky left-0 bg-white">Block</th>
@@ -805,7 +812,7 @@ function IncomeTax({ fy }: { fy: number }) {
               <tbody>
                 {items.map((b) => (
                   <tr key={b.blockCode}>
-                    <td className="sticky left-0 bg-white font-semibold">
+                    <td className="sticky left-0 bg-white font-semibold whitespace-normal!">
                       {b.label ?? b.blockCode}
                     </td>
                     <td className="text-right">{b.ratePercent}%</td>
@@ -815,7 +822,7 @@ function IncomeTax({ fy }: { fy: number }) {
                     <td className="text-right">{money(b.saleProceeds)}</td>
                     <td className="text-right">{money(b.depreciation)}</td>
                     <td className="text-right">{money(b.closing)}</td>
-                    <td className="text-xs">
+                    <td className="max-w-44 text-xs">
                       {b.openingMissing && b.ratePercent > 0 && (
                         <span className="block text-red-700">
                           Starting WDV ({FIRST_FY}) not entered
@@ -1023,7 +1030,7 @@ export function DepreciationSection() {
       className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 no-underline print:hidden"
     >
       <span>
-        <span className="block text-base font-semibold text-[#333F90]">Depreciation</span>
+        <span className="block text-base font-semibold text-navy-700">Depreciation</span>
         <span className="block text-xs text-gray-600">
           Companies Act (Schedule II) and Income Tax Act
         </span>

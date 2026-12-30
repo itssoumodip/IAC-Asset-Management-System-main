@@ -8,6 +8,7 @@ import { useAction } from '../hooks';
 import { useSession } from '../session';
 import { can } from '../session';
 import {
+  Drawer,
   Empty,
   ErrorNotice,
   Field,
@@ -20,6 +21,7 @@ import {
   cx,
   displayDate,
   linkClass,
+  noticeClass,
   useConfirmDialog,
   useReasonDialog,
 } from './ui';
@@ -87,7 +89,15 @@ function ToBuy() {
   };
   const anyAction = items.some((item) => item.canClose || item.canDecline);
   if (query.error) return <ErrorNotice error={query.error} />;
-  if (!items.length) return null;
+  if (query.isPending) return null;
+  if (!items.length)
+    return (
+      <Panel title="To buy">
+        <Empty compact title="Nothing is waiting to be bought">
+          Approved requests with nothing in store show here.
+        </Empty>
+      </Panel>
+    );
   return (
     <Panel title={`To buy · ${items.length}`}>
       {confirmDialog}
@@ -130,8 +140,8 @@ function ToBuy() {
                     {item.teamCode ? <p className="m-0 mt-0.5 text-xs text-gray-500">For {item.teamCode}</p> : null}
                   </div>
                 </td>
-                <td className="whitespace-nowrap">{item.neededBy ? displayDate(item.neededBy) : 'Not given'}</td>
-                <td className="whitespace-nowrap">{item.decidedAt ? displayDate(item.decidedAt) : '—'}</td>
+                <td className="whitespace-nowrap">{item.neededBy ? displayDate(item.neededBy) : <span className="text-gray-400">—</span>}</td>
+                <td className="whitespace-nowrap">{item.decidedAt ? displayDate(item.decidedAt) : <span className="text-gray-400">—</span>}</td>
                 {anyAction ? (
                   <td data-label="">
                     <div className="flex items-center gap-2">
@@ -246,6 +256,9 @@ export function Procurement() {
   const [quantity, setQuantity] = useState('');
   const [amount, setAmount] = useState('');
   const [notes, setNotes] = useState('');
+  // The form opens in the side panel; what was typed stays if it is closed by mistake.
+  const [recording, setRecording] = useState(false);
+  const [saved, setSaved] = useState('');
 
   const data = query.data?.items ?? [];
   const totalAmount = data.reduce((sum, p) => sum + p.amount, 0);
@@ -283,6 +296,8 @@ export function Procurement() {
         setQuantity('');
         setAmount('');
         setNotes('');
+        setRecording(false);
+        setSaved(`Purchase ${purchaseCode.trim()} recorded.`);
         void query.refetch();
       })
       .catch(() => undefined);
@@ -294,12 +309,56 @@ export function Procurement() {
         eyebrow="FINANCE & REPORTS"
         title="Procurement"
         description="Approved items to buy, and a record of what was bought."
+        action={
+          <button
+            type="button"
+            className={buttonClass()}
+            onClick={() => {
+              setSaved('');
+              setRecording(true);
+            }}
+          >
+            Record a purchase
+          </button>
+        }
       />
-      <ErrorNotice error={action.error ?? query.error} />
+      <ErrorNotice error={query.error} />
+      {saved ? (
+        <p className={noticeClass('success')} role="status">
+          {saved}
+        </p>
+      ) : null}
       <ToBuy />
-      {data.length ? <ProcurementInsights data={data} /> : null}
 
-      <Panel title="Record a purchase">
+      <Drawer
+        open={recording}
+        title="Record a purchase"
+        description="Keep a note of something that was bought. This does not add an asset."
+        onClose={() => setRecording(false)}
+        footer={
+          <>
+            <button type="button" className={buttonClass('secondary')} onClick={() => setRecording(false)}>
+              Cancel
+            </button>
+            <button
+              className={buttonClass()}
+              type="button"
+              disabled={
+                !purchaseCode.trim() ||
+                !supplier.trim() ||
+                !purchaseDate ||
+                !quantity.trim() ||
+                !amount.trim() ||
+                action.isPending
+              }
+              onClick={submit}
+            >
+              {action.isPending ? 'Saving…' : 'Record purchase'}
+            </button>
+          </>
+        }
+      >
+        <ErrorNotice error={action.error} />
         <div className="grid gap-4 min-[651px]:grid-cols-2">
           <Field label="Purchase code" htmlFor="procurement-code">
             <input
@@ -351,25 +410,8 @@ export function Procurement() {
               maxLength={1000}
             />
           </Field>
-          <div className="flex justify-end min-[651px]:col-span-2">
-            <button
-              className={cx(buttonClass(), 'max-[650px]:w-full')}
-              type="button"
-              disabled={
-                !purchaseCode.trim() ||
-                !supplier.trim() ||
-                !purchaseDate ||
-                !quantity.trim() ||
-                !amount.trim() ||
-                action.isPending
-              }
-              onClick={submit}
-            >
-              {action.isPending ? 'Saving…' : 'Record purchase'}
-            </button>
-          </div>
         </div>
-      </Panel>
+      </Drawer>
 
       <Panel title="Purchase history">
         {data.length ? (
@@ -381,15 +423,15 @@ export function Procurement() {
           <Loading />
         ) : data.length ? (
           <div className={tableWrapClass}>
-            <table className={cx(tableClass, 'category-table')}>
+            <table className={cx(tableClass, '[&_.num]:text-right [&_td.num]:whitespace-nowrap')}>
               <thead>
                 <tr>
                   <th>Purchase code</th>
                   <th>Supplier</th>
                   <th>Date</th>
-                  <th>Qty</th>
-                  <th>Amount</th>
-                  <th>Created by</th>
+                  <th className="num">Quantity</th>
+                  <th className="num">Amount</th>
+                  <th>Recorded by</th>
                   <th>Notes</th>
                 </tr>
               </thead>
@@ -398,20 +440,23 @@ export function Procurement() {
                   <tr key={p.id}>
                     <td className="mono">{p.purchaseCode}</td>
                     <td>{p.supplier}</td>
-                    <td>{new Date(p.purchaseDate).toLocaleDateString('en-IN')}</td>
-                    <td className="mono">{p.quantity}</td>
-                    <td className="mono">{formatInr(p.amount)}</td>
+                    <td className="whitespace-nowrap">{displayDate(p.purchaseDate)}</td>
+                    <td className="num">{p.quantity.toLocaleString('en-IN')}</td>
+                    <td className="num">{formatInr(p.amount)}</td>
                     <td>{p.createdByName}</td>
-                    <td>{p.notes ?? '—'}</td>
+                    <td>{p.notes ?? <span className="text-gray-400">—</span>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         ) : (
-          <Empty title="No purchases recorded yet" />
+          <Empty compact title="No purchases recorded yet">
+            Use “Record a purchase” to add the first one.
+          </Empty>
         )}
       </Panel>
+      {data.length ? <ProcurementInsights data={data} /> : null}
     </>
   );
 }

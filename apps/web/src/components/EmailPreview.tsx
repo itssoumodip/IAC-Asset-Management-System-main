@@ -96,7 +96,10 @@ export function EmailPreview({ emailKey, subject, body }: { emailKey: string; su
             <span className="font-medium text-gray-900">{query.data.subject}</span>
           </p>
           {view === 'html' ? (
-            <HtmlFrame html={query.data.html} />
+            <>
+              <p className="m-0 text-xs text-gray-500 min-[651px]:hidden">Slide the email sideways to see all of it.</p>
+              <HtmlFrame html={query.data.html} />
+            </>
           ) : (
             <pre className="rounded-lg border border-gray-200 bg-white p-4 font-sans text-sm leading-6 whitespace-pre-wrap text-gray-700">{query.data.text}</pre>
           )}

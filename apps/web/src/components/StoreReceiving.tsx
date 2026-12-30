@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useAction } from '../hooks';
 import type { Asset, References } from '../types';
-import { ErrorNotice, Field, Select } from './ui';
+import { ErrorNotice, Field, Select, buttonClass, cx } from './ui';
 import { locationLabel } from './References';
 
 export function StoreReceiving({
@@ -48,7 +48,7 @@ export function StoreReceiving({
           maxLength={5000}
         />
       </Field>
-      <button className="button small" disabled={action.isPending || !locationId || !note.trim()}>
+      <button className={cx(buttonClass(), 'justify-self-start max-[650px]:w-full')} disabled={action.isPending || !locationId || !note.trim()}>
         Receive into store
       </button>
     </form>

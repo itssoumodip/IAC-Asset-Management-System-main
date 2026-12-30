@@ -56,6 +56,10 @@ async function mockApi(page: Page, onInvitation: (route: Route) => Promise<void>
     const method = request.method();
     if (method === 'GET' && path === '/api/v1/me') {
       await route.fulfill({ json: session });
+    } else if (method === 'GET' && path === '/api/v1/me/pending') {
+      await route.fulfill({ json: { items: [], total: 0 } });
+    } else if (method === 'GET' && path === '/api/v1/notifications/unread-count') {
+      await route.fulfill({ json: { unreadCount: 0 } });
     } else if (method === 'GET' && path === '/api/v1/users') {
       await route.fulfill({ json: { items: users, nextCursor: null } });
     } else if (method === 'GET' && path === '/api/v1/transfers/definitions') {

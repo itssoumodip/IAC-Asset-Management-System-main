@@ -7,6 +7,7 @@ import { can, useSession } from '../session';
 import type { Asset, User } from '../types';
 import { useReferences } from './References';
 import {
+  Badge,
   Checkbox,
   Empty,
   ErrorNotice,
@@ -51,8 +52,16 @@ const terminalAssetStatuses = new Set([
   'Stolen',
 ]);
 
+/** Plain words, in the same badge colours as the rest of the app. */
+const stateWords: Record<Transfer['state'], { value: string; label: string }> = {
+  REQUESTED: { value: 'PENDING', label: 'Waiting' },
+  ACCEPTED: { value: 'ACCEPTED', label: 'Accepted' },
+  DECLINED: { value: 'REJECTED', label: 'Declined' },
+  CANCELLED: { value: 'CANCELLED', label: 'Cancelled' },
+  FORCED: { value: 'ACCEPTED', label: 'Moved by admin' },
+};
 function StateBadge({ state }: { state: Transfer['state'] }) {
-  return <span className={`transfer-state ${state.toLowerCase()}`}>{state.toLowerCase()}</span>;
+  return <Badge {...stateWords[state]} />;
 }
 
 /** Asset detail panel: request (or, for Super Admin, force) a move to another team. */
@@ -224,7 +233,7 @@ export function TeamTransfers() {
                   <th>Asset</th>
                   <th>From → To</th>
                   <th>Reason</th>
-                  <th>State</th>
+                  <th>Status</th>
                   <th>Requested</th>
                   <th>Actions</th>
                 </tr>
@@ -250,14 +259,14 @@ export function TeamTransfers() {
                           <div className="muted">Note: {t.decisionNote}</div>
                         ) : null}
                       </td>
-                      <td data-label="State">
+                      <td data-label="Status">
                         <StateBadge state={t.state} />
                       </td>
                       <td data-label="Requested">
-                        {displayDate(t.requestedAt)}
+                        <span className="whitespace-nowrap">{displayDate(t.requestedAt)}</span>
                         <div className="muted">{t.requestedByName}</div>
                       </td>
-                      <td data-label="Actions">
+                      <td data-label={open ? '' : 'Decided on'}>
                         {open ? (
                           <div className="transfer-decision">
                             {mayAnswer ? (
@@ -316,6 +325,7 @@ export function TeamTransfers() {
           </div>
         ) : (
           <Empty
+            compact
             title={
               current.key === 'waiting'
                 ? 'No transfers waiting for a decision'

@@ -129,6 +129,8 @@ async function mockApi(
       });
     } else if (method === 'GET' && path === '/api/v1/auth/csrf') {
       await route.fulfill({ json: { csrfToken: 'synthetic-photo-csrf' } });
+    } else if (method === 'GET' && path === '/api/v1/me/pending') {
+      await route.fulfill({ json: { items: [], total: 0 } });
     } else if (method === 'GET' && path === '/api/v1/notifications/unread-count') {
       await route.fulfill({ json: { count: 0 } });
     } else {
@@ -242,9 +244,11 @@ test('Employee sees the saved photo and read-only detail on desktop and mobile; 
     ),
   ).toBeVisible();
   await expect(page.getByRole('link', { name: 'Raise a ticket', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Edit asset', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /^Edit( asset)?$/ })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /Assign asset|Transfer custody/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Record return', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^(Record return|Return to store)$/ })).toHaveCount(
+    0,
+  );
   await expect(page.getByLabel('Choose a picture of this asset', { exact: true })).toHaveCount(0);
   await expect(page.getByPlaceholder('For example: condition check at handover')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Save picture', exact: true })).toHaveCount(0);
@@ -261,7 +265,7 @@ test('Employee sees the saved photo and read-only detail on desktop and mobile; 
   );
   await page.goto(`/assets/${assetId}/edit`);
   await expect(page.getByRole('heading', { name: 'Access required', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Save asset|Save picture/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Save (asset|changes|picture)/ })).toHaveCount(0);
   expect(state.writes).toEqual([]);
   expect(state.unexpected).toEqual([]);
 });

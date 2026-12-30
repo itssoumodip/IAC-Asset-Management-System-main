@@ -78,6 +78,36 @@ const roleCases: {
   },
 ];
 
+/** The day this many days from today, as the app sends it (YYYY-MM-DD). */
+function dayFromToday(days: number) {
+  const day = new Date();
+  day.setDate(day.getDate() + days);
+  return [day.getFullYear(), day.getMonth() + 1, day.getDate()]
+    .map((part) => String(part).padStart(2, '0'))
+    .join('-');
+}
+
+/** Picks a day in the app's calendar, which opens on the current month when no date is set. */
+async function pickDate(page: Page, label: string, iso: string) {
+  // The calendar closes when the page scrolls, so finish scrolling to the field before opening it.
+  const field = page.getByLabel(label, { exact: true });
+  await field.evaluate(async (element) => {
+    element.scrollIntoView({ block: 'center', behavior: 'instant' });
+    for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+  });
+  await field.click();
+  await expect(page.getByRole('grid')).toBeVisible();
+  const today = new Date();
+  const [year, month] = iso.split('-').map(Number);
+  const months = (year - today.getFullYear()) * 12 + (month - 1 - today.getMonth());
+  for (let step = 0; step < Math.abs(months); step++)
+    await page
+      .getByRole('button', { name: months < 0 ? 'Previous month' : 'Next month', exact: true })
+      .click();
+  await page.getByRole('grid').locator(`[data-day="${iso}"]`).click();
+  await expect(page.getByRole('grid')).toHaveCount(0);
+}
+
 async function useSyntheticRole(page: Page, role: Role, capabilities: Action[]) {
   let requestNumber = 500;
   let notificationsRead = false;
@@ -146,6 +176,8 @@ async function useSyntheticRole(page: Page, role: Role, capabilities: Action[]) 
           version: 1,
         },
       });
+    if (method === 'GET' && path === '/api/v1/me/pending')
+      return route.fulfill({ json: { items: [], total: 0 } });
     if (route.request().method() === 'GET' && path === '/api/v1/auth/csrf')
       return route.fulfill({ json: { csrfToken: 'synthetic-role-csrf' } });
     if (route.request().method() === 'GET' && path === '/api/v1/notifications/unread-count')
@@ -190,7 +222,21 @@ async function useSyntheticRole(page: Page, role: Role, capabilities: Action[]) 
     if (route.request().method() === 'GET' && path === '/api/v1/requests/mine')
       return route.fulfill({ json: { items: [] } });
     if (route.request().method() === 'POST' && path === '/api/v1/requests')
-      return route.fulfill({ status: 201, json: { requestNumber: ++requestNumber } });
+      return route.fulfill({
+        status: 201,
+        json: { id: 'synthetic-request-1', requestNumber: ++requestNumber },
+      });
+    if (method === 'GET' && path === '/api/v1/requests/route')
+      return route.fulfill({
+        json: {
+          manager: { name: 'Synthetic Manager' },
+          managerSkipped: null,
+          approver: { name: 'Synthetic Approver' },
+          approverSkipped: null,
+        },
+      });
+    if (method === 'GET' && path === '/api/v1/requests/to-buy')
+      return route.fulfill({ json: { items: [] } });
     if (route.request().method() === 'PATCH' && path === '/api/v1/me/profile')
       return route.fulfill({ json: { message: 'Profile updated.' } });
     if (method === 'GET' && path === '/api/v1/references')
@@ -567,10 +613,12 @@ async function useSyntheticRole(page: Page, role: Role, capabilities: Action[]) 
       return route.fulfill({ json: { status: ticketStatus } });
     }
     if (method === 'GET' && path === '/api/v1/assets') {
-      const status = requestUrl.searchParams.get('status');
+      // Like the API: several statuses are sent as one comma-separated value.
+      const statuses = requestUrl.searchParams.get('status')?.split(',') ?? [];
       return route.fulfill({
         json: {
-          items: status === 'In Store' && (!storeIssued || storeReturned) ? [storeAsset] : [],
+          items:
+            statuses.includes('In Store') && (!storeIssued || storeReturned) ? [storeAsset] : [],
           nextCursor: null,
         },
       });
@@ -636,12 +684,17 @@ for (const item of roleCases) {
         .getByLabel('Reason', { exact: true })
         .fill('Seen in the synthetic store room');
       await page.getByRole('button', { name: 'Save', exact: true }).click();
-      await expect(page.getByText('Verified', { exact: true })).toBeVisible();
+      const checkedItem = page.getByRole('row').filter({ hasText: 'IAC-TEST-000072' });
+      await expect(checkedItem.getByRole('button', { name: 'Found', exact: true })).toHaveCount(0);
+      await expect(checkedItem.getByText('Found', { exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'Complete cycle', exact: true }).click();
       await page.getByRole('button', { name: 'Complete cycle', exact: true }).last().click();
-      await expect(page.getByRole('row').filter({ hasText: 'SYNTH-CYCLE-1' })).toContainText(
-        /completed/i,
-      );
+      await expect(
+        page
+          .getByRole('row')
+          .filter({ hasText: 'Synthetic Store' })
+          .filter({ hasText: 'Synthetic AUDITOR' }),
+      ).toContainText('Finished');
     }
     if (item.role === 'FINANCE') {
       await page.getByRole('button', { name: /IAC-FIN-000093/ }).click();
@@ -658,12 +711,21 @@ for (const item of roleCases) {
       await expect(page.getByText('Access required', { exact: true })).toBeVisible();
     }
     if (item.role === 'PROCUREMENT') {
+      await page.getByRole('button', { name: 'Record a purchase', exact: true }).click();
       await page.getByLabel('Purchase code', { exact: true }).fill('SYNTH-PO-1');
       await page.getByLabel('Supplier', { exact: true }).fill('Synthetic supplier');
-      await page.getByLabel('Purchase date', { exact: true }).fill('2026-12-01');
+      const purchaseDate = dayFromToday(-7);
+      await pickDate(page, 'Purchase date', purchaseDate);
       await page.getByLabel('Quantity', { exact: true }).fill('3');
       await page.getByLabel('Amount (INR)', { exact: true }).fill('12500');
+      const recorded = page.waitForRequest(
+        (request) => request.method() === 'POST' && request.url().endsWith('/api/v1/procurement'),
+      );
       await page.getByRole('button', { name: 'Record purchase', exact: true }).click();
+      expect((await recorded).postDataJSON()).toMatchObject({
+        purchaseCode: 'SYNTH-PO-1',
+        purchaseDate,
+      });
       await expect(page.getByText('SYNTH-PO-1', { exact: true })).toBeVisible();
       await page.goto('/assets/new');
       await expect(page.getByText('Access required', { exact: true })).toBeVisible();
@@ -682,12 +744,17 @@ for (const item of roleCases) {
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
         .toBeLessThanOrEqual(375);
       if (item.role === 'EMPLOYEE' && route === '/requests') {
-        await page.getByRole('button', { name: 'Add', exact: true }).click();
-        await page.getByLabel('Needed by (optional)').fill('2026-12-31');
-        await page.getByLabel('Remarks (optional)').fill('Synthetic equipment request');
+        await page.getByRole('button', { name: 'Add Synthetic laptop', exact: true }).click();
+        const neededBy = dayFromToday(7);
+        await pickDate(page, 'Needed by (optional)', neededBy);
+        await page.getByLabel('Why you need it (optional)').fill('Synthetic equipment request');
+        const sent = page.waitForRequest(
+          (request) => request.method() === 'POST' && request.url().endsWith('/api/v1/requests'),
+        );
         await page.getByRole('button', { name: 'Send request (1)', exact: true }).click();
+        expect((await sent).postDataJSON()).toMatchObject({ neededBy });
         await expect(page.getByRole('status')).toContainText(
-          'Request #501 sent. The team lead will review each item.',
+          'Request #501 sent. You can follow it under My requests.',
         );
       }
       if (item.role === 'TECHNICIAN' && route === '/tickets') {

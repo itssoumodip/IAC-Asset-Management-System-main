@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { formatInr } from '../admin-insights';
 import { api } from '../api';
 import { reportListTitle, type ReportAsset, type ReportAssetList } from '../management-report';
 import { downloadTable } from '../transfer-files';
+import { noValue } from './AssetPicture';
 import { Card } from './charts';
-import { Empty, ErrorNotice, Loading, PageTitle, backLinkClass, buttonClass, displayDate, linkClass, noticeClass, tableClass, tableWrapClass, cx } from './ui';
+import { Empty, ErrorNotice, Loading, PageTitle, backLinkClass, buttonClass, displayDate, linkClass, noticeClass, tableClass, tableWrapClass, useRowOpen, cx } from './ui';
 
 /** Tighter table cells on paper, so every column fits the width of an A4 page. */
 export const printTable =
@@ -24,7 +25,7 @@ const name = (a: ReportAsset) => [a.manufacturer, a.model].filter(Boolean).join(
 
 /** Every asset behind one figure of the management report. The whole row opens the asset. */
 export function ReportAssetTable({ data }: { data: ReportAssetList }) {
-  const navigate = useNavigate();
+  const openRow = useRowOpen();
   const money = data.items.some((a) => a.purchaseCost != null);
   return (
     <div className={cx(tableWrapClass, printTable)}>
@@ -37,29 +38,25 @@ export function ReportAssetTable({ data }: { data: ReportAssetList }) {
             <th>Location</th>
             <th>Status</th>
             <th>Bought</th>
-            {money ? <th>Cost</th> : null}
+            {money ? <th className="text-right">Cost</th> : null}
             <th>{data.noteLabel}</th>
           </tr>
         </thead>
         <tbody>
           {data.items.map((a) => (
-            <tr key={a.id} className="cursor-pointer" onClick={(event) => {
-              // Links and selected text inside the row keep their own behaviour.
-              if ((event.target as HTMLElement).closest('a,button') || window.getSelection()?.toString()) return;
-              navigate(`/assets/${a.id}`);
-            }}>
+            <tr key={a.id} {...openRow(`/assets/${a.id}`)}>
               <td className="!whitespace-normal">
                 <Link to={`/assets/${a.id}`} className="font-mono text-xs font-medium whitespace-nowrap text-navy-700 no-underline hover:text-navy-500 print:text-[10px]">{a.assetCode}</Link>
                 <span className="block text-gray-900">{name(a)}{a.pieces > 1 ? ` × ${a.pieces}` : ''}</span>
                 <span className="block text-xs text-gray-500 print:text-[10px]">{[a.assetType ?? a.category, a.team].filter(Boolean).join(' · ')}</span>
               </td>
-              <td className="break-all">{a.serialNumber || '—'}</td>
-              <td>{a.holder ? <Link to={`/people/${a.holder.id}`} className={cx(linkClass, '!whitespace-normal')}>{a.holder.name}</Link> : '—'}</td>
-              <td>{a.location || '—'}</td>
+              <td className="break-all">{a.serialNumber || noValue}</td>
+              <td>{a.holder ? <Link to={`/people/${a.holder.id}`} className={cx(linkClass, '!whitespace-normal')}>{a.holder.name}</Link> : noValue}</td>
+              <td>{a.location || noValue}</td>
               <td className="whitespace-nowrap">{a.status}</td>
-              <td className="whitespace-nowrap">{a.purchaseDate ? displayDate(a.purchaseDate) : '—'}</td>
-              {money ? <td className="whitespace-nowrap tabular-nums">{a.purchaseCost == null ? '—' : formatInr(a.purchaseCost)}</td> : null}
-              <td className="whitespace-nowrap">{/^\d{4}-\d\d-\d\d$/.test(a.note) ? displayDate(a.note) : a.note}</td>
+              <td className="whitespace-nowrap">{a.purchaseDate ? displayDate(a.purchaseDate) : noValue}</td>
+              {money ? <td className="text-right whitespace-nowrap tabular-nums">{a.purchaseCost == null ? noValue : formatInr(a.purchaseCost)}</td> : null}
+              <td className="whitespace-nowrap">{/^\d{4}-\d\d-\d\d$/.test(a.note) ? displayDate(a.note) : a.note || noValue}</td>
             </tr>
           ))}
         </tbody>

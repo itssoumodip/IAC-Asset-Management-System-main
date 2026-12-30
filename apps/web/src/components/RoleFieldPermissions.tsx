@@ -6,7 +6,6 @@ import type { RoleAccessPreview, RoleFieldResponse } from '../types';
 import { opensPage, previewUser, rolesOpening, teamsOpening } from './field-permission-pages';
 import {
   ACCESS_LABELS,
-  EDITABLE_ROLES,
   ITEMS,
   PAGE_SECTIONS,
   PORTAL_PAGES,
@@ -40,7 +39,6 @@ type View = 'role' | 'item';
 /** One row of the access table: a setting plus the line under its name. */
 interface Row {
   setting: Setting;
-  section: string;
   /** Where the setting applies, or where else it applies. */
   detail: string;
 }
@@ -84,6 +82,8 @@ export function RoleFieldPermissions() {
   const [edits, setEdits] = useState<Record<string, Access>>({});
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
+  // The guide starts open on a laptop; on a phone it would push the settings off the screen.
+  const [guideOpen] = useState(() => window.matchMedia('(min-width: 651px)').matches);
 
   const saved = useMemo(() => {
     const map = new Map<string, Flags>();
@@ -111,7 +111,6 @@ export function RoleFieldPermissions() {
   const item = ITEMS.find((i) => i.id === itemId) ?? ITEMS[0]!;
   const itemRows: Row[] = item.settings.map((setting) => ({
     setting,
-    section: '',
     detail: `Shown on ${pageList(pagesFor(setting.key).map((p) => p.title), 20)}`,
   }));
 
@@ -144,6 +143,14 @@ export function RoleFieldPermissions() {
   );
   const roleAccess = query.data?.roleAccess;
   const roleChoices = [{ title: 'Full access', roles: ['SUPER_ADMIN'] }, ...ROLE_GROUPS];
+  const pagesOpened = (role: string) => {
+    const access = roleAccess?.[role];
+    return access
+      ? PORTAL_PAGES.filter((p) => opensPage(p.key, previewUser(access))).length
+      : undefined;
+  };
+  const unsavedFor = (role: string) =>
+    Object.keys(edits).filter((cell) => cell.startsWith(`${role}|`)).length;
 
   return (
     <>
@@ -154,8 +161,7 @@ export function RoleFieldPermissions() {
       />
       <ErrorNotice error={action.error} />
 
-      {/* Short guide, folded away after the first read so the settings stay near the top. */}
-      <details open className="group mb-6 rounded-xl border border-gray-200 bg-white">
+      <details open={guideOpen} className="group mb-6 rounded-xl border border-gray-200 bg-white">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-3.5 text-sm font-semibold text-gray-900 [&::-webkit-details-marker]:hidden">
           How this works
           <span className="text-xs font-medium text-navy-700 group-open:hidden">Show</span>
@@ -183,7 +189,7 @@ export function RoleFieldPermissions() {
               </li>
             ))}
           </ul>
-          <ul className="mt-4 space-y-2 text-sm leading-relaxed text-gray-600">
+          <ul className="mt-4 mb-0 space-y-2 text-sm leading-relaxed text-gray-600">
             <li className="flex gap-2">
               <span className="mt-2 size-1.5 shrink-0 rounded-sm bg-navy-500" aria-hidden="true" />
               <span>
@@ -235,21 +241,35 @@ export function RoleFieldPermissions() {
         ))}
       </div>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <div className="grid items-start gap-6 lg:grid-cols-[15rem_minmax(0,1fr)] [&_.panel]:mb-0">
         <Panel title={view === 'role' ? 'Choose a role' : 'Choose an item'}>
           {view === 'role' ? (
-            <div className="-mx-2 flex flex-col gap-3">
+            <>
+            {/* Phones: one picker, so the role's pages start right below it. */}
+            <div className="min-[651px]:hidden">
+              <Select
+                label=""
+                ariaLabel="Role"
+                htmlFor="field-permission-role"
+                value={roleCode}
+                onChange={setRoleCode}
+                options={roleChoices.flatMap((group) =>
+                  group.roles.map((role) => ({
+                    value: role,
+                    label: `${ROLE_LABELS[role] ?? role}${unsavedFor(role) ? ` (${unsavedFor(role)} unsaved)` : ''}`,
+                  })),
+                )}
+              />
+            </div>
+            <div className="-mx-2 flex flex-col gap-3 max-[650px]:hidden">
               {roleChoices.map((group) => (
                 <div key={group.title}>
-                  <p className="px-2 pb-1 text-[11px] font-semibold tracking-wide text-gray-400 uppercase">
+                  <p className="m-0 px-2 pb-1 text-[11px] font-semibold tracking-wide text-gray-500 uppercase">
                     {group.title}
                   </p>
-                  <ul className="flex flex-col">
+                  <ul className="m-0 flex list-none flex-col p-0">
                     {group.roles.map((role) => {
-                      const access = roleAccess?.[role];
-                      const opens = access
-                        ? PORTAL_PAGES.filter((p) => opensPage(p.key, previewUser(access))).length
-                        : undefined;
+                      const opens = pagesOpened(role);
                       return (
                         <li key={role}>
                           <ChoiceButton
@@ -257,7 +277,7 @@ export function RoleFieldPermissions() {
                             onClick={() => setRoleCode(role)}
                             label={ROLE_LABELS[role] ?? role}
                             count={opens === undefined ? undefined : `${opens} pages`}
-                            changed={Object.keys(edits).filter((cell) => cell.startsWith(`${role}|`)).length}
+                            changed={unsavedFor(role)}
                           />
                         </li>
                       );
@@ -266,6 +286,7 @@ export function RoleFieldPermissions() {
                 </div>
               ))}
             </div>
+            </>
           ) : (
             <>
               <label htmlFor="field-permission-item-search" className="sr-only">
@@ -278,7 +299,7 @@ export function RoleFieldPermissions() {
                 onChange={(event) => setItemSearch(event.target.value)}
                 placeholder="Search, e.g. serial"
               />
-              <ul className="-mx-2 flex max-h-96 flex-col overflow-y-auto lg:max-h-[32rem]">
+              <ul className="m-0 -mx-2 flex max-h-96 list-none flex-col overflow-y-auto p-0 max-[650px]:max-h-56 lg:max-h-[32rem]">
                 {filteredItems.map((i) => (
                   <li key={i.id}>
                     <ChoiceButton
@@ -606,8 +627,8 @@ function AccessSelect({
 }
 
 /**
- * Settings down the side, roles across the top. On a phone each setting becomes a card listing
- * the roles, because eleven columns cannot fit 375 px.
+ * One block per setting, with every role's choice in it, grouped like the role list. Ten roles do
+ * not fit side by side as columns, even on a laptop.
  */
 function AccessTable({
   rows,
@@ -620,130 +641,38 @@ function AccessTable({
   changed: Record<string, Access>;
   onChange: (role: string, setting: Setting, access: Access) => void;
 }) {
-  const sections: { title: string; rows: Row[] }[] = [];
-  for (const row of rows) {
-    const last = sections.at(-1);
-    if (last && last.title === row.section) last.rows.push(row);
-    else sections.push({ title: row.section, rows: [row] });
-  }
-  const columns = EDITABLE_ROLES.length + 1;
-  const isChanged = (role: string, setting: Setting) => cellKey(role, setting.key) in changed;
-
   return (
-    <>
-      <div className="hidden max-w-full overflow-x-auto rounded-lg border border-gray-200 md:block">
-        <table className="w-full border-collapse text-left text-sm">
-          <thead className="bg-gray-50 text-xs text-gray-500">
-            <tr>
-              <th rowSpan={2} className="sticky left-0 z-10 min-w-[14rem] bg-gray-50 px-4 py-2 align-bottom font-medium">
-                Information
-              </th>
-              {ROLE_GROUPS.map((group) => (
-                <th
-                  key={group.title}
-                  colSpan={group.roles.length}
-                  scope="colgroup"
-                  className="border-l border-gray-200 px-2 pt-2 text-center text-[11px] font-semibold tracking-wide text-gray-400 uppercase"
-                >
+    <ul className="m-0 flex list-none flex-col gap-3 p-0">
+      {rows.map(({ setting, detail }) => (
+        <li key={setting.key} className="rounded-lg border border-gray-200 p-4 max-[650px]:p-3">
+          <h3 className="m-0 text-sm font-medium text-gray-900">{setting.label}</h3>
+          {detail ? <p className="mt-0.5 mb-0 text-xs text-gray-500">{detail}</p> : null}
+          <div className="mt-3 grid gap-x-10 gap-y-4 md:grid-cols-2">
+            {ROLE_GROUPS.map((group) => (
+              <div key={group.title}>
+                <p className="mb-1.5 text-[11px] font-semibold tracking-wide text-gray-500 uppercase">
                   {group.title}
-                </th>
-              ))}
-            </tr>
-            <tr>
-              {ROLE_GROUPS.flatMap((group) =>
-                group.roles.map((role, index) => (
-                  <th
-                    key={role}
-                    scope="col"
-                    className={cx('px-1.5 pt-1 pb-2 text-center font-medium text-gray-700', index === 0 && 'border-l border-gray-200')}
-                  >
-                    {ROLE_LABELS[role]}
-                  </th>
-                )),
-              )}
-            </tr>
-          </thead>
-          {sections.map((section, sectionIndex) => (
-            <tbody key={`${section.title}-${sectionIndex}`}>
-              {section.title ? (
-                <tr className="border-t border-gray-200 bg-gray-50/60">
-                  <th
-                    colSpan={columns}
-                    scope="colgroup"
-                    className="px-4 pt-3 pb-1.5 text-[11px] font-semibold tracking-wide text-gray-500 uppercase"
-                  >
-                    {section.title}
-                  </th>
-                </tr>
-              ) : null}
-              {section.rows.map(({ setting, detail }) => (
-                <tr key={setting.key} className="border-t border-gray-100">
-                  <th scope="row" className="sticky left-0 z-10 bg-white px-4 py-2.5 align-top font-normal">
-                    <span className="block text-gray-800">{setting.label}</span>
-                    {detail ? <span className="mt-0.5 block text-xs text-gray-500">{detail}</span> : null}
-                  </th>
-                  {ROLE_GROUPS.flatMap((group) =>
-                    group.roles.map((role, index) => (
-                      <td key={role} className={cx('px-1.5 py-2 align-top', index === 0 && 'border-l border-gray-100')}>
-                        <AccessSelect
-                          idPrefix="fp-table"
-                          role={role}
-                          setting={setting}
-                          value={current(role, setting)}
-                          changed={isChanged(role, setting)}
-                          onChange={(access) => onChange(role, setting, access)}
-                        />
-                      </td>
-                    )),
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          ))}
-        </table>
-      </div>
-
-      <div className="flex flex-col gap-4 md:hidden">
-        {sections.map((section, sectionIndex) => (
-          <section key={`${section.title}-${sectionIndex}`}>
-            {section.title ? (
-              <h3 className="mb-2 text-[11px] font-semibold tracking-wide text-gray-500 uppercase">
-                {section.title}
-              </h3>
-            ) : null}
-            <ul className="flex flex-col gap-3">
-              {section.rows.map(({ setting, detail }) => (
-                <li key={setting.key} className="rounded-lg border border-gray-200 p-3">
-                  <p className="text-sm font-medium text-gray-800">{setting.label}</p>
-                  {detail ? <p className="mt-0.5 text-xs text-gray-500">{detail}</p> : null}
-                  {ROLE_GROUPS.map((group) => (
-                    <div key={group.title} className="mt-3">
-                      <p className="mb-1 text-[11px] font-semibold tracking-wide text-gray-400 uppercase">
-                        {group.title}
-                      </p>
-                      <div className="flex flex-col gap-1.5">
-                        {group.roles.map((role) => (
-                          <div key={role} className="grid grid-cols-[1fr_8rem] items-center gap-2">
-                            <span className="text-sm text-gray-700">{ROLE_LABELS[role]}</span>
-                            <AccessSelect
-                              idPrefix="fp-card"
-                              role={role}
-                              setting={setting}
-                              value={current(role, setting)}
-                              changed={isChanged(role, setting)}
-                              onChange={(access) => onChange(role, setting, access)}
-                            />
-                          </div>
-                        ))}
-                      </div>
+                </p>
+                <div className="flex flex-col gap-1.5">
+                  {group.roles.map((role) => (
+                    <div key={role} className="grid grid-cols-[minmax(0,1fr)_8.5rem] items-center gap-2">
+                      <span className="text-sm text-gray-700">{ROLE_LABELS[role]}</span>
+                      <AccessSelect
+                        idPrefix="fp-item"
+                        role={role}
+                        setting={setting}
+                        value={current(role, setting)}
+                        changed={cellKey(role, setting.key) in changed}
+                        onChange={(access) => onChange(role, setting, access)}
+                      />
                     </div>
                   ))}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
-    </>
+                </div>
+              </div>
+            ))}
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }

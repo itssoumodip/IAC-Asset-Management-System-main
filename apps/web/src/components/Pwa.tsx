@@ -332,27 +332,27 @@ export function InstallAppPage() {
         'Checking the server',
       );
       if (!config.enabled || !config.publicKey)
-        throw new Error('Push notifications are not configured on this server yet.');
+        throw new Error('Notifications are not set up for this portal yet. Ask your IT team.');
       setWorking('Preparing this device…');
       const registration = await withTimeout(
         navigator.serviceWorker.ready,
-        'Preparing the app service worker',
+        'Preparing the app',
       );
       let subscription = await withTimeout(
         registration.pushManager.getSubscription(),
-        'Checking this device subscription',
+        'Checking this device',
       );
       const applicationServerKey = vapidBytes(config.publicKey);
       if (subscription && !subscriptionUsesVapidKey(subscription, applicationServerKey)) {
-        setWorking('Refreshing this device’s notification key…');
+        setWorking('Refreshing notifications on this device…');
         await withTimeout(
           api('/push/subscription', {
             method: 'DELETE',
             body: { endpoint: subscription.endpoint },
           }),
-          'Removing the old device subscription',
+          'Removing the old settings',
         );
-        await withTimeout(subscription.unsubscribe(), 'Refreshing the browser subscription');
+        await withTimeout(subscription.unsubscribe(), 'Refreshing notifications');
         subscription = null;
       }
       if (!subscription) {
@@ -384,11 +384,11 @@ export function InstallAppPage() {
     try {
       const registration = await withTimeout(
         navigator.serviceWorker.ready,
-        'Preparing the app service worker',
+        'Preparing the app',
       );
       const subscription = await withTimeout(
         registration.pushManager.getSubscription(),
-        'Checking this device subscription',
+        'Checking this device',
       );
       if (subscription) {
         await withTimeout(
@@ -396,7 +396,7 @@ export function InstallAppPage() {
             method: 'DELETE',
             body: { endpoint: subscription.endpoint },
           }),
-          'Removing the server subscription',
+          'Turning notifications off',
         );
         await subscription.unsubscribe();
       }
@@ -412,14 +412,14 @@ export function InstallAppPage() {
   }
 
   const installFallback: Record<string, string> = {
-    ios: 'iOS requires Safari’s Share → Add to Home Screen action; Apple does not allow a website button to install a PWA directly.',
-    mac: 'This browser did not offer a direct install prompt. In Safari, choose File → Add to Dock; in Chrome or Edge, use the browser menu’s Install option.',
+    ios: 'On an iPhone or iPad, open this page in Safari, tap Share, then Add to Home Screen.',
+    mac: 'This browser cannot install it from here. In Safari, choose File, then Add to Dock. In Chrome or Edge, open the browser menu and choose Install.',
     android:
-      'This browser did not offer a direct install prompt. Open the browser menu and choose Install app or Add to Home screen.',
+      'This browser cannot install it from here. Open the browser menu and choose Install app or Add to Home screen.',
     windows:
-      'This browser did not offer a direct install prompt. In Chrome or Edge, use the install icon or Install app option in the browser menu.',
+      'This browser cannot install it from here. In Chrome or Edge, open the browser menu and choose Install app.',
     desktop:
-      'This browser did not offer a direct install prompt. Check its menu for Install app or Add to Dock.',
+      'This browser cannot install it from here. Look in its menu for Install app or Add to Dock.',
   };
 
   return (
@@ -429,7 +429,7 @@ export function InstallAppPage() {
         description="Install the portal as an app on this device."
       />
       <div className="install-guide-grid">
-        <Panel title="App installation" className="install-guide-card">
+        <Panel title="App installation" className="install-guide-card self-stretch">
           <InstallButton
             onUnavailable={() => setInstallHint(installFallback[platform])}
           />
@@ -444,15 +444,15 @@ export function InstallAppPage() {
               : 'Your browser asks you to confirm, then the app opens from your home screen or desktop.'}
           </p>
         </Panel>
-        <Panel title="Notifications on this device" className="install-guide-card">
+        <Panel title="Notifications on this device" className="install-guide-card self-stretch">
           <p className="muted">
             Receive important asset and support announcements from your IT team. Your browser must
             allow notifications.
           </p>
           {!pushSupported ? (
             <p className={noticeClass('warning')}>
-              Push notifications need a supported browser and a secure HTTPS connection. On iPhone
-              or iPad, add this site to the Home Screen and open the installed app first.
+              This browser cannot show notifications here. On an iPhone or iPad, install the app first,
+              then open it from the Home Screen. On a computer or Android phone, try Chrome or Edge.
             </p>
           ) : null}
           {pushSupported && permission === 'denied' ? (
@@ -487,7 +487,7 @@ export function InstallAppPage() {
             </button>
           ) : null}
           {working ? (
-            <p className="muted" role="status" aria-live="polite">
+            <p className="sr-only" role="status" aria-live="polite">
               {working}
             </p>
           ) : null}
@@ -496,7 +496,7 @@ export function InstallAppPage() {
           ) : null}
         </Panel>
       </div>
-      <p className="muted">
+      <p className="mt-4 mb-0 text-sm text-gray-500">
         Install this portal on each device where you want to receive announcements.
       </p>
     </>

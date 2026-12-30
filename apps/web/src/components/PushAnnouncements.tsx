@@ -14,6 +14,7 @@ import {
   noticeClass,
   buttonClass,
   cx,
+  fileInputClass,
 } from './ui';
 
 type Audience = 'ALL' | 'ADMIN' | 'DEPARTMENT';
@@ -69,7 +70,7 @@ export function PushAnnouncements() {
       ? 'Admins only'
       : scope === 'DEPARTMENT'
         ? departmentName || 'Department'
-        : 'All active users';
+        : 'All staff';
 
   async function chooseAttachment(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -83,7 +84,7 @@ export function PushAnnouncements() {
         (/\.pdf$/i.test(file.name) && !file.type.startsWith('image/'));
       if (isPdf) {
         if (!file.size || file.size > MAX_PDF_BYTES)
-          throw new Error('PDFs must be 4 MiB or smaller.');
+          throw new Error('PDFs must be 4 MB or smaller.');
         setAttachment({
           name: safeFileName(file.name, 'pdf'),
           type: 'application/pdf',
@@ -138,28 +139,30 @@ export function PushAnnouncements() {
   return (
     <>
       <PageTitle
+        eyebrow="ADMINISTRATION"
         title="Announcements"
-        description="Publish a staff notice with a clear audience. It appears in each recipient’s notification inbox; browser push is optional."
+        description="Send a notice to all staff, to admins or to one department. It appears on their Notifications page."
       />
       {config.isError ? (
         <div className={noticeClass('warning')}>
-          Push status could not be checked. Announcements will still appear in users’ inboxes.
+          Could not check whether phone and computer alerts are on. The notice will still appear on
+          the Notifications page.
         </div>
       ) : null}
       <ErrorNotice error={action.error} />
-      <div className="announcement-layout">
-        <Panel title="Compose notice" className="announcement-compose">
+      <div className="announcement-layout [&_.panel]:mb-0">
+        <Panel title="Write a notice" className="announcement-compose">
           {!config.isPending && !config.error && !config.data?.enabled ? (
             <p className="announcement-push-status">
-              Browser push is off. The notice will still appear in the selected users’ inboxes.
+              Phone and computer alerts are off, so people see this only on their Notifications page.
             </p>
           ) : config.data?.enabled ? (
             <p className="announcement-push-status">
-              Browser push is ready for recipients who enabled it.
+              People who allowed alerts also get a short one on their phone or computer.
             </p>
           ) : null}
           <form className="form-stack announcement-form" onSubmit={(event) => void submit(event)}>
-            <Field label="Title" htmlFor="push-title" hint={`${title.length}/100`}>
+            <Field label="Title" htmlFor="push-title" hint={`${title.length} of 100 letters`}>
               <input
                 id="push-title"
                 value={title}
@@ -168,7 +171,7 @@ export function PushAnnouncements() {
                 required
               />
             </Field>
-            <Field label="Message" htmlFor="push-message" hint={`${message.length}/500`}>
+            <Field label="Message" htmlFor="push-message" hint={`${message.length} of 500 letters`}>
               <textarea
                 id="push-message"
                 value={message}
@@ -180,7 +183,7 @@ export function PushAnnouncements() {
             </Field>
             <div className="announcement-scope-grid">
               <Select
-                label="Access level"
+                label="Who sees it"
                 htmlFor="announcement-audience"
                 value={audience}
                 onChange={(value) => {
@@ -189,7 +192,7 @@ export function PushAnnouncements() {
                   setConfirmed(false);
                 }}
                 options={[
-                  { value: 'ALL', label: 'All active users' },
+                  { value: 'ALL', label: 'All staff' },
                   { value: 'ADMIN', label: 'Admins only' },
                   { value: 'DEPARTMENT', label: 'One department' },
                 ]}
@@ -219,13 +222,13 @@ export function PushAnnouncements() {
               ) : null}
             </div>
             <Field
-              label="Attachment"
+              label="Picture or PDF (optional)"
               htmlFor="announcement-attachment"
-              hint="JPEG, PNG, or PDF · images are cleaned before upload · PDF limit 4 MiB"
+              hint="JPEG or PNG picture, or a PDF up to 4 MB."
             >
               <input
                 id="announcement-attachment"
-                className="announcement-file-input"
+                className={fileInputClass}
                 type="file"
                 accept="image/jpeg,image/png,application/pdf,.pdf,.jpg,.jpeg,.png"
                 onChange={(event) => void chooseAttachment(event)}
@@ -254,7 +257,7 @@ export function PushAnnouncements() {
               </div>
             ) : null}
             <Select
-              label="Open when tapped"
+              label="Page to open when tapped"
               htmlFor="push-path"
               value={path}
               onChange={setPath}
@@ -267,7 +270,7 @@ export function PushAnnouncements() {
             <Checkbox
               checked={confirmed}
               onChange={setConfirmed}
-              label={`I reviewed this notice. It will be visible to ${audienceLabel(audience, departments.find((item) => item.id === departmentId)?.name)}.`}
+              label={`I have read this notice through. It goes to: ${audienceLabel(audience, departments.find((item) => item.id === departmentId)?.name)}.`}
             />
             <button
               className={cx(buttonClass(), 'announcement-publish')}
@@ -284,7 +287,7 @@ export function PushAnnouncements() {
           </form>
         </Panel>
         <aside className="announcement-preview-column">
-          <div className="announcement-preview-label">Recipient preview</div>
+          <div className="announcement-preview-label">What people will see</div>
           <article className="announcement-preview" aria-live="polite">
             <div className="announcement-preview-meta">
               <span>
@@ -296,7 +299,7 @@ export function PushAnnouncements() {
               <span>Announcement</span>
             </div>
             <h2>{title || 'Your announcement title'}</h2>
-            <p>{message || 'Your message will appear here for the selected audience.'}</p>
+            <p>{message || 'Your message will appear here.'}</p>
             {attachment?.type === 'image/jpeg' ? (
               <img src={attachment.dataUrl} alt="Attachment preview" />
             ) : null}
@@ -305,35 +308,30 @@ export function PushAnnouncements() {
             ) : null}
           </article>
           <p className="announcement-preview-note">
-            Recipients can read this notice in the portal. If push is available, subscribed devices
-            receive a short alert too.
+            The notice stays on each person’s Notifications page until an admin deletes it.
           </p>
         </aside>
       </div>
       {result ? (
         <div
-          className={result.pushConfigured && result.failed ? 'notice warning' : 'notice success'}
+          className={cx(noticeClass(result.pushConfigured && result.failed ? 'warning' : 'success'), 'mt-5')}
           role="status"
         >
           <strong>
             Announcement published to {audienceLabel(result.audience, result.departmentName)}.
           </strong>
-          <p>It is now in the inbox for {result.inAppRecipients} active users in that audience.</p>
+          <p>{result.inAppRecipients} people can now see it on their Notifications page.</p>
           {result.pushConfigured ? (
             <p>
-              Browser push accepted {result.sent} of {result.subscribedDevices} subscribed devices
-              {result.failed ? `; ${result.failed} failed` : ''}.
+              An alert was sent to {result.sent} of {result.subscribedDevices} phones and computers
+              {result.failed ? `; ${result.failed} could not be reached` : ''}.
             </p>
           ) : (
-            <p>
-              Browser push is not configured, so no device alerts were sent. The in-app announcement
-              is available to {audienceLabel(result.audience, result.departmentName)} in their
-              inbox.
-            </p>
+            <p>Phone and computer alerts are off, so no alerts were sent.</p>
           )}
           {result.failureStatuses.length ? (
             <p>
-              Push provider status:{' '}
+              Details for technical support:{' '}
               {result.failureStatuses
                 .map(
                   ({ statusCode, count }) =>

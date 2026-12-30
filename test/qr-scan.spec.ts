@@ -131,6 +131,7 @@ async function mockApi(page: Page, options: Options = {}) {
     if (method === 'GET' && ['/dashboard/holders', '/dashboard/brands'].includes(path))
       return json({ items: [], nextCursor: null });
     if (method === 'GET' && path === '/notifications/unread-count') return json({ count: 0 });
+    if (method === 'GET' && path === '/me/pending') return json({ items: [], total: 0 });
     if (method === 'GET' && path === '/tickets') return json({ items: [] });
     if (method === 'POST' && path === '/tickets')
       return json({ id: ticketId, ticketNumber: 77 }, 201);
@@ -328,6 +329,46 @@ test('admin insights show KPIs, spend chart and update financial year filter', a
     requests.push(new URL(route.request().url()).search);
     await route.fulfill({ json: dashboard });
   });
+  await page.route('**/api/v1/dashboard/executive**', async (route) => {
+    await route.fulfill({
+      json: {
+        assetsByTeam: [],
+        needsAttention: {
+          pendingFinance: 0,
+          leftHoldersWithAssets: 0,
+          warrantyExpiring30: 0,
+          amcExpiring30: 0,
+          openHighTickets: 0,
+        },
+        ticketTrends: { weeks: [], teams: [] },
+      },
+    });
+  });
+  await page.route('**/api/v1/dashboard/spend**', async (route) => {
+    await route.fulfill({
+      json: {
+        year: 2026,
+        running: true,
+        totals: {
+          spend: 100000,
+          pieces: 7,
+          yearSpend: 25000,
+          lastYearSpend: 75000,
+          noInvoice: 0,
+          noInvoiceSpend: 0,
+          noCost: 2,
+          noDate: 0,
+          noDateSpend: 0,
+        },
+        months: [],
+        teams: [],
+        types: null,
+        brands: null,
+        suppliers: null,
+        biggest: null,
+      },
+    });
+  });
   await page.route('**/api/v1/dashboard/insights**', async (route) => {
     await route.fulfill({
       json: {
@@ -368,9 +409,12 @@ test('admin insights show KPIs, spend chart and update financial year filter', a
   });
   await page.goto('/dashboard');
   await expect(page.getByText('₹1.0 L').first()).toBeVisible();
+  // The dashboard shows one section at a time.
+  await page.getByRole('tab', { name: 'Spend insights', exact: true }).click();
   await expect(
     page.getByRole('link', { name: /2025-26: ₹75,000\. Open these assets/ }),
   ).toBeVisible();
+  await page.getByRole('tab', { name: 'Tickets', exact: true }).click();
   await expect(page.getByRole('link', { name: assetCode }).first()).toHaveAttribute(
     'href',
     `/assets/${assetId}`,
@@ -384,16 +428,24 @@ test('admin insights show KPIs, spend chart and update financial year filter', a
   await page.getByRole('button', { name: 'Account menu for Synthetic Admin' }).click();
   await expect(page.getByRole('link', { name: 'My profile', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
-  await expect
-    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
-    .toBeLessThanOrEqual(375);
-  await expect
-    .poll(() =>
-      page
-        .locator('.admin-insights-panel .table-scroll')
-        .evaluateAll((tables) => tables.some((table) => table.scrollWidth > table.clientWidth + 1)),
-    )
-    .toBe(false);
+  await page.keyboard.press('Escape');
+  for (const section of ['Overview', 'Spend insights', 'Tickets']) {
+    const tab = page.getByRole('tab', { name: section, exact: true });
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(375);
+    await expect
+      .poll(() =>
+        page
+          .locator('main .card-table')
+          .evaluateAll((tables) =>
+            tables.some((table) => table.scrollWidth > table.clientWidth + 1),
+          ),
+      )
+      .toBe(false);
+  }
 });
 
 test('scan page on a phone viewport', async ({ page }) => {

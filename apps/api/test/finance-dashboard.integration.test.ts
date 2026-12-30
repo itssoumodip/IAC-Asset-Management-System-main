@@ -44,6 +44,11 @@ describe('finance dashboard', { skip: !connection, concurrency: false }, () => {
     );
     ids[name] = a.id;
   };
+  /** Enough other assets (outside the TAG search) that a total does not give away one asset's cost. */
+  const others = async () => {
+    for (let i = 0; i < 5; i++) await make(`other${i}`, { cost: 100000, purchased: '2025-10-01' });
+    await db.query(`UPDATE assets SET description='Other laptop' WHERE id=ANY($1::uuid[])`, [[0, 1, 2, 3, 4].map((i) => ids[`other${i}`])]);
+  };
   const seed = async () => {
     for (const u of Object.values(users))
       await db.query(`INSERT INTO users(id,email,display_name,state) VALUES($1,$2,'Finance dashboard test','ACTIVE')`,
@@ -101,6 +106,7 @@ describe('finance dashboard', { skip: !connection, concurrency: false }, () => {
       `INSERT INTO role_field_permissions(role_code,field_name,can_view,can_edit) VALUES('EXECUTIVE','purchaseCost',false,false)
        ON CONFLICT (role_code, field_name) DO UPDATE SET can_view=false, can_edit=false`,
     );
+    await others();
     const { items } = await service.assets(req(users.exec), { fy: 2025, book: 'COMPANIES', page: 1, search: TAG });
     const ok = items.find((r: any) => r.id === ids.ok)!;
     assert.equal('purchaseCost' in ok, false);
@@ -222,6 +228,7 @@ describe('finance dashboard', { skip: !connection, concurrency: false }, () => {
     await db.query(
       `INSERT INTO role_field_permissions(role_code,field_name,can_view,can_edit) VALUES('EXECUTIVE','purchaseCost',false,false)
        ON CONFLICT (role_code, field_name) DO UPDATE SET can_view=false, can_edit=false`);
+    await others();
     const searched = await service.summary(req(users.exec), { fy: 2025, search: TAG });
     assert.notEqual(searched.companies.assets, 1, 'search is ignored for roles that cannot see cost');
     await db.query(`INSERT INTO reference_values(kind,code,label,active) VALUES('CATEGORY',$1,$1,true)`, [`${TAG} cat`]);

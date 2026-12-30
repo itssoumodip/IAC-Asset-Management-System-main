@@ -6,6 +6,7 @@ import { useAction } from '../hooks';
 import { can, useSession } from '../session';
 import { useReferences } from './References';
 import {
+  backLinkClass,
   Badge,
   Checkbox,
   Empty,
@@ -24,6 +25,7 @@ import {
   inputClass,
   PersonChip,
   useConfirmDialog,
+  useRowOpen,
 } from './ui';
 
 /** Super Admin page: teams (with permanent code prefixes) and room-held asset types. */
@@ -98,22 +100,20 @@ export function TeamsAndProjects() {
             </table>
           </div>
         ) : (
-          <Empty title="No teams yet" />
+          <Empty title="No teams yet" compact />
         )}
       </Panel>
       <Panel title="Ticket routing">
         <h3 className="mb-1 text-sm font-semibold text-navy-900">Tickets about an asset</h3>
-        <p className="mb-6 text-sm text-gray-500">
-          These go to the team that owns the asset. An asset owned by IT sends its tickets to IT, an
-          asset owned by Admin sends them to Admin. To change where an asset’s tickets go, move the
-          asset to another team. If the owning team has been deactivated, the ticket follows the
-          rule below.
+        <p className="mb-5 text-sm text-gray-500">
+          These go to the team that owns the asset. To change where they go, move the asset to
+          another team. If that team has been deactivated, the rule below is used.
         </p>
         <h3 className="mb-1 text-sm font-semibold text-navy-900">Tickets raised without an asset</h3>
         <p className="mb-4 text-sm text-gray-500">
           These go by their type. A type with no team chosen goes to IT.
         </p>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {data.values
             .filter((v) => v.kind === 'TICKET_CATEGORY' && v.active)
             .map((category) => (
@@ -144,30 +144,79 @@ export function TeamsAndProjects() {
             ))}
         </div>
       </Panel>
-      <Panel title="Asset types kept by a person">
-        <p className="mb-4 text-sm text-gray-500">
-          Untick types that live in a room, such as furniture or printers. Those need a location and
-          may optionally be given to someone.
+      <TypesHeldByPeople
+        types={assetTypes}
+        isChosen={heldByPerson}
+        onChange={(type, checked) =>
+          void save(
+            `/master-data/ASSET_TYPE/${encodeURIComponent(type.code)}`,
+            'PATCH',
+            { requiresCustodian: checked, reason: 'Custody rule changed in Teams' },
+            type.version,
+          )
+        }
+      />
+    </>
+  );
+}
+
+interface AssetType {
+  code: string;
+  label: string;
+  version?: number;
+}
+/** Which asset types must always have a holder. A tick saves straight away. */
+function TypesHeldByPeople({
+  types,
+  isChosen,
+  onChange,
+}: {
+  types: AssetType[];
+  isChosen: (code: string) => boolean;
+  onChange: (type: AssetType, checked: boolean) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const wanted = search.trim().toLowerCase();
+  const shown = types.filter((type) => type.label.toLowerCase().includes(wanted));
+  return (
+    <Panel title="Asset types kept by a person">
+      <p className="mb-4 text-sm text-gray-500">
+        A ticked type must be held by a person. Untick types that live in a room, such as furniture
+        or printers: those need a location and may also be given to someone. Changes save straight
+        away.
+      </p>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <input
+          type="search"
+          className={cx(inputClass, 'max-w-xs max-[650px]:max-w-none')}
+          placeholder="Search asset types"
+          aria-label="Search asset types"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        <p className="m-0 text-sm text-gray-500" aria-live="polite">
+          {types.filter((type) => isChosen(type.code)).length} of {types.length} chosen
+          {wanted ? ` · ${shown.length} shown` : ''}
         </p>
-        <div className="grid gap-x-6 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          {assetTypes.map((type) => (
+      </div>
+      {shown.length ? (
+        // Its own scroll box, so more than a hundred types do not make the page endless.
+        <div className="grid max-h-96 gap-x-6 overflow-y-auto rounded-lg border border-gray-200 px-4 py-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {shown.map((type) => (
             <Checkbox
               key={type.code}
-              label={`${type.label}: must be held by a person`}
-              checked={heldByPerson(type.code)}
-              onChange={(checked) =>
-                save(
-                  `/master-data/ASSET_TYPE/${encodeURIComponent(type.code)}`,
-                  'PATCH',
-                  { requiresCustodian: checked, reason: 'Custody rule changed in Teams' },
-                  type.version,
-                )
-              }
+              label={type.label}
+              ariaLabel={`${type.label}: must be held by a person`}
+              className="py-1.5 max-[650px]:py-3.5"
+              checked={isChosen(type.code)}
+              onChange={(checked) => onChange(type, checked)}
             />
           ))}
         </div>
-      </Panel>
-    </>
+      ) : (
+        <Empty title="No asset type matches" compact />
+      )}
+    </Panel>
   );
 }
 
@@ -195,8 +244,9 @@ function TeamRow({ team, save }: { team: TeamRowData; save: SaveFn }) {
   const [prefix, setPrefix] = useState(team.assetCodePrefix);
   const validPrefix = /^[A-Z]{2,5}$/.test(prefix) && prefix !== team.assetCodePrefix;
   const [askConfirm, confirmDialog] = useConfirmDialog();
+  const openRow = useRowOpen();
   return (
-    <tr>
+    <tr {...(editing ? {} : openRow(`/team/${team.id}`))}>
       <td>
         {confirmDialog}
         <span className="block font-medium text-gray-900">{team.name}</span>
@@ -444,14 +494,27 @@ export function TeamMembers() {
   }
   return (
     <>
-      <PageTitle eyebrow="TEAM" title={team ? `${team.name} team` : 'Team members'} />
+      {can(user, 'system.admin') ? (
+        <Link to="/admin/teams" className={backLinkClass}>
+          ← Teams
+        </Link>
+      ) : null}
+      <PageTitle
+        eyebrow="TEAM"
+        title={team ? `${team.name} team` : 'Team members'}
+        description="Add people to the team, make someone a lead, or remove them."
+      />
       <ErrorNotice error={action.error ?? members.error} />
       <Panel title="Change membership">
         <p className={noticeClass()} role="note">
           Saving signs that person out so the change applies straight away.
         </p>
         <div className="form-grid">
-          <Field label="Reason for membership change" htmlFor="member-reason">
+          <Field
+            label="Reason for membership change"
+            htmlFor="member-reason"
+            hint="Fill this in first: it is needed to add, change or remove anyone below."
+          >
             <input
               id="member-reason"
               value={reason}
@@ -531,7 +594,7 @@ export function TeamMembers() {
           <ul className="divide-y divide-gray-100">
             {members.data.items.map((m) => (
               <li key={m.userId} className="flex flex-wrap items-center gap-3 py-3">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 max-[650px]:basis-48">
                   <PersonChip
                     userId={m.userId}
                     name={m.displayName}
@@ -547,7 +610,7 @@ export function TeamMembers() {
                   value={m.level === 'LEAD' ? 'ACTIVE' : 'OPEN'}
                   label={m.level === 'LEAD' ? 'Lead' : 'Member'}
                 />
-                <div className="flex flex-nowrap items-center gap-2">
+                <div className="flex flex-nowrap items-center gap-2 max-[650px]:w-full max-[650px]:[&>button]:flex-1">
                   <button
                     className={buttonClass('secondary', 'sm')}
                     type="button"
@@ -578,7 +641,7 @@ export function TeamMembers() {
             ))}
           </ul>
         ) : (
-          <Empty title="No members yet" />
+          <Empty title="No members yet" compact />
         )}
       </Panel>
     </>

@@ -136,7 +136,19 @@ export function SpendInsights({
             empty="Nothing with a price and a date was bought in these two years"
           />
         </Card>
-        <Card title="By team">{bars(teams, 'No team')}</Card>
+        <Card title="By team">
+          {/* The longer line sits under each name, so three teams fill the card beside the chart. */}
+          <BarList
+            valueLabel="Spend"
+            empty="No priced assets yet"
+            format={inrShort}
+            items={teams.map((r) => ({
+              label: r.label ?? 'No team',
+              value: r.spend,
+              note: `${plain(r.count)} ${r.count === 1 ? 'asset' : 'assets'} · ${t.spend ? Math.round((r.spend / t.spend) * 100) : 0}% of spend`,
+            }))}
+          />
+        </Card>
         {types ? <Card title="By product type">{bars(types, 'No type', (assetType) => link({ assetType }))}</Card> : null}
         {suppliers ? <Card title="By supplier">{bars(suppliers, 'Supplier not recorded', (supplier) => link({ supplier }))}</Card> : null}
         {brands ? <Card title="By brand">{bars(brands, 'Brand not recorded', (manufacturer) => link({ manufacturer }))}</Card> : null}

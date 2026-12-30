@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { cx } from './ui';
+import { buttonClass, cx } from './ui';
 
 /*
   Small, brand-consistent chart kit for dashboards (Tailwind only).
@@ -74,6 +74,60 @@ export function StatTile({
   );
 }
 
+/**
+ * Figures and charts folded behind a button, so the list below them stays near the top of the page.
+ * The choice is remembered on this device; the content loads only when it is open.
+ */
+export function FoldedCharts({
+  storageKey,
+  what = 'charts',
+  defaultOpen = false,
+  aside,
+  children,
+}: {
+  storageKey: string;
+  /** Words after Show / Hide on the button. */
+  what?: string;
+  defaultOpen?: boolean;
+  /** Shown on the same line as the button. */
+  aside?: ReactNode;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(() => {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      return saved === null ? defaultOpen : saved === 'open';
+    } catch {
+      return defaultOpen;
+    }
+  });
+  function toggle() {
+    setOpen(!open);
+    try {
+      localStorage.setItem(storageKey, open ? 'closed' : 'open');
+    } catch {
+      // The choice still applies for this visit.
+    }
+  }
+  return (
+    <div className="mb-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <button type="button" className={buttonClass('secondary', 'sm')} aria-expanded={open} aria-controls={id} onClick={toggle}>
+          {open ? 'Hide' : 'Show'} {what}
+          <svg viewBox="0 0 16 16" className={cx('size-3.5', open && 'rotate-180')} aria-hidden="true">
+            <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          </svg>
+        </button>
+        {aside}
+      </div>
+      <div id={id} className={open ? 'mt-4' : undefined}>
+        {open ? children : null}
+      </div>
+    </div>
+  );
+}
+
 export function EmptyChart({ children }: { children: ReactNode }) {
   return (
     <p className="m-0 flex flex-1 items-center justify-center py-8 text-center text-sm text-gray-400">
@@ -123,6 +177,8 @@ export function BarList({
       : sorted;
   const max = Math.max(0, ...shown.map((i) => i.value));
   if (!shown.length || max === 0) return <EmptyChart>{empty}</EmptyChart>;
+  // A long note does not fit beside the value, so the whole list shows its notes under the names.
+  const notesBelow = shown.some((i) => (i.note?.length ?? 0) > 14);
   return (
     <>
       {/* One shared grid so every bar starts on the same baseline, whatever the label length.
@@ -135,26 +191,27 @@ export function BarList({
             const row = (
               <>
                 <span
-                  className="col-start-1 row-start-1 min-w-0 truncate text-sm text-gray-700 @sm:col-auto @sm:row-auto"
+                  className="col-start-1 row-start-1 min-w-0 text-sm text-gray-700 @sm:col-auto @sm:row-auto"
                   title={item.label}
                 >
-                  {item.label}
+                  <span className="block truncate">{item.label}</span>
+                  {notesBelow && item.note ? (
+                    <span className="block text-xs leading-snug text-gray-500">{item.note}</span>
+                  ) : null}
                 </span>
                 <span className="col-span-2 row-start-2 block h-2 rounded-[4px] bg-gray-50 @sm:col-span-1 @sm:row-auto @sm:h-4">
                   <span
                     data-grow="x"
                     className="block h-full origin-left rounded-[4px] bg-chart-1 transition-colors group-hover:bg-navy-700"
-                    style={{ width: `${Math.max(1.5, (item.value / max) * 100)}%` }}
+                    style={{ width: item.value > 0 ? `${Math.max(1.5, (item.value / max) * 100)}%` : 0 }}
                   />
                 </span>
                 <span className="col-start-2 row-start-1 flex items-baseline justify-end gap-1.5 text-sm @sm:col-auto @sm:row-auto">
                   <span className="font-medium text-gray-900 tabular-nums">
                     {format(item.value)}
                   </span>
-                  {item.note ? (
-                    <span className="max-w-28 truncate text-xs text-gray-500" title={item.note}>
-                      {item.note}
-                    </span>
+                  {!notesBelow && item.note ? (
+                    <span className="text-xs whitespace-nowrap text-gray-500">{item.note}</span>
                   ) : null}
                 </span>
               </>
@@ -249,7 +306,7 @@ export function ColumnChart({
                   hover === index || item.selected ? 'bg-navy-700' : 'bg-chart-1',
                 )}
                 data-grow="y"
-                style={{ height: `${Math.max(2, (item.value / max) * 100)}%` }}
+                style={{ height: item.value > 0 ? `${Math.max(2, (item.value / max) * 100)}%` : 0 }}
               />
               {hover === index && item.detail ? (
                 <span className="pointer-events-none absolute -top-2 z-10 -translate-y-full rounded-md bg-navy-950 px-2 py-1 text-[11px] whitespace-nowrap text-white">
@@ -490,7 +547,7 @@ export function DonutChart({
                   className={cx('rounded-md px-1.5 py-0.5', hover === index && 'bg-gray-50')}
                 >
                   {to ? (
-                    <Link to={to} className="flex items-center gap-2 no-underline">
+                    <Link to={to} className="flex items-center gap-2 no-underline max-[650px]:min-h-[44px]">
                       {row}
                     </Link>
                   ) : (

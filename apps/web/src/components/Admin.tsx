@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { humaniseAction } from '../admin-insights';
 import { useQuery } from '@tanstack/react-query';
@@ -7,7 +7,9 @@ import { api } from '../api';
 import { useAction, usePages } from '../hooks';
 import type { ImportBatch, References, Role, User } from '../types';
 import { fetchAllPages, readTable } from '../transfer-files';
+import { displayField, displayValue } from './ChangeRequests';
 import { ExportRecords, FormTransfer } from './DataTransfer';
+import { nameWithoutCode } from './People';
 import {
   Checkbox,
   Avatar,
@@ -33,6 +35,14 @@ import {
   fileInputClass,
   formStackClass,
 } from './ui';
+/** What needs attention about someone's sign-in; empty when all is fine. */
+function signInNotes(user: User) {
+  const notes: string[] = [];
+  if (user.state === 'ACTIVE' && !user.emailVerifiedAt) notes.push('Email not verified');
+  if (user.state === 'ACTIVE' && !user.portalAcceptedAt) notes.push('Notice not accepted');
+  if (user.pendingEmail) notes.push('New email not confirmed');
+  return notes;
+}
 export function UserAdmin() {
   const [staffSearch, setStaffSearch] = useState('');
   const query = usePages<User>('/users', { q: staffSearch.trim() || undefined });
@@ -59,6 +69,15 @@ export function UserAdmin() {
   const [state, setState] = useState('ACTIVE');
   const [resendingId, setResendingId] = useState<string>();
   const resendInFlight = useRef(false);
+  const editor = useRef<HTMLDivElement>(null);
+  // The panel opens above the list: bring it into view, so a click far down the list shows it.
+  const showEditor = () => {
+    editor.current?.scrollIntoView({ block: 'start' });
+    editor.current?.focus({ preventScroll: true });
+  };
+  useLayoutEffect(() => {
+    if (selected) showEditor();
+  }, [selected]);
   // Team membership management (Super Admin only)
   const [teamToAdd, setTeamToAdd] = useState('');
   const [teamLevel, setTeamLevel] = useState('MEMBER');
@@ -98,6 +117,8 @@ export function UserAdmin() {
     }
   }
   function select(user: User) {
+    // Already open: nothing changes for the effect above, so scroll to the panel here.
+    if (user.id === selected?.id) showEditor();
     setSelected(user);
     setRoles([...user.roles]);
     setSelectedDisplayName(user.displayName);
@@ -286,7 +307,7 @@ export function UserAdmin() {
     <>
       {confirmDialog}
       <PageTitle
-        eyebrow="ADMINISTRATION / PEOPLE"
+        eyebrow="ADMINISTRATION"
         title="People & access"
         description="Invite staff, set their roles and manage sign-in access."
         action={
@@ -394,7 +415,31 @@ export function UserAdmin() {
         </div>
       ) : null}
       {selected ? (
+        <div ref={editor} tabIndex={-1} className="scroll-mt-20 outline-none">
         <Panel title={`Update access · ${selected.displayName}`}>
+          <dl className="m-0 mb-5 grid grid-cols-2 gap-x-6 gap-y-3 rounded-lg bg-gray-50 px-4 py-3 text-sm sm:grid-cols-4 [&_dd]:m-0 [&_dd]:text-gray-800 [&_dt]:mb-0.5 [&_dt]:text-xs [&_dt]:text-gray-500">
+            <div>
+              <dt>Sign-in</dt>
+              <dd>
+                <Badge
+                  value={selected.state}
+                  label={selected.state === 'DIRECTORY' ? 'No login' : undefined}
+                />
+              </dd>
+            </div>
+            <div>
+              <dt>Email verified</dt>
+              <dd>{selected.emailVerifiedAt ? displayDate(selected.emailVerifiedAt) : 'Not yet'}</dd>
+            </div>
+            <div>
+              <dt>Notice accepted</dt>
+              <dd>{selected.portalAcceptedAt ? displayDate(selected.portalAcceptedAt) : 'Not yet'}</dd>
+            </div>
+            <div>
+              <dt>Reports to</dt>
+              <dd>{selected.managerName || <span className="text-gray-400">—</span>}</dd>
+            </div>
+          </dl>
           <FormTransfer
             formId={`people-access:${selected.id}`}
             fields={[
@@ -665,12 +710,14 @@ export function UserAdmin() {
             </p>
           </form>
         </Panel>
+        </div>
       ) : null}
       <Panel
         title={`Staff accounts${query.data?.pages[0]?.totalCount !== undefined ? ` · ${query.data.pages[0].totalCount}` : ''}`}
         action={
           <ExportRecords
             name="staff-accounts"
+            menuAlign="right"
             columns={[
               'id',
               'email',
@@ -709,7 +756,7 @@ export function UserAdmin() {
           }}
         />
         {!query.isPending ? (
-          <div className="mb-4 flex flex-col gap-1.5">
+          <div className="mb-4">
             <Field label="Search staff" htmlFor="staff-search">
               <input
                 id="staff-search"
@@ -722,12 +769,15 @@ export function UserAdmin() {
                 autoComplete="off"
               />
             </Field>
-            <p className="text-xs text-gray-500" aria-live="polite">
-              {query.isPlaceholderData
-                ? 'Searching...'
-                : query.data?.pages[0]?.totalCount !== undefined
-                  ? `${query.data.pages[0].totalCount} ${query.data.pages[0].totalCount === 1 ? 'staff account' : 'staff accounts'}${staffSearch.trim() ? ' match your search' : ''}`
-                  : `${users.length} loaded`}
+            {/* The panel title already gives the full count; this line is about a search. */}
+            <p className={cx('m-0 text-xs text-gray-500', staffSearch.trim() && 'mt-1.5')} aria-live="polite">
+              {!staffSearch.trim()
+                ? ''
+                : query.isPlaceholderData
+                  ? 'Searching...'
+                  : query.data?.pages[0]?.totalCount !== undefined
+                    ? `${query.data.pages[0].totalCount} ${query.data.pages[0].totalCount === 1 ? 'person matches' : 'people match'} your search`
+                    : `${users.length} loaded`}
             </p>
           </div>
         ) : null}
@@ -740,7 +790,7 @@ export function UserAdmin() {
                 <tr>
                   <th>Person</th>
                   <th>Roles</th>
-                  <th>Designation / department</th>
+                  <th>Job title or department</th>
                   <th>Reports to</th>
                   <th>Holds</th>
                   <th>Sign-in</th>
@@ -755,7 +805,7 @@ export function UserAdmin() {
                     <td>
                       <div className="flex items-center gap-3">
                         <Avatar userId={user.id} name={user.displayName} hasPhoto={user.hasPhoto} />
-                        <div className="max-w-64 min-w-0">
+                        <div className="max-w-52 min-w-0">
                           <span className="block truncate font-medium text-gray-900" title={user.displayName}>
                             {user.displayName}
                           </span>
@@ -771,13 +821,22 @@ export function UserAdmin() {
                       </div>
                     </td>
                     <td>
-                      {user.designation || 'Not set'}
-                      <span className="block text-xs text-gray-500">
-                        {user.department || 'Department not set'}
-                      </span>
+                      {user.designation || (user.department ? null : <span className="text-gray-400">—</span>)}
+                      {user.department ? (
+                        <span className={cx('block', user.designation && 'text-xs text-gray-500')}>
+                          {user.department}
+                        </span>
+                      ) : null}
                     </td>
-                    <td>{user.managerName || '—'}</td>
-                    <td>
+                    {/* On a phone this is on the person's manage panel instead, to keep cards short. */}
+                    <td className="max-[650px]:hidden!">
+                      {user.managerName ? (
+                        <span title={user.managerName}>{nameWithoutCode(user.managerName)}</span>
+                      ) : (
+                        <span className="text-gray-400">—</span>
+                      )}
+                    </td>
+                    <td className={user.assetsHeld ? undefined : 'max-[650px]:hidden!'}>
                       {user.assetsHeld ? (
                         <Link to={`/assets?holderId=${user.id}`} className="font-medium tabular-nums">
                           {user.assetsHeld} {user.assetsHeld === 1 ? 'asset' : 'assets'}
@@ -791,15 +850,14 @@ export function UserAdmin() {
                         value={user.state}
                         label={user.state === 'DIRECTORY' ? 'No login' : undefined}
                       />
-                      <span className="mt-1 block text-xs whitespace-nowrap text-gray-500">
-                        {user.emailVerifiedAt ? 'Email verified' : 'Email not verified'}
-                      </span>
-                      {user.portalAcceptedAt ? (
-                        <span className="block text-xs whitespace-nowrap text-gray-500">Notice accepted</span>
-                      ) : null}
+                      {signInNotes(user).map((note) => (
+                        <span key={note} className="mt-1 block text-xs whitespace-nowrap text-yellow-800">
+                          {note}
+                        </span>
+                      ))}
                     </td>
                     <td data-label="">
-                      <div className="flex gap-2 md:flex-col md:items-end 2xl:flex-row 2xl:items-center 2xl:justify-end">
+                      <div className="flex justify-end gap-2">
                         {user.state === 'INVITED' || user.state === 'DIRECTORY' ? (
                           <button
                             className={buttonClass('secondary', 'sm')}
@@ -814,7 +872,7 @@ export function UserAdmin() {
                               ? 'Queuing...'
                               : user.state === 'DIRECTORY'
                                 ? 'Invite'
-                                : 'Resend invitation'}
+                                : 'Resend'}
                           </button>
                         ) : null}
                         <button
@@ -824,7 +882,7 @@ export function UserAdmin() {
                           onClick={() => select(user)}
                           aria-label={`Manage ${user.displayName}`}
                         >
-                          Manage access
+                          Manage
                         </button>
                       </div>
                     </td>
@@ -862,6 +920,190 @@ interface AuditEvent {
   summary?: unknown;
   requestId?: string;
 }
+/** Plain words for recorded events. One that is not listed shows its own name, tidied. */
+const EVENT_WORDS: Record<string, string> = {
+  LOGIN: 'Signed in',
+  LOGIN_MFA: 'Signed in',
+  LOGOUT_ALL: 'Signed out on every device',
+  MFA_ENROLLMENT_STARTED: 'Started setting up two-step sign-in',
+  MFA_ENROLLED: 'Set up two-step sign-in',
+  MFA_RECOVERY_USED: 'Used a recovery code to sign in',
+  ADMIN_MFA_RESET: 'Two-step sign-in reset by an admin',
+  PASSWORD_RESET_REQUESTED: 'Asked for a password reset',
+  ADMIN_PASSWORD_RESET_REQUESTED: 'Password reset link sent by an admin',
+  PORTAL_ACCESS_ACCEPTED: 'Accepted the staff notice',
+  INVITED: 'Invitation sent',
+  INVITE_PREPARED: 'Account prepared, no email sent',
+  INVITE_ACCEPTED: 'Accepted the invitation',
+  ACCESS_CHANGED: 'Roles or account status changed',
+  STAFF_PROFILE_UPDATED: 'Staff details changed',
+  SELF_PROFILE_UPDATED: 'Changed their own profile',
+  ADMIN_USER_DELETED: 'Person deleted',
+  OPERATOR_BOOTSTRAP: 'First admin account created',
+  ROLE_FIELDS_UPDATED: 'Field permissions changed',
+  VIEW_AS_STARTED: 'Viewed the portal as someone else',
+  SMTP_ACCEPTED: 'Email sent',
+  EMAIL_RETRY_SCHEDULED: 'Email delayed, will be tried again',
+  EMAIL_DEAD_LETTERED: 'Email could not be sent',
+  EMAIL_SETTING_UPDATED: 'Email switched or reworded',
+  ZOHO_SYNC_COMPLETED: 'Staff list updated from Zoho',
+  ZOHO_LINKED: 'Linked to their Zoho record',
+  ZOHO_UNLINKED: 'Unlinked from their Zoho record',
+  PUSH_ANNOUNCEMENT_SENT: 'Announcement alert sent to devices',
+  ASSET_UPDATED_BY_APPROVAL: 'Asset changed after approval',
+  ASSIGNMENT_ACKNOWLEDGED: 'Holder answered about an asset',
+  KIT_PART_ATTACHED: 'Part added to an asset',
+  KIT_PART_DETACHED: 'Part removed from an asset',
+  INVENTORY_MIN_STOCK_SET: 'Low-stock level set',
+  STOCKTAKE_RESULT_RECORDED: 'Physical check recorded',
+  STOCKTAKE_COMPLETED: 'Physical check round finished',
+  FINANCE_SUBMITTED: 'Sent to Finance',
+  FINANCE_RESUBMITTED: 'Sent to Finance again',
+  FINANCE_APPROVED: 'Approved by Finance',
+  FINANCE_REJECTED: 'Sent back by Finance',
+  MASTER_CREATED: 'List entry added',
+  MASTER_UPDATED: 'List entry changed',
+  ASSET_TYPE_POLICY_UPDATED: 'Rule for an asset type changed',
+  IMPORT_STAGED: 'Import file uploaded for review',
+  IMPORT_COMMITTED: 'Imported rows added as assets',
+  TRANSFER_PREVIEWED: 'Bulk import checked',
+  TRANSFER_COMMITTED: 'Bulk import saved',
+  IT_OPENING_SET: 'Income tax opening value set',
+};
+/** Event names too general to explain without the record they belong to. */
+const RECORD_EVENT_WORDS: Record<string, Record<string, string>> = {
+  ASSET_CHANGE_REQUEST: {
+    CREATED: 'Asset edit sent for approval',
+    APPROVED: 'Asset edit approved',
+    REJECTED: 'Asset edit rejected',
+  },
+  ROLE_FIELD_PERMISSIONS: { UPDATED: 'Field permissions changed' },
+};
+const RECORD_WORDS: Record<string, string> = {
+  ROLE_FIELD_PERMISSIONS: 'Field permissions',
+  USER: 'Person',
+  ZOHO_SYNC: 'Staff list',
+  EMAIL_DELIVERY: 'Email',
+  IN_APP_ANNOUNCEMENT: 'Announcement',
+  PUSH_ANNOUNCEMENT: 'Announcement',
+  ASSET_REQUEST: 'Request',
+  ASSET_CHANGE_REQUEST: 'Asset edit',
+  ASSET_TYPE_POLICY: 'Asset type',
+  DATA_TRANSFER: 'Bulk import',
+  REFERENCE: 'List entry',
+  VERIFICATION_CYCLE: 'Physical check',
+  INVENTORY_MIN_STOCK: 'Low-stock level',
+};
+interface AuditDetail {
+  name: string;
+  /** Set when the event recorded the old value too. */
+  was?: string;
+  now: string;
+}
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+/** What an event recorded, as readable lines; old and new values become one line per field. */
+export function auditDetails(changes: unknown): AuditDetail[] {
+  if (typeof changes === 'string' && changes) return [{ name: 'Note', now: changes }];
+  if (!isRecord(changes)) return [];
+  // Only an email's "result" holds an event name; elsewhere REJECTED or INVITED is a plain status.
+  const say = (value: unknown, field: string) =>
+    (field === 'result' && typeof value === 'string' && EVENT_WORDS[value]) || displayValue(value, field);
+  const [was, now] = 'before' in changes || 'after' in changes ? ['before', 'after'] : ['from', 'to'];
+  const before = changes[was];
+  const after = changes[now];
+  const lines: AuditDetail[] = [];
+  if (isRecord(before) || isRecord(after)) {
+    const old = isRecord(before) ? before : undefined;
+    const next = isRecord(after) ? after : {};
+    for (const key of new Set([...Object.keys(old ?? {}), ...Object.keys(next)])) {
+      if (['version', 'updatedAt'].includes(key)) continue;
+      if (JSON.stringify(old?.[key] ?? null) === JSON.stringify(next[key] ?? null)) continue;
+      lines.push({ name: displayField(key), was: old && say(old[key], key), now: say(next[key], key) });
+    }
+  } else if (was in changes || now in changes) {
+    lines.push({ name: 'Change', was: was in changes ? say(before, was) : undefined, now: say(after, now) });
+  }
+  for (const [key, value] of Object.entries(changes))
+    // "target" is the code behind the label of a "view as" event.
+    if (key !== was && key !== now && value != null && value !== '' && !(key === 'target' && changes.label))
+      lines.push({ name: displayField(key), now: say(value, key) });
+  return lines;
+}
+/** One event; "Show" opens a full-width line below it, so rows keep the same height. */
+function AuditRow({ item }: { item: AuditEvent }) {
+  const [open, setOpen] = useState(false);
+  const detailsId = useId();
+  const event = item.action ?? item.eventType ?? 'Recorded event';
+  const record = item.entityType ?? '';
+  const activity =
+    RECORD_EVENT_WORDS[record.toUpperCase()]?.[event] ?? EVENT_WORDS[event] ?? humaniseAction(event);
+  const details = auditDetails(item.changes);
+  if (item.entityId) details.push({ name: 'Record ID', now: item.entityId });
+  return (
+    <>
+      <tr>
+        <td className="text-gray-500">
+          <time dateTime={item.occurredAt}>{displayDate(item.occurredAt, true)}</time>
+        </td>
+        <td className="font-medium text-gray-900">{activity}</td>
+        <td>
+          {RECORD_WORDS[record.toUpperCase()] ??
+            (humaniseAction(record) || <span className="text-gray-400">—</span>)}
+        </td>
+        <td>
+          {item.actorId ? (
+            <span title={item.actorId}>{item.actorName ?? 'Removed account'}</span>
+          ) : (
+            'System'
+          )}
+        </td>
+        <td>
+          {details.length ? (
+            <button
+              type="button"
+              className="inline-flex h-8 items-center gap-1 rounded text-sm font-medium text-navy-700 hover:text-navy-500 focus-visible:outline-2 focus-visible:outline-navy-500"
+              aria-expanded={open}
+              aria-controls={detailsId}
+              aria-label={`${open ? 'Hide' : 'Show'} details: ${activity}, ${displayDate(item.occurredAt, true)}`}
+              onClick={() => setOpen(!open)}
+            >
+              {open ? 'Hide' : 'Show'}
+              <svg viewBox="0 0 16 16" className={cx('size-3.5', open && 'rotate-180')} aria-hidden="true">
+                <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" />
+              </svg>
+            </button>
+          ) : (
+            <span className="text-gray-400">—</span>
+          )}
+        </td>
+      </tr>
+      {open ? (
+        <tr id={detailsId}>
+          <td colSpan={5} className="whitespace-normal!">
+            <dl className="m-0 grid grid-cols-[minmax(6rem,auto)_minmax(0,1fr)] gap-x-6 gap-y-1.5 rounded-lg bg-gray-50 px-4 py-3 text-sm">
+              {details.map((line, index) => (
+                <div key={index} className="contents">
+                  <dt className="text-gray-500">{line.name}</dt>
+                  <dd className="m-0 break-words text-gray-800">
+                    {line.was !== undefined ? (
+                      <>
+                        <span className="text-gray-500">{line.was}</span>
+                        <span aria-hidden="true"> → </span>
+                        <span className="sr-only"> changed to </span>
+                      </>
+                    ) : null}
+                    {line.now}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </td>
+        </tr>
+      ) : null}
+    </>
+  );
+}
 export function AuditView() {
   const [entityType, setEntityType] = useState('');
   const query = usePages<AuditEvent>('/audit-events', { entityType: entityType || undefined });
@@ -869,45 +1111,13 @@ export function AuditView() {
   return (
     <>
       <PageTitle
-        eyebrow="ADMINISTRATION / EVIDENCE"
+        eyebrow="ADMINISTRATION"
         title="Audit trail"
-        description="Timestamped activity across assets, custody, accounts, and support."
+        description="Who did what and when, across assets, people, requests and support."
       />
-      <div className="mb-4">
-      <ExportRecords
-        name="audit-trail"
-        columns={[
-          'id',
-          'occurredAt',
-          'action',
-          'entityType',
-          'entityId',
-          'actorName',
-          'actorId',
-          'requestId',
-          'changes',
-        ]}
-        load={async () =>
-          (
-            await fetchAllPages<AuditEvent>('/audit-events', {
-              entityType: entityType || undefined,
-            })
-          ).map((item) => ({
-            id: item.id,
-            occurredAt: item.occurredAt,
-            action: item.action ?? item.eventType,
-            entityType: item.entityType,
-            entityId: item.entityId,
-            actorName: item.actorName ?? '',
-            actorId: item.actorId,
-            requestId: item.requestId,
-            changes: item.changes,
-          }))
-        }
-      />
-      </div>
       <Panel>
-        <div className="mb-4 max-w-xs">
+        {/* One line: the filter on the left, Export on the right, both the same height. */}
+        <div className="mb-4 flex items-end justify-between gap-3 [&_button[aria-haspopup]]:h-10 [&>.field]:max-w-xs [&>.field]:flex-1">
           <Select
             label="Record type"
             htmlFor="audit-entity"
@@ -918,8 +1128,46 @@ export function AuditView() {
               { value: 'asset', label: 'Asset' },
               { value: 'assignment', label: 'Assignment' },
               { value: 'ticket', label: 'Ticket' },
-              { value: 'USER', label: 'User' },
+              { value: 'USER', label: 'Person' },
+              { value: 'asset_request', label: 'Request' },
+              { value: 'subscription', label: 'Subscription' },
+              { value: 'vendor', label: 'Vendor' },
+              { value: 'location', label: 'Location' },
+              { value: 'EMAIL_DELIVERY', label: 'Email' },
+              { value: 'ZOHO_SYNC', label: 'Staff list' },
             ]}
+          />
+          <ExportRecords
+            name="audit-trail"
+            menuAlign="right"
+            columns={[
+              'id',
+              'occurredAt',
+              'action',
+              'entityType',
+              'entityId',
+              'actorName',
+              'actorId',
+              'requestId',
+              'changes',
+            ]}
+            load={async () =>
+              (
+                await fetchAllPages<AuditEvent>('/audit-events', {
+                  entityType: entityType || undefined,
+                })
+              ).map((item) => ({
+                id: item.id,
+                occurredAt: item.occurredAt,
+                action: item.action ?? item.eventType,
+                entityType: item.entityType,
+                entityId: item.entityId,
+                actorName: item.actorName ?? '',
+                actorId: item.actorId,
+                requestId: item.requestId,
+                changes: item.changes,
+              }))
+            }
           />
         </div>
         <ErrorNotice
@@ -943,63 +1191,9 @@ export function AuditView() {
                 </tr>
               </thead>
               <tbody>
-                {items.map((item) => {
-                  const changes =
-                    item.changes && typeof item.changes === 'object'
-                      ? Object.entries(item.changes as Record<string, unknown>)
-                      : [];
-                  return (
-                    <tr key={item.id}>
-                      <td className="text-gray-500">
-                        <time dateTime={item.occurredAt}>{displayDate(item.occurredAt, true)}</time>
-                      </td>
-                      <td className="font-medium text-gray-900">
-                        {humaniseAction(item.action ?? item.eventType ?? 'Recorded event')}
-                      </td>
-                      <td>
-                        <span>{humaniseAction(item.entityType ?? '')}</span>
-                        <span
-                          className="ml-1.5 font-mono text-xs text-gray-400"
-                          title={item.entityId}
-                        >
-                          {item.entityId?.slice(0, 8)}
-                        </span>
-                      </td>
-                      <td>
-                        {item.actorId ? (
-                          <span title={item.actorId}>{item.actorName ?? 'Removed account'}</span>
-                        ) : (
-                          'System'
-                        )}
-                      </td>
-                      <td>
-                        {typeof item.changes === 'string' && item.changes ? (
-                          <span className="text-xs text-gray-600">{item.changes}</span>
-                        ) : changes.length ? (
-                          <details className="text-xs">
-                            <summary className="cursor-pointer text-navy-700">
-                              {changes.length} {changes.length === 1 ? 'change' : 'changes'}
-                            </summary>
-                            <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-gray-600">
-                              {changes.map(([key, value]) => (
-                                <Fragment key={key}>
-                                  <dt className="text-gray-400">{key}</dt>
-                                  <dd className="break-all">
-                                    {typeof value === 'object'
-                                      ? JSON.stringify(value)
-                                      : String(value)}
-                                  </dd>
-                                </Fragment>
-                              ))}
-                            </dl>
-                          </details>
-                        ) : (
-                          <span className="text-gray-300">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {items.map((item) => (
+                  <AuditRow key={item.id} item={item} />
+                ))}
               </tbody>
             </table>
           </div>
@@ -1476,16 +1670,16 @@ export function ImportsView() {
   return (
     <>
       <PageTitle
-        eyebrow="ADMINISTRATION / MIGRATION"
+        eyebrow="ADMINISTRATION"
         title="Import review"
-        description="Stage approved source rows, resolve exceptions, then promote eligible records once."
+        description="Upload an asset register, fix the rows that have problems, then add the good rows as assets."
       />
       <ErrorNotice error={fileError} />
       <ErrorNotice error={action.error} />
-      <div className="mb-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <Panel title="Stage a reviewed export">
+      <div className="mb-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] [&_.panel]:mb-0">
+        <Panel title="Upload a register file">
           <div className={formStackClass}>
-            <Field label="Register template layout" htmlFor="register-template-layout">
+            <Field label="Blank template" htmlFor="register-template-layout">
               <Select
                 label=""
                 htmlFor="register-template-layout"
@@ -1501,13 +1695,14 @@ export function ImportsView() {
               name={`register-template-${templateLayout.toLowerCase()}`}
               columns={templateLayout === 'REGISTER_44' ? register44Headers : register42Headers}
               load={async () => []}
+              template
             />
           </div>
-          <form className={formStackClass} onSubmit={stage}>
+          <form className={cx(formStackClass, 'mt-5 border-t border-gray-100 pt-5')} onSubmit={stage}>
             <Field
-              label="Register file (.xlsx, .csv or prepared .json)"
+              label="Register file (Excel, CSV or JSON)"
               htmlFor="import-file"
-              hint="Excel/CSV must use exactly the 42 or 44 source headers. Values are preserved and remain restricted until reviewed. Prepared JSON bundles remain supported."
+              hint="Excel and CSV files must have exactly the column names of the 42 or 44 column template. Nothing becomes an asset until you have reviewed it."
             >
               <input
                 id="import-file"
@@ -1521,9 +1716,9 @@ export function ImportsView() {
               />
             </Field>
             <Field
-              label="Original workbook SHA-256 (required for CSV)"
+              label="Original file fingerprint (CSV only)"
               htmlFor="source-workbook-hash"
-              hint="Excel selection calculates its original file hash. For a CSV export, enter the approved original workbook fingerprint separately."
+              hint="Filled in for you when you choose an Excel file. For a CSV, enter the 64-character SHA-256 code of the Excel file it came from."
             >
               <input
                 id="source-workbook-hash"
@@ -1541,7 +1736,7 @@ export function ImportsView() {
             </Field>
             {bundle ? (
               <div className={noticeClass()}>
-                {fileName} · {(bundle.rows as unknown[]).length} rows ready for staging.
+                {fileName} · {(bundle.rows as unknown[]).length} rows ready to upload.
               </div>
             ) : null}
             <button
@@ -1559,17 +1754,17 @@ export function ImportsView() {
         <aside className="self-start rounded-xl border border-gray-200 bg-white p-5 text-sm text-gray-600">
           <h2 className="mb-2 text-sm font-semibold text-navy-900">Before you import</h2>
           <ul className="list-disc space-y-1.5 pl-4">
-            <li>Upload a values-only Excel register or an approved CSV export.</li>
-            <li>For a CSV, also enter the original workbook's SHA-256 fingerprint.</li>
-            <li>Split files over 60 KB. Staging a file never adds assets by itself.</li>
+            <li>Use an Excel file with plain values, no formulas, or a CSV made from it.</li>
+            <li>For a CSV, also enter the fingerprint of the original Excel file.</li>
+            <li>Split files over 60 KB. Uploading a file never adds assets by itself.</li>
             <li>
-              Rows with invalid people or data stay in quarantine until fixed. Employee IDs never
-              link accounts.
+              Rows with a problem are set aside until fixed. People are matched by email, never by
+              employee ID.
             </li>
           </ul>
         </aside>
       </div>
-      <Panel title="Open an import batch">
+      <Panel title="Open an earlier upload">
         <form
           className={searchFormClass}
           onSubmit={(event) => {
@@ -1595,12 +1790,13 @@ export function ImportsView() {
             id="batch-id"
             value={lookup}
             onChange={(event) => setLookup(event.target.value)}
-            placeholder="Import batch UUID"
+            placeholder="Batch ID of the upload"
             pattern="[0-9a-fA-F-]{36}"
             required
           />
           <button className={buttonClass('secondary')}>Open batch</button>
         </form>
+        <div className="mt-4">
         <ErrorNotice
           error={query.error}
           retry={() => {
@@ -1638,8 +1834,8 @@ export function ImportsView() {
               </p>
               <div className="mini-stats">
                 <span>Total: {query.data.total ?? '—'}</span>
-                <span>Eligible: {query.data.accepted ?? '—'}</span>
-                <span>Quarantined: {query.data.quarantined ?? '—'}</span>
+                <span>Ready: {query.data.accepted ?? '—'}</span>
+                <span>Set aside: {query.data.quarantined ?? '—'}</span>
               </div>
             </div>
             {query.data.issues?.length ||
@@ -1650,7 +1846,7 @@ export function ImportsView() {
                     <tr>
                       <th>Row</th>
                       <th>Code</th>
-                      <th>Exception</th>
+                      <th>Problem</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1717,6 +1913,7 @@ export function ImportsView() {
                   name="import-row-corrections-template"
                   columns={correctionColumns}
                   load={async () => []}
+                  template
                 />
                 <ExportRecords
                   name={`import-row-corrections-${id}`}
@@ -1891,10 +2088,11 @@ export function ImportsView() {
             ) : null}
           </>
         ) : !id ? (
-          <Empty title="Choose a batch to review">
-            Stage a request or enter a known batch ID above.
+          <Empty title="Nothing open yet" compact>
+            Upload a file, or enter the batch ID of an earlier upload.
           </Empty>
         ) : null}
+        </div>
       </Panel>
     </>
   );

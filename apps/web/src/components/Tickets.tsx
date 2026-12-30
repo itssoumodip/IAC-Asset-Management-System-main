@@ -9,6 +9,7 @@ import type { Asset, Ticket, TimelineEvent } from '../types';
 import { fetchAllPages } from '../transfer-files';
 import { TICKET_LIMITS, preparePhoto } from '../photo-prepare';
 import { BulkTransfer, ExportRecords, FormTransfer } from './DataTransfer';
+import { FoldedCharts } from './charts';
 import { SupportInsights } from './SupportInsights';
 import {
   ColumnFilter,
@@ -46,6 +47,7 @@ import {
   backLinkClass,
   tableClass,
   formStackClass,
+  useRowOpen,
 } from './ui';
 const ticketExportColumns = [
   'ticketNumber',
@@ -66,7 +68,7 @@ function ticketExportRow(ticket: Ticket) {
   );
 }
 export function TicketList() {
-  const navigate = useNavigate();
+  const openRow = useRowOpen();
   const refs = useReferences();
   const { user } = useSession();
   const staff = isStaff(user);
@@ -178,11 +180,11 @@ export function TicketList() {
         action={
           <div className="flex flex-wrap gap-2">
             {(can(user, 'ticket.work') || can(user, 'report.view')) && (
-              <Link className={buttonClass('secondary')} to="/tickets/response-times">
+              <Link className={cx(buttonClass('secondary'), 'max-[650px]:min-h-[44px]')} to="/tickets/response-times">
                 Response times
               </Link>
             )}
-            <Link className={buttonClass()} to="/tickets/new">
+            <Link className={cx(buttonClass(), 'max-[650px]:min-h-[44px]')} to="/tickets/new">
               Raise a ticket
             </Link>
           </div>
@@ -190,36 +192,16 @@ export function TicketList() {
       />
       {/* Desk figures, export and import are for the support team and leadership. Someone who only
           raises tickets sees their own list and the button to raise one. */}
-      {deskView ? <SupportInsights /> : null}
       {deskView ? (
-        <div className="mb-4">
-        <ExportRecords
-          name="tickets"
-          columns={ticketExportColumns}
-          load={async () =>
-            (
-              await fetchAllPages('/tickets', {
-                status: status || undefined,
-                priority: priority || undefined,
-                teamId: teamId || undefined,
-                ownership: ownership || undefined,
-                unowned: unowned || undefined,
-                ownerId: ownerId || undefined,
-                q: q || undefined,
-              })
-            ).map((item) =>
-              Object.fromEntries(ticketExportColumns.map((key) => [key, item[key] ?? ''])),
-            )
-          }
-        />
-        </div>
+        <FoldedCharts storageKey="support-charts" what="figures and charts">
+          <SupportInsights />
+        </FoldedCharts>
       ) : null}
       {notice ? (
         <div className={noticeClass('success')} role="status">
           {notice}
         </div>
       ) : null}
-      {staff ? <BulkTransfer module="tickets" /> : null}
       {unowned ? (
         <div
           className={cx(noticeClass('info'), 'flex flex-wrap items-center justify-between gap-3')}
@@ -242,7 +224,7 @@ export function TicketList() {
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <input
             type="search"
-            className={cx(inputClass, 'min-w-56 flex-1')}
+            className={cx(inputClass, 'min-w-56 flex-1 max-[650px]:basis-full')}
             placeholder="Search ticket number or subject"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -251,6 +233,30 @@ export function TicketList() {
           <div className="flex-none md:hidden">
             <FiltersButton groups={filterGroups} onApply={applyGroups} />
           </div>
+          {deskView ? (
+            <div className="ml-auto">
+              <ExportRecords
+                name="tickets"
+                columns={ticketExportColumns}
+                menuAlign="right"
+                load={async () =>
+                  (
+                    await fetchAllPages('/tickets', {
+                      status: status || undefined,
+                      priority: priority || undefined,
+                      teamId: teamId || undefined,
+                      ownership: ownership || undefined,
+                      unowned: unowned || undefined,
+                      ownerId: ownerId || undefined,
+                      q: q || undefined,
+                    })
+                  ).map((item) =>
+                    Object.fromEntries(ticketExportColumns.map((key) => [key, item[key] ?? ''])),
+                  )
+                }
+              />
+            </div>
+          ) : null}
         </div>
         <FilterChips
           groups={filterGroups}
@@ -293,15 +299,7 @@ export function TicketList() {
               </thead>
               <tbody>
                 {items.map((ticket) => (
-                  <tr
-                    key={ticket.id}
-                    className="cursor-pointer"
-                    onClick={(event) => {
-                      // Links and selected text inside the row keep their own behaviour.
-                      if ((event.target as HTMLElement).closest('a,button') || window.getSelection()?.toString()) return;
-                      navigate(`/tickets/${ticket.id}`);
-                    }}
-                  >
+                  <tr key={ticket.id} {...openRow(`/tickets/${ticket.id}`)}>
                     <td>
                       <Link className="asset-code" to={`/tickets/${ticket.id}`}>
                         #{ticket.ticketNumber}
@@ -319,9 +317,9 @@ export function TicketList() {
                       />
                     </td>
                     <td>{displayDate(ticket.updatedAt ?? ticket.createdAt)}</td>
-                    {staff ? <td>{teamName(ticket.teamId)}</td> : null}
+                    {staff ? <td>{teamName(ticket.teamId) || <span className="text-gray-400">—</span>}</td> : null}
                     {staff ? <td>{ticket.ownerId ? 'Assigned' : 'Unassigned'}</td> : null}
-                    <td>
+                    <td data-label="">
                       <Link
                         to={`/tickets/${ticket.id}`}
                         className={linkClass}
@@ -337,9 +335,10 @@ export function TicketList() {
           </div>
         ) : !query.error ? (
           <Empty
+            compact
             title={filtered ? 'No tickets match these filters' : 'No tickets here'}
             action={
-              <Link className={buttonClass('secondary')} to="/tickets/new">
+              <Link className={cx(buttonClass('secondary'), 'max-[650px]:min-h-[44px]')} to="/tickets/new">
                 Raise a ticket
               </Link>
             }
@@ -355,6 +354,7 @@ export function TicketList() {
           }}
         />
       </Panel>
+      {staff ? <BulkTransfer module="tickets" /> : null}
     </>
   );
 }
@@ -539,6 +539,7 @@ export function TicketForm() {
       />
       <div className="ticket-form-layout">
         <Panel title="New support request">
+          <div className="mb-5 empty:hidden">
           <FormTransfer
             formId="ticket-create"
             fields={[
@@ -578,6 +579,7 @@ export function TicketForm() {
               action.reset();
             }}
           />
+          </div>
           <form className={formStackClass} onSubmit={submit}>
             <ErrorNotice error={action.error} />
             <ErrorNotice
@@ -632,58 +634,59 @@ export function TicketForm() {
                 placeholder="A short summary of the issue"
               />
             </Field>
-            <div className="form-grid">
-              <Field label="Category" htmlFor="ticket-category">
-                <ReferenceSelect
-                  refs={refs.data}
-                  kind="TICKET_CATEGORY"
-                  id="ticket-category"
-                  value={category}
-                  onChange={setCategory}
-                  preserveCurrent={false}
-                />
-              </Field>
-              <Field label="Priority" htmlFor="ticket-priority">
-                <ReferenceSelect
-                  refs={refs.data}
-                  kind="TICKET_PRIORITY"
-                  id="ticket-priority"
-                  value={priority}
-                  onChange={setPriority}
-                  preserveCurrent={false}
-                />
-              </Field>
-              <Select
-                label="Send to"
-                htmlFor="ticket-send-to"
-                value={sendTo}
-                onChange={setSendTo}
-                hint="Leave on automatic and the ticket goes to the team that looks after the asset or category."
-                options={[
-                  { value: '', label: 'Choose for me (automatic)' },
-                  ...(refs.data?.teams ?? [])
-                    .filter((team) => team.active)
-                    .map((team) => ({ value: team.id, label: `${team.name} team` })),
-                ]}
-              />
-            </div>
-            <Field
-              label="What happened?"
-              htmlFor="ticket-description"
-              hint={`${description.length}/5000 characters. Include symptoms, when it began, and steps you have tried.`}
-            >
-              <textarea
-                id="ticket-description"
-                rows={7}
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                maxLength={5000}
-                required
+            <Field label="Category" htmlFor="ticket-category">
+              <ReferenceSelect
+                refs={refs.data}
+                kind="TICKET_CATEGORY"
+                id="ticket-category"
+                value={category}
+                onChange={setCategory}
+                preserveCurrent={false}
               />
             </Field>
+            <Field label="Priority" htmlFor="ticket-priority">
+              <ReferenceSelect
+                refs={refs.data}
+                kind="TICKET_PRIORITY"
+                id="ticket-priority"
+                value={priority}
+                onChange={setPriority}
+                preserveCurrent={false}
+              />
+            </Field>
+            <Select
+              label="Send to"
+              htmlFor="ticket-send-to"
+              value={sendTo}
+              onChange={setSendTo}
+              hint="Leave on automatic and the ticket goes to the team that looks after the asset or category."
+              options={[
+                { value: '', label: 'Choose for me (automatic)' },
+                ...(refs.data?.teams ?? [])
+                  .filter((team) => team.active)
+                  .map((team) => ({ value: team.id, label: `${team.name} team` })),
+              ]}
+            />
+            {/* The div makes the box span both columns of the form. */}
+            <div>
+              <Field
+                label="What happened?"
+                htmlFor="ticket-description"
+                hint={`${description.length}/5000 characters. Include symptoms, when it began, and steps you have tried.`}
+              >
+                <textarea
+                  id="ticket-description"
+                  rows={7}
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  maxLength={5000}
+                  required
+                />
+              </Field>
+            </div>
             <TicketPhotoPicker photos={photos} onChange={setPhotos} disabled={action.isPending} />
             <div className="form-actions">
-              <Link className={buttonClass('secondary')} to="/tickets">
+              <Link className={cx(buttonClass('secondary'), 'max-[650px]:min-h-[44px]')} to="/tickets">
                 Cancel
               </Link>
               <button
@@ -768,7 +771,7 @@ function TicketPhotos({ ticketId, count }: { ticketId: string; count: number }) 
     if (!open && element.open) element.close();
   }, [open]);
   return (
-    <div className="ticket-photos">
+    <div className="ticket-photos mb-6">
       <h3>Photos ({count})</h3>
       <ul className="photo-previews">
         {Array.from({ length: Math.min(count, MAX_PHOTOS) }, (_, index) => (
@@ -917,45 +920,13 @@ export function TicketDetail() {
           ticket.status === 'COMPLETED' ? (
             <Link
               to={`/tickets/new?relatedTicketId=${ticket.id}`}
-              className={buttonClass('secondary')}
+              className={cx(buttonClass('secondary'), 'max-[650px]:min-h-[44px]')}
             >
               Create follow-up ticket
             </Link>
           ) : undefined
         }
       />
-      {/* Exporting and the note about internal replies are for the people who work the ticket. */}
-      {staff ? (
-      <div className="mb-4">
-        <ExportRecords
-          name={`ticket-${ticket.ticketNumber}`}
-          columns={[
-            ...ticketExportColumns,
-            'updateKind',
-            'updateVisibility',
-            'updateBody',
-            'updateCreatedAt',
-          ]}
-          load={async () => {
-            const [current, updates] = await Promise.all([
-              api<Ticket>(`/tickets/${ticket.id}`),
-              fetchAllPages(`/tickets/${ticket.id}/updates`),
-            ]);
-            const rows = updates.filter((item) => staff || item.visibility === 'PUBLIC');
-            const details = ticketExportRow(current);
-            return rows.length
-              ? rows.map((item) => ({
-                  ...details,
-                  updateKind: item.kind ?? '',
-                  updateVisibility: item.visibility ?? '',
-                  updateBody: item.body ?? '',
-                  updateCreatedAt: item.createdAt ?? '',
-                }))
-              : [details];
-          }}
-        />
-      </div>
-      ) : null}
       <ErrorNotice
         error={action.error}
         retry={() => {
@@ -969,7 +940,42 @@ export function TicketDetail() {
       />
       <div className="ticket-detail-layout">
         <div className="stack">
-          <Panel title="Conversation">
+          <Panel
+            title="Conversation"
+            action={
+              // Exporting is for the people who work the ticket.
+              staff ? (
+                <ExportRecords
+                  name={`ticket-${ticket.ticketNumber}`}
+                  menuAlign="right"
+                  columns={[
+                    ...ticketExportColumns,
+                    'updateKind',
+                    'updateVisibility',
+                    'updateBody',
+                    'updateCreatedAt',
+                  ]}
+                  load={async () => {
+                    const [current, updates] = await Promise.all([
+                      api<Ticket>(`/tickets/${ticket.id}`),
+                      fetchAllPages(`/tickets/${ticket.id}/updates`),
+                    ]);
+                    const rows = updates.filter((item) => staff || item.visibility === 'PUBLIC');
+                    const details = ticketExportRow(current);
+                    return rows.length
+                      ? rows.map((item) => ({
+                          ...details,
+                          updateKind: item.kind ?? '',
+                          updateVisibility: item.visibility ?? '',
+                          updateBody: item.body ?? '',
+                          updateCreatedAt: item.createdAt ?? '',
+                        }))
+                      : [details];
+                  }}
+                />
+              ) : undefined
+            }
+          >
             <div className="ticket-description preserve">{ticket.description}</div>
             {ticket.photoCount ? (
               <TicketPhotos ticketId={ticket.id} count={ticket.photoCount} />
@@ -996,22 +1002,24 @@ export function TicketDetail() {
           {ticket.status !== 'COMPLETED' ? (
             <Panel title="Add an update">
               <form className={formStackClass} onSubmit={reply}>
-                <Field
-                  label={visibility === 'INTERNAL' ? 'Internal note' : 'Reply'}
-                  htmlFor="reply-body"
-                >
-                  <textarea
-                    id="reply-body"
-                    value={body}
-                    onChange={(event) => {
-                      if (!body) setDraftVersion(ticket.version);
-                      setBody(event.target.value);
-                    }}
-                    maxLength={5000}
-                    rows={5}
-                    required
-                  />
-                </Field>
+                <div>
+                  <Field
+                    label={visibility === 'INTERNAL' ? 'Internal note' : 'Reply'}
+                    htmlFor="reply-body"
+                  >
+                    <textarea
+                      id="reply-body"
+                      value={body}
+                      onChange={(event) => {
+                        if (!body) setDraftVersion(ticket.version);
+                        setBody(event.target.value);
+                      }}
+                      maxLength={5000}
+                      rows={5}
+                      required
+                    />
+                  </Field>
+                </div>
                 {staff ? (
                   <Select
                     label="Visibility"
@@ -1055,16 +1063,17 @@ export function TicketDetail() {
                 <ReferenceBadge refs={refs.data} kind="TICKET_PRIORITY" value={ticket.priority} />
               </dd>
               <dt>Team</dt>
-              <dd>{refs.data?.teams?.find((t) => t.id === ticket.teamId)?.name ?? '-'}</dd>
+              <dd>{refs.data?.teams?.find((t) => t.id === ticket.teamId)?.name ?? <span className="text-gray-400">—</span>}</dd>
               <dt>Owner</dt>
               <dd>
                 {ticket.ownerId === user?.id
                   ? 'You'
                   : ticket.ownerId
-                    ? assignedOwner
-                      ? `${assignedOwner.displayName} · ${assignedOwner.email}`
-                      : 'Assigned staff member'
+                    ? (assignedOwner?.displayName ?? 'Assigned staff member')
                     : 'Unassigned'}
+                {ticket.ownerId !== user?.id && assignedOwner ? (
+                  <span className="block text-xs break-all text-gray-500">{assignedOwner.email}</span>
+                ) : null}
               </dd>
               <dt>Asset</dt>
               <dd>

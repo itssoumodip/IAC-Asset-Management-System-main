@@ -37,7 +37,14 @@ import {
   inputClass,
   tableClass,
   tableWrapClass,
+  useRowOpen,
 } from './ui';
+
+/** The one way a missing value is shown in these tables. */
+const dash = <span className="text-gray-400">—</span>;
+/** Zoho gives a manager as "Name E0012": the name alone reads better. */
+export const nameWithoutCode = (name: string) => name.replace(/\s+[A-Z]{1,4}\d+$/, '');
+const countOf = (n: number, word: string) => `${n.toLocaleString('en-IN')} ${word}${n === 1 ? '' : 's'}`;
 
 /** Who may browse other people's holdings (each person can always open their own page). */
 export function canBrowsePeople(user: User | undefined) {
@@ -125,6 +132,7 @@ export function PeopleDirectory() {
   const holding = params.get('holding') ?? 'any';
   const designation = params.get('designation') ?? '';
   const refs = useReferences();
+  const openRow = useRowOpen();
   const [offset, setOffset] = useState(0);
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -227,7 +235,7 @@ export function PeopleDirectory() {
       <PageTitle
         eyebrow="ASSETS"
         title="People"
-        description="Everyone and what they hold. Open a person to see their equipment, subscriptions, what they had before, and their support requests."
+        description="Everyone and what they hold. Open a person to see the details."
       />
       <ErrorNotice error={query.error} retry={() => void query.refetch()} />
       <Panel>
@@ -350,25 +358,35 @@ export function PeopleDirectory() {
               </thead>
               <tbody>
                 {rows.map((p) => (
-                  <tr key={p.id}>
-                    <td>
+                  <tr key={p.id} {...openRow(`/people/${p.id}`)}>
+                    {/* Phones: the whole card is this one cell (name, job, counts); the others are hidden. */}
+                    <td className="max-[650px]:border-0! max-[650px]:pb-0!">
                       <Link to={`/people/${p.id}`} className="flex items-center gap-3 no-underline">
                         <Avatar userId={p.id} name={p.name} hasPhoto={p.hasPhoto} size={32} />
                         <span className="min-w-0">
                           <span className="block truncate font-medium text-gray-900 hover:text-navy-700">{p.name}</span>
                           <span className="block truncate text-xs text-gray-500">
-                            {p.email}
+                            <span className="max-[650px]:hidden">{p.email}</span>
+                            <span className="min-[651px]:hidden">
+                              {[p.designation, p.department].filter(Boolean).join(' · ') || p.email}
+                            </span>
                             {p.left ? <span className="ml-1 font-medium text-red-700">· has left</span> : null}
+                          </span>
+                          <span className="mt-0.5 block text-xs text-gray-700 min-[651px]:hidden">
+                            {countOf(p.assets, 'asset')}
+                            {subs ? ` · ${countOf(p.subscriptions, 'subscription')}` : ''}
                           </span>
                         </span>
                       </Link>
                     </td>
-                    <td className="text-sm">{p.designation ?? '—'}</td>
-                    <td className="text-sm">{p.department ?? '—'}</td>
-                    <td className="text-right tabular-nums">{p.assets || <span className="text-gray-400">0</span>}</td>
-                    {subs ? <td className="text-right tabular-nums">{p.subscriptions || <span className="text-gray-400">0</span>}</td> : null}
-                    <td className="text-right">
-                      <Link to={`/people/${p.id}`} className={buttonClass('secondary', 'sm')}>
+                    <td className="text-sm max-[650px]:hidden!">{p.designation || dash}</td>
+                    <td className="text-sm max-[650px]:hidden!">{p.department || dash}</td>
+                    <td className="text-right tabular-nums max-[650px]:hidden!">{p.assets || <span className="text-gray-400">0</span>}</td>
+                    {subs ? (
+                      <td className="text-right tabular-nums max-[650px]:hidden!">{p.subscriptions || <span className="text-gray-400">0</span>}</td>
+                    ) : null}
+                    <td className="text-right max-[650px]:hidden!">
+                      <Link to={`/people/${p.id}`} className={buttonClass('secondary', 'sm')} aria-label={`Open ${p.name}`}>
                         Open
                       </Link>
                     </td>
@@ -409,11 +427,24 @@ const ACK = {
   DISPUTED: { value: 'DISPUTED', label: 'Reported a problem' },
 } as const;
 
+/** A link only for people who may open the subscription; otherwise a plain card. */
+function SubscriptionCard({ to, children }: { to?: string; children: ReactNode }) {
+  const card = 'flex items-start gap-3 rounded-lg border border-gray-200 bg-white px-4 py-3';
+  return to ? (
+    <Link to={to} className={cx(card, 'no-underline hover:border-navy-200')}>
+      {children}
+    </Link>
+  ) : (
+    <div className={card}>{children}</div>
+  );
+}
+
 /** Everything one person holds: equipment, subscriptions, past equipment and support requests. */
 export function PersonPage() {
   const { id } = useParams();
   const { user } = useSession();
   const self = user?.id === id;
+  const openRow = useRowOpen();
   const query = useQuery({
     queryKey: ['person', id],
     queryFn: ({ signal }) => api<Profile>(`/people/${id}`, { signal }),
@@ -436,30 +467,34 @@ export function PersonPage() {
           ← People
         </Link>
       ) : null}
-      <section className="mb-6 flex flex-wrap items-center gap-5 rounded-xl border border-gray-200 bg-white p-5">
-        <Avatar userId={p.id} name={p.name} hasPhoto={p.hasPhoto} size={72} />
+      <section className="mb-6 flex items-center gap-5 rounded-xl border border-gray-200 bg-white p-5 max-[650px]:items-start max-[650px]:gap-3 max-[650px]:p-4">
+        <Avatar userId={p.id} name={p.name} hasPhoto={p.hasPhoto} size={64} />
         <div className="min-w-0 flex-1">
           <p className="mb-1 text-[11px] font-semibold tracking-[0.16em] text-red-600 uppercase">{self ? 'Your profile' : 'Person'}</p>
-          <h1 className="text-2xl font-semibold tracking-tight text-navy-900">{p.name}</h1>
-          <p className="mt-0.5 text-sm text-gray-600">{[p.designation, p.department].filter(Boolean).join(' · ') || '—'}</p>
-          <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
-            <a href={`mailto:${p.email}`} className="text-navy-700">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <h1 className="m-0 text-2xl font-semibold tracking-tight text-navy-900 max-[650px]:text-xl">{p.name}</h1>
+            {p.leftAt ? (
+              <span className="rounded-md bg-red-50 px-2.5 py-0.5 text-xs font-medium text-red-700 ring-1 ring-red-100 ring-inset">Left on {displayDate(p.leftAt)}</span>
+            ) : p.state !== 'ACTIVE' ? (
+              <Badge value={p.state} label={p.state === 'DIRECTORY' ? 'No login' : undefined} />
+            ) : null}
+          </div>
+          {p.designation || p.department ? (
+            <p className="mt-1 mb-0 text-sm text-gray-600">{[p.designation, p.department].filter(Boolean).join(' · ')}</p>
+          ) : null}
+          <p className="mt-1.5 mb-0 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
+            <a href={`mailto:${p.email}`} className="break-all text-navy-700">
               {p.email}
             </a>
             {p.employeeCode ? <span>Employee code {p.employeeCode}</span> : null}
-            {p.manager ? <span>Reports to {p.manager}</span> : null}
+            {p.manager ? <span>Reports to {nameWithoutCode(p.manager)}</span> : null}
           </p>
         </div>
-        {p.leftAt ? (
-          <span className="rounded-full bg-red-50 px-3 py-1 text-sm font-medium text-red-700 ring-1 ring-red-100">Left on {displayDate(p.leftAt)}</span>
-        ) : p.state !== 'ACTIVE' ? (
-          <Badge value={p.state} />
-        ) : null}
       </section>
       {d.scopeNote ? <p className="mb-4 text-sm text-gray-500">{d.scopeNote}</p> : null}
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        <StatTile label="Assets held" value={String(t.assets)} detail={t.pendingConfirmation ? `${t.pendingConfirmation} not confirmed` : 'All confirmed'} />
+        <StatTile label="Assets held" value={String(t.assets)} detail={t.pendingConfirmation ? `${t.pendingConfirmation} not confirmed` : t.assets ? 'All confirmed' : 'Nothing right now'} />
         {t.assetValue != null ? <StatTile label="Value of assets" value={formatInr(t.assetValue)} detail="Purchase cost" /> : null}
         {t.subscriptions != null ? (
           <StatTile label="Subscriptions" value={String(t.subscriptions)} detail={`${t.namedSubscriptions ?? 0} given by name`} />
@@ -468,10 +503,10 @@ export function PersonPage() {
           <StatTile label="Subscription cost" value={formatInr(t.monthlySubscriptionShare)} detail="Their seats, per month" />
         ) : null}
         <StatTile label="Held before" value={String(t.pastAssets)} detail="Returned or moved on" />
-        {d.tickets ? <StatTile label="Support requests" value={String(d.tickets.length)} detail="Most recent 10" /> : null}
+        {d.tickets ? <StatTile label="Support requests" value={String(d.tickets.length)} detail={d.tickets.length >= 10 ? 'Latest 10' : 'Raised so far'} /> : null}
       </div>
 
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-6 [&_.panel]:mb-0">
         {section(
           'Equipment',
           d.assets.length,
@@ -492,7 +527,7 @@ export function PersonPage() {
                 </thead>
                 <tbody>
                   {d.assets.map((a) => (
-                    <tr key={a.id}>
+                    <tr key={a.id} {...openRow(`/assets/${a.id}`)}>
                       <td>
                         <div className="flex items-center gap-3">
                         <AssetPicture assetId={a.id} hasPhoto={a.hasPhoto} />
@@ -507,7 +542,7 @@ export function PersonPage() {
                         </div>
                       </td>
                       <td className="text-sm">{a.assetType || a.category}</td>
-                      <td className="font-mono text-xs">{a.serialNumber ?? '—'}</td>
+                      <td>{a.serialNumber ? <span className="font-mono text-xs">{a.serialNumber}</span> : dash}</td>
                       <td className="whitespace-nowrap text-sm">{displayDate(a.assignedAt)}</td>
                       <td>
                         <Badge value={ACK[a.acknowledgement].value} label={ACK[a.acknowledgement].label} />
@@ -515,9 +550,9 @@ export function PersonPage() {
                       <td>
                         <Badge value={a.status} />
                       </td>
-                      <td className="whitespace-nowrap text-sm">{a.warrantyExpiry ? displayDate(a.warrantyExpiry) : '—'}</td>
+                      <td className="whitespace-nowrap text-sm">{a.warrantyExpiry ? displayDate(a.warrantyExpiry) : dash}</td>
                       {t.assetValue != null ? (
-                        <td className="text-right tabular-nums">{a.purchaseCost != null ? formatInr(a.purchaseCost) : '—'}</td>
+                        <td className="text-right tabular-nums">{a.purchaseCost != null ? formatInr(a.purchaseCost) : dash}</td>
                       ) : null}
                     </tr>
                   ))}
@@ -542,10 +577,7 @@ export function PersonPage() {
                 <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                   {d.subscriptions.map((s) => (
                     <li key={s.id}>
-                      <Link
-                        to={canViewSubscriptions(user) ? `/subscriptions/${s.id}` : '#'}
-                        className="flex items-start gap-3 rounded-lg border border-gray-200 bg-white px-4 py-3 no-underline hover:border-navy-200"
-                      >
+                      <SubscriptionCard to={canViewSubscriptions(user) ? `/subscriptions/${s.id}` : undefined}>
                         <SubscriptionLogo s={s} size={36} />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate font-medium text-gray-900">{s.name}</span>
@@ -556,7 +588,7 @@ export function PersonPage() {
                             {s.monthlyShareInr ? ` · ${formatInr(s.monthlyShareInr)}/month` : ''}
                           </span>
                         </span>
-                      </Link>
+                      </SubscriptionCard>
                     </li>
                   ))}
                 </ul>
@@ -575,12 +607,14 @@ export function PersonPage() {
                 {d.pastAssets.map((a) => (
                   <li key={`${a.id}-${a.endedAt}`} className="flex items-center gap-3 py-2.5 text-sm">
                     <AssetPicture assetId={a.id} size={32} />
-                    <Link to={`/assets/${a.id}`} className="font-mono text-xs font-medium text-navy-700 no-underline hover:text-navy-500">
-                      {a.assetCode}
-                    </Link>
-                    <span className="min-w-0 flex-1 truncate text-gray-700">{a.description}</span>
-                    <span className="text-xs whitespace-nowrap text-gray-500">
-                      {displayDate(a.assignedAt)} – {displayDate(a.endedAt)}
+                    <span className="min-w-0 flex-1">
+                      <Link to={`/assets/${a.id}`} className="block font-mono text-xs font-medium text-navy-700 no-underline hover:text-navy-500">
+                        {a.assetCode}
+                      </Link>
+                      <span className="block truncate text-gray-700">{a.description}</span>
+                      <span className="block text-xs text-gray-500">
+                        {displayDate(a.assignedAt)} – {displayDate(a.endedAt)}
+                      </span>
                     </span>
                   </li>
                 ))}

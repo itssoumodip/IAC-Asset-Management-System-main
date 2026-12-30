@@ -5,6 +5,7 @@ import { formatInr } from '../admin-insights';
 import { BarList, Card, ColumnChart, DonutChart, StatTile, quietScroll } from './charts';
 import { ErrorNotice, Loading, Select, cx } from './ui';
 import { fyText, useDashboardYear } from './dashboard-year';
+import { inrShort } from './OverviewDashboard';
 import { fyOptions } from '../admin-insights';
 
 interface Slice {
@@ -128,8 +129,6 @@ const CHARTS: Record<InsightsVariant, ChartKey[]> = {
 };
 
 const plain = (n: number) => n.toLocaleString('en-IN');
-const shortInr = (n: number) =>
-  n >= 1e7 ? `₹${(n / 1e7).toFixed(1)}Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)}L` : formatInr(n);
 /** Bar lists that show every row (no "Other"); long ones scroll inside the card. */
 const ALL_ROWS = Number.POSITIVE_INFINITY;
 /**
@@ -387,7 +386,7 @@ export function AssetInsights({
                 items={d.byCategory.map((s) => ({
                   label: s.label,
                   value: s.count,
-                  note: d.money ? shortInr(s.value ?? 0) : undefined,
+                  note: d.money ? inrShort(s.value ?? 0) : undefined,
                   to: assetsLink('category', s.label),
                 }))}
                 limit={Number.POSITIVE_INFINITY}
@@ -445,7 +444,7 @@ export function AssetInsights({
                 detail: `${plain(s.count)} assets`,
               }))}
               format={d.money ? formatInr : plain}
-              shortFormat={d.money ? shortInr : plain}
+              shortFormat={d.money ? inrShort : plain}
               valueLabel={d.money ? 'Purchase value' : 'Assets'}
               labelHeader="Year"
             />
@@ -553,7 +552,7 @@ export function AssetInsights({
     <section className="mt-8" aria-label="Asset charts">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-base font-medium text-gray-900">Asset insights</h2>
+          <h2 className="m-0 text-base font-semibold text-navy-900">Asset insights</h2>
           <span className="text-xs text-gray-500">
             {teamName ? `${teamName} team’s assets` : 'Based on the assets you can see'}
             {fy ? `, bought in ${fyText(fy)}` : ''}
@@ -598,7 +597,7 @@ export function AssetInsights({
         </p>
       ) : null}
       {variant !== 'employee' ? (
-        <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
           {/* Counts pieces (61 chairs = 61). "In service" = every status except sold, disposed, lost, retired, scrapped or stolen. */}
           <StatTile
             label="Assets in service"
@@ -621,13 +620,20 @@ export function AssetInsights({
             detail={`${plain(d.warranty.expired)} already expired`}
           />
           <StatTile
-            label={d.money ? 'Purchase cost of assets in service' : 'Departments'}
-            value={d.money ? formatInr(d.liveValue ?? 0) : plain(d.byDepartment.length)}
-            detail={d.money ? 'Gross cost before depreciation' : 'With assets'}
+            label={d.money ? 'Cost of assets in service' : 'Departments'}
+            value={
+              d.money ? (
+                // The exact rupees; smaller on phones so the figure stays inside the tile.
+                <span className="whitespace-nowrap max-[650px]:text-base">{formatInr(d.liveValue ?? 0)}</span>
+              ) : (
+                plain(d.byDepartment.length)
+              )
+            }
+            detail={d.money ? 'Purchase cost, before depreciation' : 'With assets'}
           />
         </div>
       ) : null}
-      <div className="grid gap-4 lg:grid-cols-2">{CHARTS[variant].map(card)}</div>
+      <div className="grid gap-6 lg:grid-cols-2">{CHARTS[variant].map(card)}</div>
     </section>
   );
 }

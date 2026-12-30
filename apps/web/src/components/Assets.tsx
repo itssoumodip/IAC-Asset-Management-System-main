@@ -9,7 +9,7 @@ import { canSeeWarranty } from './AssetCare';
 import type { Asset, AssignablePerson, InvoiceMeta } from '../types';
 import { fetchAllPages } from '../transfer-files';
 import { catalogHref, rememberCatalogSearch } from '../catalog-return';
-import { fyOptions } from '../admin-insights';
+import { formatInr, fyOptions } from '../admin-insights';
 import { AssetPhoto } from './AssetPhoto';
 import { AssetTags } from './AssetTags';
 import { PersonPicker } from './PersonPicker';
@@ -69,9 +69,10 @@ import {
   formStackClass,
   PersonChip,
   fileInputClass,
+  useRowOpen,
 } from './ui';
 import { LeaveFormLink, useLeaveForm } from './leave-form';
-import { AssetPicture } from './AssetPicture';
+import { AssetPicture, noValue } from './AssetPicture';
 import { DatePicker } from './DatePicker';
 import { SerialNumberInputs, SplitResult } from './SplitItems';
 import { canSplit } from '../split-items';
@@ -146,7 +147,31 @@ const catalogColumns = [
   { key: 'purchaseCost', label: 'Purchase cost' },
   { key: 'verified', label: 'Verified' },
 ] as const;
-const defaultCatalogColumns = ['asset', 'manufacturer', 'category', 'assetType', 'departmentId', 'holderId', 'status', 'model', 'serialNumber', 'locationId', 'verified'];
+// Fits a laptop without sideways scroll; the other columns are one click away in Columns.
+export const defaultCatalogColumns = ['asset', 'category', 'assetType', 'holderId', 'status', 'locationId', 'verified'];
+const oldDefaultColumns = ['asset', 'manufacturer', 'category', 'assetType', 'departmentId', 'holderId', 'status', 'model', 'serialNumber', 'locationId', 'verified'];
+const columnsKey = 'asset-catalog-columns-v4';
+/** The columns this person chose, or the standard ones. */
+export function savedCatalogColumns(read: (key: string) => string | null): string[] {
+  const parse = (raw: string | null) => {
+    const list: unknown = raw ? JSON.parse(raw) : null;
+    return Array.isArray(list)
+      ? list.filter((key): key is string => typeof key === 'string' && catalogColumns.some((column) => column.key === key))
+      : null;
+  };
+  try {
+    const chosen = parse(read(columnsKey));
+    if (chosen) return chosen;
+    const v3 = parse(read('asset-catalog-columns-v3'));
+    const v2 = v3 ? null : parse(read('asset-catalog-columns-v2'));
+    // The Verified column arrived after v2: show it once to people with a saved choice.
+    const saved = v3 ?? (v2 && !v2.includes('verified') ? [...v2, 'verified'] : v2);
+    // v3 was saved on every visit, so the old standard list there does not mean somebody chose it.
+    return !saved || saved.join() === oldDefaultColumns.join() ? defaultCatalogColumns : saved;
+  } catch {
+    return defaultCatalogColumns;
+  }
+}
 function canAssign(asset: Asset) {
   return ['In Store', 'Ready to Assign'].includes(asset.status) && !asset.currentAssignment;
 }
@@ -165,15 +190,16 @@ function VerifiedCell({ asset }: { asset: Asset }) {
     return <span className="whitespace-nowrap font-medium text-red-700"><span className={cx(dot, 'bg-red-600')} aria-hidden="true" />Not checked</span>;
   const old = Date.now() - new Date(asset.lastVerifiedAt).getTime() > 365 * 864e5;
   const how = asset.lastVerifiedHow === 'PHOTO' ? 'photo' : asset.lastVerifiedHow === 'CYCLE' ? 'stocktake' : 'checked';
-  // One line, like the other cells: ● 1 Dec 2026 · photo
   return (
     <span
-      className={cx('whitespace-nowrap', old && 'text-yellow-800')}
+      className={cx(old && 'text-yellow-800')}
       title={old ? `Last checked by ${how}, over a year ago` : `Last checked by ${how}`}
     >
-      <span className={cx(dot, old ? 'bg-yellow-500' : 'bg-sky-600')} aria-hidden="true" />
-      {displayDate(asset.lastVerifiedAt)}
-      <span className="text-gray-500"> · {old ? `${how}, over a year ago` : how}</span>
+      <span className="whitespace-nowrap">
+        <span className={cx(dot, old ? 'bg-yellow-500' : 'bg-sky-600')} aria-hidden="true" />
+        {displayDate(asset.lastVerifiedAt)}
+      </span>
+      <span className="block text-xs text-gray-500 first-letter:uppercase">{old ? `${how}, over a year ago` : how}</span>
     </span>
   );
 }
@@ -214,22 +240,22 @@ function CatalogSnapshot({ active }: { active?: string }) {
       key={label}
       to={to}
       className={cx(
-        'flex min-w-0 flex-col rounded-xl border bg-white px-4 py-3 no-underline transition-colors',
+        'flex min-w-0 flex-col rounded-xl border bg-white px-4 py-3 no-underline transition-colors max-[650px]:px-3',
         on ? 'border-navy-500 ring-2 ring-navy-100' : 'border-gray-200 hover:border-navy-200',
       )}
     >
       <span className="text-xs font-medium text-gray-500">{label}</span>
       <strong className={cx('mt-0.5 text-xl font-semibold tabular-nums', warn ? 'text-red-700' : 'text-navy-900')}>{value}</strong>
-      <span className="truncate text-xs text-gray-500">{detail}</span>
+      <span className="text-xs text-gray-500">{detail}</span>
     </Link>
   );
   return (
-    <div className={cx('mb-4 grid grid-cols-2 gap-3', warranty ? 'sm:grid-cols-3 xl:grid-cols-6' : insurerOnly(user) ? 'sm:grid-cols-3' : 'sm:grid-cols-4')}>
+    <div className={cx('mb-4 grid gap-3', warranty ? 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-6' : insurerOnly(user) ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4')}>
       {tile('All assets', n(a.total), a.records != null && a.records !== a.total ? `In ${n(a.records)} rows` : 'In the register', '/assets', !active)}
       {tile('In use', n(a.assigned), a.total ? `${Math.round((a.assigned / a.total) * 100)}% of assets` : 'Assigned', '/assets?status=In%20Use,Assigned')}
       {tile('In store', n(a.inStore), 'Ready to issue', '/assets?status=In%20Store')}
-      {insurerOnly(user) ? null : tile('Not confirmed', n(a.pendingAcknowledgements), 'Holder has not confirmed', '/assets?attention=unconfirmed', active === 'unconfirmed', a.pendingAcknowledgements > 0)}
-      {warranty ? tile('Warranty ≤ 30 days', n(a.warrantyExpiring), 'Ending soon', '/warranty-expiry?show=due30', false, a.warrantyExpiring > 0) : null}
+      {insurerOnly(user) ? null : tile('Not confirmed', n(a.pendingAcknowledgements), 'Waiting for the holder', '/assets?attention=unconfirmed', active === 'unconfirmed', a.pendingAcknowledgements > 0)}
+      {warranty ? tile('Warranty ending', n(a.warrantyExpiring), 'Within 30 days', '/warranty-expiry?show=due30', false, a.warrantyExpiring > 0) : null}
       {warranty ? tile('No warranty date', n(summary.data?.unknownCounts?.warrantyExpiry), 'Add the end date', '/assets?attention=no_warranty', active === 'no_warranty') : null}
     </div>
   );
@@ -296,23 +322,10 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
   };
   const showAssign = !assignmentMode && can(user, 'asset.custody');
   const showCreate = can(user, 'asset.create');
+  const openRow = useRowOpen();
   const query = usePages<Asset>('/assets', filters);
-  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('asset-catalog-columns-v3') ?? localStorage.getItem('asset-catalog-columns-v2');
-      const parsed: unknown = saved ? JSON.parse(saved) : null;
-      const fromV2 = !localStorage.getItem('asset-catalog-columns-v3');
-      return Array.isArray(parsed)
-        ? [
-            ...parsed.filter((key): key is string => typeof key === 'string' && catalogColumns.some((column) => column.key === key)),
-            // The Verified column arrived after v2: show it once to people with a saved choice.
-            ...(fromV2 && !parsed.includes('verified') ? ['verified'] : []),
-          ]
-        : defaultCatalogColumns;
-    } catch {
-      return defaultCatalogColumns;
-    }
-  });
+  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => savedCatalogColumns((key) => localStorage.getItem(key)));
+  const serialColumn = visibleColumns.includes('serialNumber');
   // Phones show short cards (picture, asset, status, holder); the arrow on a card opens all its details.
   const [openCards, setOpenCards] = useState<Set<string>>(() => new Set());
   const toggleCard = (id: string) =>
@@ -331,13 +344,15 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
   // One size setting for the whole row, so text and avatars grow with the picture.
   const catalogSize =
     thumbSize <= 40 ? { key: 's', avatar: 22 } : thumbSize <= 58 ? { key: 'm', avatar: 26 } : thumbSize <= 76 ? { key: 'l', avatar: 32 } : { key: 'xl', avatar: 38 };
-  useEffect(() => {
+  // Saved only when the person changes them, so a better standard view can still reach everyone else.
+  function changeColumns(columns: string[]) {
+    setVisibleColumns(columns);
     try {
-      localStorage.setItem('asset-catalog-columns-v3', JSON.stringify(visibleColumns));
+      localStorage.setItem(columnsKey, JSON.stringify(columns));
     } catch {
       // The selected columns still work for this page view if storage is unavailable.
     }
-  }, [visibleColumns]);
+  }
   const holders = useHolders();
   const brands = useBrands();
   // Column checkbox filters: every value is a comma-separated list in the URL.
@@ -495,6 +510,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
   const matchingCount = query.data?.pages[0]?.totalCount;
   const matchingPieces = query.data?.pages[0]?.totalPieces;
   const items = assignmentMode ? loadedItems.filter(canAssign) : loadedItems;
+  const filtered = Object.entries(filters).some(([key, value]) => value && key !== 'sort');
   const allowedCatalogColumns = catalogColumns.filter(
     (column) =>
       (column.key !== 'purchaseCost' || can(user, 'asset.view_private')) &&
@@ -569,12 +585,18 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
           <div className="flex items-center gap-2">
           <Link
             to={assignmentMode ? `/assets/${asset.id}/assign` : `/assets/${asset.id}`}
-            className="asset-list-link group flex min-w-0 flex-1 items-center gap-3"
+            className="asset-list-link group flex min-w-0 flex-1 items-center gap-3 no-underline"
           >
             <AssetThumb asset={asset} />
             <span className="min-w-0">
               <span className="block font-medium text-navy-700 group-hover:text-navy-500">{asset.assetCode}</span>
-              <span className="line-clamp-1 block max-w-72 text-xs text-gray-500">{asset.description}</span>
+              <span className="line-clamp-2 max-w-64 min-w-28 text-xs whitespace-normal text-gray-500">{asset.description}</span>
+              {/* Phones show it among the card's details instead. */}
+              {asset.serialNumber && !serialColumn ? (
+                <span className="block max-w-64 text-xs wrap-anywhere whitespace-normal text-gray-500 max-[650px]:hidden">
+                  Serial {asset.serialNumber}
+                </span>
+              ) : null}
               {(asset.quantity ?? 1) > 1 ? (
                 <span className="mt-0.5 inline-block rounded-md bg-navy-50 px-2 py-0.5 text-[11px] font-medium text-navy-700">
                   × {asset.quantity!.toLocaleString('en-IN')} {asset.quantityUnit || 'pcs'}
@@ -595,10 +617,10 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
           </button>
           </div>
         );
-      case 'manufacturer': return asset.manufacturer || '—';
+      case 'manufacturer': return asset.manufacturer || noValue;
       case 'category': return referenceLabel(refs.data, 'CATEGORY', asset.category);
       case 'assetType': return referenceLabel(refs.data, 'ASSET_TYPE', asset.assetType);
-      case 'departmentId': return refs.data?.departments.find((item) => item.id === asset.departmentId)?.name ?? '—';
+      case 'departmentId': return refs.data?.departments.find((item) => item.id === asset.departmentId)?.name ?? noValue;
       case 'holderId':
         return asset.currentAssignment?.employeeName ? (
           <PersonChip
@@ -611,30 +633,30 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
             size={catalogSize.avatar}
             holdingsHref={asset.currentAssignment.userId ? `/assets?holderId=${asset.currentAssignment.userId}` : undefined}
           />
-        ) : refs.data?.teams?.find((item) => item.id === asset.owningTeamId)?.name ?? '—';
+        ) : refs.data?.teams?.find((item) => item.id === asset.owningTeamId)?.name ?? noValue;
       case 'status': return <ReferenceBadge refs={refs.data} kind="STATUS" value={asset.status} />;
-      case 'owningTeamId': return refs.data?.teams?.find((item) => item.id === asset.owningTeamId)?.name ?? '—';
+      case 'owningTeamId': return refs.data?.teams?.find((item) => item.id === asset.owningTeamId)?.name ?? noValue;
       case 'ownershipType': return referenceLabel(refs.data, 'OWNERSHIP', asset.ownershipType);
-      case 'model': return asset.model || '—';
-      case 'serialNumber': return asset.serialNumber || '—';
-      case 'barcode': return asset.barcode || '—';
-      case 'locationId': return asset.locationId ? location ? locationLabel(location) : 'Location unavailable' : 'Not recorded';
-      case 'condition': return referenceLabel(refs.data, 'CONDITION', asset.condition);
-      case 'riskLevel': return referenceLabel(refs.data, 'RISK', asset.riskLevel);
-      case 'warrantyExpiry': return asset.warrantyExpiry ? displayDate(asset.warrantyExpiry) : '—';
+      case 'model': return asset.model || noValue;
+      case 'serialNumber': return asset.serialNumber ? <span className="wrap-anywhere">{asset.serialNumber}</span> : noValue;
+      case 'barcode': return asset.barcode ? <span className="wrap-anywhere">{asset.barcode}</span> : noValue;
+      case 'locationId': return asset.locationId ? location ? locationLabel(location) : 'Location unavailable' : noValue;
+      case 'condition': return asset.condition ? referenceLabel(refs.data, 'CONDITION', asset.condition) : noValue;
+      case 'riskLevel': return asset.riskLevel ? referenceLabel(refs.data, 'RISK', asset.riskLevel) : noValue;
+      case 'warrantyExpiry': return asset.warrantyExpiry ? displayDate(asset.warrantyExpiry) : noValue;
       case 'verified': return <VerifiedCell asset={asset} />;
-      case 'purchaseDate': return asset.purchaseDate ? displayDate(asset.purchaseDate) : '—';
-      case 'purchaseCost': return asset.purchaseCost == null ? '—' : `₹${Number(asset.purchaseCost).toLocaleString('en-IN')}`;
+      case 'purchaseDate': return asset.purchaseDate ? displayDate(asset.purchaseDate) : noValue;
+      case 'purchaseCost': return asset.purchaseCost == null ? noValue : formatInr(Number(asset.purchaseCost));
     }
   }
-  const titleActions = manage && (showAssign || showCreate);
+
   // Phones: slightly smaller buttons so Assign, Add and Export fit on one line.
   const phoneButton = 'max-[650px]:min-w-0 max-[650px]:flex-1 max-[650px]:px-2 max-[650px]:text-[13px] max-[650px]:whitespace-nowrap';
   const exportControl = (
     <ExportRecords
       name="assets"
       // At the right end of the title row, so the menu opens towards the left.
-      menuAlign={titleActions ? 'right' : 'left'}
+      menuAlign="right"
       // The large export knows only some of the filters; with any other on, it is not offered, so
       // it never gives a different list from the one on screen.
       backgroundFilters={largeExportFilters(filters)}
@@ -662,56 +684,31 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
               : 'Equipment assigned to you.'
         }
         action={
-          titleActions ? (
-            // Assign, Add and Export share one line, also on phones.
-            <div className={cx(actionsClass, 'max-[650px]:w-full max-[650px]:flex-nowrap max-[650px]:gap-2')}>
-              {showAssign ? (
-                <Link className={cx(buttonClass('secondary'), phoneButton)} to="/assignments/new">
-                  Assign asset
-                </Link>
-              ) : null}
-              {showCreate ? (
-                <Link className={cx(buttonClass(), phoneButton)} to="/assets/new">
-                  Add asset
-                </Link>
-              ) : null}
-              {/* Same height as the buttons beside it; on phones it takes an equal share of the line. */}
-              <div className="max-[650px]:min-w-0 max-[650px]:flex-1 [&>div>div>button]:h-10 [&>div>div>button]:text-sm max-[650px]:[&>div]:w-full max-[650px]:[&>div>div]:flex-1 max-[650px]:[&>div>div>button]:w-full max-[650px]:[&>div>div>button]:px-2 max-[650px]:[&>div>div>button]:text-[13px]">
-                {exportControl}
-              </div>
+          // Assign, Add and Export share one line, also on phones.
+          <div className={cx(actionsClass, 'max-[650px]:w-full max-[650px]:flex-nowrap max-[650px]:gap-2')}>
+            {manage && showAssign ? (
+              <Link className={cx(buttonClass('secondary'), phoneButton, 'max-[650px]:h-11')} to="/assignments/new">
+                Assign asset
+              </Link>
+            ) : null}
+            {manage && showCreate ? (
+              <Link className={cx(buttonClass(), phoneButton, 'max-[650px]:h-11')} to="/assets/new">
+                Add asset
+              </Link>
+            ) : null}
+            {/* Same height as the buttons beside it; on phones it takes an equal share of the line. */}
+            <div className="max-[650px]:min-w-0 max-[650px]:flex-1 [&>div>div>button]:h-10 [&>div>div>button]:text-sm max-[650px]:[&>div]:w-full max-[650px]:[&>div>div]:flex-1 max-[650px]:[&>div>div>button]:w-full max-[650px]:[&>div>div>button]:px-2 max-[650px]:[&>div>div>button]:text-[13px]">
+              {exportControl}
             </div>
-          ) : undefined
+          </div>
         }
       />
-      <div className="mb-4 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3 empty:hidden">
-          {titleActions ? null : exportControl}
-          {user?.roles.includes('SUPER_ADMIN') && !assignmentMode ? (
-            <button
-              type="button"
-              className={cx(buttonClass(filters.removed ? 'primary' : 'ghost', 'sm'))}
-              aria-pressed={!!filters.removed}
-              onClick={() => update('removed', filters.removed ? '' : 'only')}
-            >
-              {filters.removed ? 'Viewing removed assets only · Return to active assets' : 'Show removed assets'}
-            </button>
-          ) : null}
-          {/* {IMPORT_TOOLS_ENABLED && can(user, 'system.admin') && !assignmentMode ? (
-            <p className="text-xs text-gray-500">
-              Importing an original register with permanent Asset IDs?{' '}
-              <Link to="/admin/imports" className={linkClass}>
-                Use Import review
-              </Link>
-            </p>
-          ) : null} */}
+      {IMPORT_TOOLS_ENABLED && can(user, 'asset.import') && !assignmentMode ? (
+        <div className="mb-4 grid gap-3 lg:grid-cols-2">
+          <BulkTransfer module="assets" />
+          <BulkTransfer module="assignments" />
         </div>
-        {IMPORT_TOOLS_ENABLED && can(user, 'asset.import') && !assignmentMode ? (
-          <div className="grid gap-3 lg:grid-cols-2">
-            <BulkTransfer module="assets" />
-            <BulkTransfer module="assignments" />
-          </div>
-        ) : null}
-      </div>
+      ) : null}
       {manage && !assignmentMode ? <CatalogSnapshot active={filters.attention} /> : null}
       <Panel>
         {filters.attention && attentionLabels[filters.attention] ? (
@@ -778,7 +775,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
                 <ColumnsMenu
                   columns={allowedCatalogColumns}
                   visible={visibleColumns}
-                  onChange={setVisibleColumns}
+                  onChange={changeColumns}
                   defaults={defaultCatalogColumns.filter((key) => allowedCatalogColumns.some((column) => column.key === key))}
                 />
               </div>
@@ -836,13 +833,27 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
           setParams(next);
         }}
         />
-        {!assignmentMode && !query.isPending && !query.error ? (
-          <p className="mb-3 text-sm text-gray-500" aria-live="polite">
-            {(matchingPieces ?? matchingCount)?.toLocaleString('en-IN') ?? 'Unknown number of'} assets
-            {matchingPieces !== undefined && matchingPieces !== matchingCount
-              ? ` in ${matchingCount?.toLocaleString('en-IN')} rows. One row can hold many, such as 61 chairs.`
-              : ''}
-          </p>
+        {!assignmentMode ? (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 empty:hidden">
+            {!query.isPending && !query.error ? (
+              <p className="m-0 text-sm text-gray-500" aria-live="polite">
+                {(matchingPieces ?? matchingCount)?.toLocaleString('en-IN') ?? 'Unknown number of'} assets
+                {matchingPieces !== undefined && matchingPieces !== matchingCount
+                  ? ` in ${matchingCount?.toLocaleString('en-IN')} rows. One row can hold many, such as 61 chairs.`
+                  : ''}
+              </p>
+            ) : null}
+            {/* The notice above has the way back while removed assets are shown. */}
+            {user?.roles.includes('SUPER_ADMIN') && !filters.removed ? (
+              <button
+                type="button"
+                className={cx(buttonClass('ghost', 'sm'), 'ml-auto max-[650px]:-ml-3')}
+                onClick={() => update('removed', 'only')}
+              >
+                Show removed assets
+              </button>
+            ) : null}
+          </div>
         ) : null}
         <ErrorNotice
           error={query.error}
@@ -865,7 +876,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
                   {allowedCatalogColumns
                     .filter((column) => visibleColumns.includes(column.key))
                     .map((column) => (
-                      <th key={column.key} data-column={column.key} className={stickyEdgeClass}>
+                      <th key={column.key} data-column={column.key} className={cx(stickyEdgeClass, column.key === 'purchaseCost' && 'text-right')}>
                         {column.label}
                         {renderColumnFilter(column)}
                       </th>
@@ -873,17 +884,39 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
                 </tr>
               </thead>
               <tbody>
-                {items.map((asset) => (
-                  <tr key={asset.id} className={cx('asset-list-row', openCards.has(asset.id) && 'asset-card-open')}>
+                {items.map((asset) => {
+                  const row = openRow(assignmentMode ? `/assets/${asset.id}/assign` : `/assets/${asset.id}`);
+                  return (
+                  <tr key={asset.id} {...row} className={cx(row.className, 'asset-list-row', openCards.has(asset.id) && 'asset-card-open')}>
                     {allowedCatalogColumns
                       .filter((column) => visibleColumns.includes(column.key))
                       .map((column) => (
-                        <td key={column.key} data-label={column.label} data-column={column.key} className={stickyEdgeClass}>
+                        <td
+                          key={column.key}
+                          data-label={column.label}
+                          data-column={column.key}
+                          className={cx(
+                            stickyEdgeClass,
+                            // Words wrap so the columns fit; phone card labels use sentence case like the other lists.
+                            '!min-w-0 whitespace-normal max-[650px]:before:tracking-normal max-[650px]:before:normal-case',
+                            column.key === 'purchaseCost' && 'text-right',
+                          )}
+                        >
                           {renderColumnValue(asset, column.key)}
                         </td>
                       ))}
+                    {asset.serialNumber && !serialColumn ? (
+                      <td
+                        data-label="Serial number"
+                        data-column="serialNumber"
+                        className="!min-w-0 whitespace-normal max-[650px]:before:tracking-normal max-[650px]:before:normal-case min-[651px]:hidden"
+                      >
+                        {renderColumnValue(asset, 'serialNumber')}
+                      </td>
+                    ) : null}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -892,6 +925,8 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
             title={
               assignmentMode
                 ? 'No assets ready for assignment'
+                : manage && filtered
+                  ? 'Nothing matches'
                 : manage
                   ? 'Your register starts here'
                   : 'No assets to display'
@@ -910,7 +945,7 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
                     </Link>
                   ) : null}
                 </div>
-              ) : showCreate ? (
+              ) : showCreate && !filtered ? (
                 <Link className={buttonClass()} to="/assets/new">
                   Create your first asset
                 </Link>
@@ -918,7 +953,9 @@ export function AssetList({ assignmentMode = false }: { assignmentMode?: boolean
             }
           >
             {assignmentMode
-              ? 'Only In Store assets without current custody can be assigned. Adjust the search filters or create an asset first.'
+              ? 'Only assets in store that nobody holds can be assigned. Change the search or filters, or add an asset first.'
+              : manage && filtered
+                ? 'Try another filter or clear the search.'
               : manage
                 ? 'Add an asset or stage a reviewed import to begin.'
                 : 'Assigned equipment will appear here. Adjust your filters if needed.'}
@@ -1471,7 +1508,7 @@ export function AssetDetail() {
                   <dt>Residual value</dt>
                   <dd>
                     {asset.residualValue == null
-                      ? 'Pending Finance input'
+                      ? 'Waiting for Finance'
                       : `INR ${asset.residualValue}`}
                   </dd>
                   <dt>Purchase date</dt>
@@ -2302,6 +2339,7 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
           ) : undefined
         }
       />
+      <div className="mb-5 empty:hidden">
       <FormTransfer
         formId={baseline ? 'asset-edit' : 'asset-create'}
         fields={[
@@ -2353,7 +2391,9 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
           action.reset();
         }}
       />
-      <form onSubmit={submit} className={formStackClass}>
+      </div>
+      {/* The grid gap spaces the panels, so their own bottom margins (and the last field grid's) go. */}
+      <form onSubmit={submit} className={cx(formStackClass, '!gap-y-5 [&_.form-grid]:mb-0 [&_.panel]:mb-0')}>
         <ErrorNotice error={action.error} retry={() => window.location.reload()} />
         <ErrorNotice
           error={refs.error}
@@ -2750,8 +2790,8 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
             </fieldset>
           </div>
         </Panel>
-        <Panel title="Financial metadata">
-          <p className="muted">
+        <Panel title="Cost & finance">
+          <p className="mb-4 text-sm text-gray-500">
             {canFinance
               ? 'Leave unknown values blank. Upload the invoice to fill what it can.'
               : 'Finance fills in these values. They are shown read-only.'}
@@ -2939,7 +2979,8 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
             </Field>
           </fieldset>
         </Panel>
-        <Panel title="Notes & accountability">
+        <Panel title="Notes">
+          <div className="grid gap-5">
           <fieldset
             disabled={financeOnly}
             style={lockedStyle}
@@ -2980,8 +3021,9 @@ function AssetEditForm({ asset }: { asset?: Asset }) {
               />
             </Field>
           ) : null}
+          </div>
         </Panel>
-        <div className="form-actions">
+        <div className="form-actions max-[650px]:[&>*]:h-11 max-[650px]:[&>*]:flex-1">
           <LeaveFormLink
             className={buttonClass('secondary')}
             to={baseline ? `/assets/${baseline.id}` : '/assets'}

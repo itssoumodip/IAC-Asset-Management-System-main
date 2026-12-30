@@ -113,10 +113,10 @@ export default function InvoiceViewer({
           +
         </button>
         <span className="mx-1 hidden h-5 w-px bg-gray-200 sm:block" aria-hidden="true" />
-        <a href={src} target="_blank" rel="noreferrer" className={cx(buttonClass('secondary', 'sm'), 'ml-auto sm:ml-0')}>
+        <a href={src} target="_blank" rel="noreferrer" className={cx(buttonClass('secondary', 'sm'), 'max-[650px]:min-h-[44px] ml-auto sm:ml-0')}>
           Open<span className="hidden sm:inline"> in new tab</span>
         </a>
-        <a href={src} download={name} className={buttonClass('ghost', 'sm')}>
+        <a href={src} download={name} className={cx(buttonClass('ghost', 'sm'), 'max-[650px]:min-h-[44px]')}>
           Download
         </a>
       </div>

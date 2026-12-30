@@ -118,10 +118,13 @@ export function formatHours(hours: number | null | undefined) {
   return `${Math.round((hours / 24) * 10) / 10} d`;
 }
 
-/** One summary line for the signed-in home. */
-export function summaryLine(parts: { label: string; count: number }[]) {
+/** One summary line for the signed-in home; `none` is what it says when every count is zero. */
+export function summaryLine(
+  parts: { label: string; count: number }[],
+  none = 'Nothing needs your attention right now.',
+) {
   const active = parts.filter((part) => part.count > 0);
-  if (!active.length) return 'Nothing needs your attention right now.';
+  if (!active.length) return none;
   return active
     .map((part) => {
       // "1 open support ticket", not "1 open support tickets".

@@ -228,8 +228,14 @@ test('finance fields are read-only for a team member and editable for Finance', 
 }) => {
   const { writes } = await mockApi(page, 'adminOnly');
   await page.goto('/assets/new');
-  for (const id of ['purchaseCost', 'residualValue', 'invoiceNumber', 'supplier', 'purchaseDate'])
+  for (const id of ['purchaseCost', 'residualValue', 'invoiceNumber', 'supplier'])
     await expect(page.locator(`#${id}`)).not.toBeEditable();
+  // The purchase date is a calendar button, not a text box: locked, it must not open a calendar.
+  const purchaseDate = page.locator('#purchaseDate');
+  await expect(purchaseDate).toHaveAttribute('aria-readonly', 'true');
+  await purchaseDate.click();
+  await expect(page.getByRole('grid')).toHaveCount(0);
+  await expect(purchaseDate).toHaveText('Pick a date');
   // Demo values must not leak finance data into a member's create request.
   await page.getByRole('button', { name: 'Fill demo values', exact: true }).click();
   await page.getByRole('button', { name: 'Create asset', exact: true }).click();
@@ -280,14 +286,19 @@ test('write actions are hidden for Executive', async ({ page }) => {
   const { writes } = await mockApi(page, 'executive');
   await page.goto('/assets');
   await expect(page.getByText('IAC-IT-000001', { exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Create asset', exact: true })).toHaveCount(0);
+  const writeLinks = page.locator(
+    'a[href^="/assets/new"], a[href^="/assignments/new"], a[href^="/assets/labels"], a[href$="/edit"], a[href*="/assign"]',
+  );
+  await expect(page.getByRole('link', { name: /^(Add|Create) asset$/ })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Assign asset', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /Print label/ })).toHaveCount(0);
-  await expect(page.locator('header.page-heading .actions')).toHaveCount(0);
+  await expect(writeLinks).toHaveCount(0);
   await page.goto('/assets/00000000-0000-4000-8000-000000000101');
   await expect(page.getByRole('heading', { name: 'Synthetic IAC-IT-000001' })).toBeVisible();
-  await expect(page.locator('header.page-heading .actions')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Edit asset', exact: true })).toHaveCount(0);
+  await expect(page.locator('.zoho-header-actions')).toHaveCount(1);
+  await expect(page.locator('.zoho-header-actions > *')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /^Edit( asset)?$/ })).toHaveCount(0);
+  await expect(writeLinks).toHaveCount(0);
   await page.goto('/assets/new');
   await expect(page.getByRole('heading', { name: 'Access required' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create asset', exact: true })).toHaveCount(0);

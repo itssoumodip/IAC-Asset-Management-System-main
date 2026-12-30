@@ -21,7 +21,16 @@ const printInput = z
       .min(1)
       .max(500)
       .refine((ids) => new Set(ids).size === ids.length, 'assetIds must be unique'),
-    layout: z.enum(['A4_40', 'A4_24', 'A4_14', 'THERMAL_50x25']),
+    layout: z.enum([
+      'A4_40',
+      'A4_24',
+      'A4_14',
+      'THERMAL_50x25',
+      'A4_SQ_38',
+      'A4_SQ_50',
+      'THERMAL_40x40',
+      'THERMAL_50x50',
+    ]),
   })
   .strict();
 

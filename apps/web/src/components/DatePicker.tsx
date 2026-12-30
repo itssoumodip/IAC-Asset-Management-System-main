@@ -184,6 +184,7 @@ export function DatePicker({
         aria-expanded={open}
         aria-label={ariaLabel ? `${ariaLabel}: ${selected ? longLabel(selected) : 'no date'}` : undefined}
         aria-readonly={readOnly || undefined}
+        title={locked ? 'This date cannot be changed here' : undefined}
         onClick={() => (open ? close() : openPicker())}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' && !open) {
@@ -192,9 +193,9 @@ export function DatePicker({
           }
         }}
         className={cx(
-          'flex h-10 min-h-0 w-full items-center gap-2 rounded-md border border-gray-300 bg-white px-3 text-left text-sm text-gray-900',
+          'flex h-10 min-h-0 w-full items-center gap-2 rounded-md border border-gray-300 px-3 text-left text-sm',
           'focus-visible:border-navy-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-100',
-          locked ? 'cursor-not-allowed bg-gray-50 text-gray-500' : 'cursor-pointer',
+          locked ? 'cursor-not-allowed bg-gray-50 text-gray-500' : 'cursor-pointer bg-white text-gray-900',
           className,
         )}
       >

@@ -190,6 +190,10 @@ describe('labels API integration', { skip: !connection, concurrency: false }, ()
     assert.equal((await printRows(a3.id)).length, 0);
   });
 
+  it('records a print of every size the Print labels page offers', async () => {
+    for (const layout of ['A4_24', 'A4_14', 'THERMAL_50x25', 'A4_SQ_38', 'A4_SQ_50', 'THERMAL_40x40', 'THERMAL_50x50'])
+      assert.equal((await post(admin, { assetIds: [a1.id], layout })).status, 201, layout);
+  });
   it('employee list has no lastLabelPrintedAt key and ignores labelPrinted', async () => {
     const list = await get(holder, '/assets?limit=100&labelPrinted=no');
     assert.equal(list.status, 200);

@@ -31,8 +31,9 @@ import {
   inputClass,
   tableClass,
   tableWrapClass,
+  useRowOpen,
 } from './ui';
-import { AssetPicture } from './AssetPicture';
+import { AssetPicture, noValue } from './AssetPicture';
 import { useDashboardYear } from './dashboard-year';
 
 /*
@@ -270,7 +271,7 @@ function CoverCell({
             ? 'Ends today'
             : `Ends in ${spanText(days ?? 0)}`;
   return (
-    <div className="flex min-w-36 flex-col items-start gap-1">
+    <div className="flex flex-col items-start gap-1">
       {date && state !== 'none' ? (
         <span className="text-sm whitespace-nowrap text-gray-800">{displayDate(date)}</span>
       ) : null}
@@ -334,14 +335,11 @@ function SnapTile({
 
 function Custodian({ row }: { row: CareRow }) {
   if (!row.custodian)
-    return (
-      <span className="text-sm text-gray-400">
-        {row.status === 'In Store' ? 'In store' : 'Not assigned'}
-      </span>
-    );
+    return row.status === 'In Store' ? <span className="text-gray-500">In store</span> : noValue;
   const c = row.custodian;
   return (
-    <div className="flex flex-col items-start gap-0.5">
+    // Capped so a long job title shortens instead of pushing the last columns off the screen. The name wraps in full.
+    <div className="flex max-w-46 flex-col items-start gap-0.5 max-[650px]:max-w-none [&_.truncate:first-child]:whitespace-normal">
       <PersonChip
         userId={c.userId}
         name={c.name}
@@ -359,7 +357,7 @@ function Custodian({ row }: { row: CareRow }) {
 function AssetCell({ row }: { row: CareRow }) {
   const name = [row.manufacturer, row.model].filter(Boolean).join(' ') || row.description;
   return (
-    <div className="flex min-w-56 items-center gap-3">
+    <div className="flex min-w-44 items-center gap-3 whitespace-normal">
       <AssetPicture assetId={row.id} />
       <div className="flex min-w-0 flex-col">
         <Link
@@ -368,7 +366,7 @@ function AssetCell({ row }: { row: CareRow }) {
         >
           {row.assetCode}
         </Link>
-        <span className="truncate text-sm text-gray-900">{name}</span>
+        <span className="line-clamp-2 text-sm text-gray-900">{name}</span>
         <span className="text-xs text-gray-500">{row.assetType || row.category}</span>
       </div>
     </div>
@@ -551,6 +549,7 @@ function FilterRow({
 export function WarrantyExpiry() {
   const { user } = useSession();
   const canEdit = can(user, 'asset.edit');
+  const openRow = useRowOpen();
   const { params, set, write, search, setSearch } = useRegisterFilters();
   const summary = useCareSummary('warranty', true, params.get('team') ?? '');
   const kind: 'warranty' | 'amc' = params.get('cover') === 'amc' ? 'amc' : 'warranty';
@@ -640,14 +639,17 @@ export function WarrantyExpiry() {
         title="Warranty & AMC"
         description="A warranty is the maker's free repair promise; an AMC (annual maintenance contract) is a paid service contract. See what has ended, what ends soon and what is missing, then open an asset to update it."
         action={
-          <button
-            type="button"
-            className={buttonClass('secondary')}
-            onClick={() => void exportRows()}
-            disabled={exporting || !rows.length}
-          >
-            {exporting ? 'Preparing…' : 'Export CSV'}
-          </button>
+          <div className="flex w-full flex-wrap items-end gap-3 sm:w-auto">
+            <TeamPicker id="warranty-team" teams={s?.teams ?? []} params={params} write={write} />
+            <button
+              type="button"
+              className={buttonClass('secondary')}
+              onClick={() => void exportRows()}
+              disabled={exporting || !rows.length}
+            >
+              {exporting ? 'Preparing…' : 'Export CSV'}
+            </button>
+          </div>
         }
       />
       <ErrorNotice
@@ -658,7 +660,7 @@ export function WarrantyExpiry() {
         <Loading label="Loading warranty and AMC…" />
       ) : (
         <div className="flex flex-col gap-6">
-          <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
             <div
               role="tablist"
               aria-label="Cover type"
@@ -681,9 +683,7 @@ export function WarrantyExpiry() {
                 </button>
               ))}
             </div>
-            <TeamPicker id="warranty-team" teams={s?.teams ?? []} params={params} write={write} />
-          </div>
-          <p className="m-0 text-sm text-gray-500">
+          <p className="m-0 min-w-0 text-sm text-gray-500 sm:flex-1">
             {needs
               ? `${plural(needs, 'asset')} need${needs === 1 ? 's' : ''} attention: ${plain(counts?.expired)} ended, ${plain(counts?.due30)} ending within 30 days.`
               : `No ${word.toLowerCase()} ends in the next 30 days.`}{' '}
@@ -691,6 +691,7 @@ export function WarrantyExpiry() {
               ? `${kind === 'amc' ? 'Warranty' : 'AMC'}: ${plain(otherNeeds)} need attention.`
               : ''}
           </p>
+          </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
             {tile('all', 'All assets', s?.total, viewWord(s, params))}
@@ -758,7 +759,7 @@ export function WarrantyExpiry() {
                     </thead>
                     <tbody>
                       {rows.map((r) => (
-                        <tr key={r.id}>
+                        <tr key={r.id} {...openRow(`/assets/${r.id}`)}>
                           <td>
                             <AssetCell row={r} />
                           </td>
@@ -779,8 +780,8 @@ export function WarrantyExpiry() {
                               days={r.amcDaysRemaining}
                             />
                           </td>
-                          <td>{r.owningTeam ?? '—'}</td>
-                          <td className="!min-w-44 max-w-56 text-sm text-gray-600">{r.location ?? '—'}</td>
+                          <td className="!min-w-0">{r.owningTeam ?? noValue}</td>
+                          <td className="!min-w-32">{r.location ?? noValue}</td>
                           {canEdit ? (
                             <td>
                               <Link
@@ -837,6 +838,7 @@ export function Insurance() {
   const uncovered = (c?.missing ?? 0) + (c?.expired ?? 0);
   const hasCost = !!s?.value;
   const canEdit = can(user, 'asset.finance_edit') || can(user, 'asset.edit');
+  const openRow = useRowOpen();
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<unknown>(null);
 
@@ -1006,13 +1008,16 @@ export function Insurance() {
                   {s.biggestGaps.map((r) => (
                     <li key={r.id} className="flex items-center gap-3 py-2.5 text-sm">
                       <AssetPicture assetId={r.id} size={32} />
-                      <Link
-                        to={`/assets/${r.id}`}
-                        className="font-mono text-xs font-medium text-navy-700 no-underline hover:text-navy-500"
-                      >
-                        {r.assetCode}
-                      </Link>
-                      <span className="min-w-0 flex-1 truncate text-gray-700">{r.name}</span>
+                      {/* Phones: the name sits under the code, so neither is cut. */}
+                      <span className="flex min-w-0 flex-1 items-center gap-x-3 max-[650px]:flex-col max-[650px]:items-start">
+                        <Link
+                          to={`/assets/${r.id}`}
+                          className="font-mono text-xs font-medium whitespace-nowrap text-navy-700 no-underline hover:text-navy-500"
+                        >
+                          {r.assetCode}
+                        </Link>
+                        <span className="min-w-0 text-gray-700">{r.name}</span>
+                      </span>
                       <span className="font-medium text-gray-900 tabular-nums">{inr(r.cost)}</span>
                     </li>
                   ))}
@@ -1049,7 +1054,7 @@ export function Insurance() {
                         <th>Held by</th>
                         <th>Cover{columns.funnel('show')}</th>
                         <th>Policy number</th>
-                        {hasCost ? <th className="text-right">Purchase cost</th> : null}
+                        {hasCost ? <th className="text-right">Cost</th> : null}
                         <th>Location{columns.funnel('loc')}</th>
                         <th className="text-right">Repairs</th>
                         {canEdit ? <th aria-label="Actions" /> : null}
@@ -1057,7 +1062,7 @@ export function Insurance() {
                     </thead>
                     <tbody>
                       {rows.map((r) => (
-                        <tr key={r.id}>
+                        <tr key={r.id} {...openRow(`/assets/${r.id}`)}>
                           <td>
                             <AssetCell row={r} />
                           </td>
@@ -1074,14 +1079,20 @@ export function Insurance() {
                               }
                             />
                           </td>
-                          <td className="font-mono text-xs">{r.insurancePolicyNumber || '—'}</td>
+                          <td>
+                            {r.insurancePolicyNumber ? (
+                              <span className="font-mono text-xs wrap-anywhere">{r.insurancePolicyNumber}</span>
+                            ) : (
+                              noValue
+                            )}
+                          </td>
                           {hasCost ? (
                             <td className="text-right tabular-nums">
-                              {r.purchaseCost != null ? inr(r.purchaseCost) : '—'}
+                              {r.purchaseCost != null ? inr(r.purchaseCost) : noValue}
                             </td>
                           ) : null}
-                          <td className="!min-w-44 max-w-56 text-sm text-gray-600">{r.location ?? '—'}</td>
-                          <td className="text-right tabular-nums">{r.repairCount}</td>
+                          <td className="!min-w-32">{r.location ?? noValue}</td>
+                          <td className="!min-w-0 text-right tabular-nums">{r.repairCount}</td>
                           {canEdit ? (
                             <td>
                               <Link

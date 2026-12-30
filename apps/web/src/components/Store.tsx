@@ -379,7 +379,7 @@ function StoreWorkspace() {
         description="Receive assets into a store or rack, issue them to staff, and take returns back in. Numbers and charts below update as you work."
         action={
           teams.length > 1 ? (
-            <div className="w-56">
+            <div className="w-full sm:w-56">
               <Select
                 label="Team"
                 htmlFor="store-team"
@@ -394,7 +394,7 @@ function StoreWorkspace() {
       <ErrorNotice error={action.error} />
       <ErrorNotice error={locations.error ?? returns.error ?? activity.error ?? summary.error ?? storeStock.error} />
 
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-6 [&>.panel]:mb-0">
         <div className={cx('grid grid-cols-2 gap-3 sm:grid-cols-3', s?.storeValue != null ? 'xl:grid-cols-6' : 'xl:grid-cols-5')}>
           <StatTile label="Ready to issue" value={n(s?.readyToIssue)} detail="In store or ready" to={teamLink('/assets?status=In%20Store,Ready%20to%20Assign')} />
           <StatTile label="With staff" value={n(s?.withStaff)} detail="Out on assignment" to={teamLink('/assets?status=In%20Use,Assigned')} />
@@ -406,7 +406,8 @@ function StoreWorkspace() {
           <StatTile label="Received" value={n(s?.receivedLast4Weeks)} detail="Last 4 weeks, incl. returns" />
           <StatTile label="Issued" value={n(s?.issuedLast4Weeks)} detail="Last 4 weeks" />
         </div>
-        <div className="grid gap-6 lg:grid-cols-3">
+        {/* Store numbers are small, so the charts are kept short. */}
+        <div className="grid gap-6 lg:grid-cols-3 [&_.h-44]:h-28">
           <Card title="Store movements, last 8 weeks">
             <PairedColumnChart
               series={['Received', 'Issued']}
@@ -423,6 +424,7 @@ function StoreWorkspace() {
           <Card title="Available stock by type">
             <BarList
               valueLabel="Available"
+              limit={5}
               empty="Nothing in store right now"
               items={(s?.byType ?? []).map((t) => ({
                 label: t.label,
@@ -455,7 +457,7 @@ function StoreWorkspace() {
           <div className="mb-4 flex flex-wrap items-end gap-3">
             <input
               type="search"
-              className={cx(inputClass, 'min-w-56 flex-1')}
+              className={cx(inputClass, 'min-w-56 flex-1 max-[650px]:basis-full')}
               placeholder="Search asset ID, description, brand, model, serial or place"
               value={stockSearch}
               onChange={(e) => setStockSearch(e.target.value)}
@@ -494,7 +496,7 @@ function StoreWorkspace() {
                         </div>
                       </td>
                       <td className="text-sm">{a.assetType}</td>
-                      <td className="text-sm">{[a.manufacturer, a.model].filter(Boolean).join(' ') || '—'}</td>
+                      <td className="text-sm">{[a.manufacturer, a.model].filter(Boolean).join(' ') || <span className="text-gray-400">—</span>}</td>
                       <td className="text-sm">{placeName(a.locationId) ?? <span className="text-gray-400">No place set</span>}</td>
                       <td>
                         <Badge value={a.status} />
@@ -510,7 +512,7 @@ function StoreWorkspace() {
               </table>
             </div>
           ) : (
-            <Empty title={stockSearch || stockFilters.active ? 'Nothing matches' : 'Nothing is in store'}>
+            <Empty compact title={stockSearch || stockFilters.active ? 'Nothing matches' : 'Nothing is in store'}>
               {stockSearch || stockFilters.active ? 'Try another search or remove a filter.' : 'Receive an asset into store to see it here.'}
             </Empty>
           )}
@@ -587,7 +589,7 @@ function StoreWorkspace() {
               </Field>
               <div>
                 <button
-                  className={buttonClass()}
+                  className={cx(buttonClass(), 'max-[650px]:w-full')}
                   type="button"
                   disabled={!receiveAsset || !receiveLocationId || !receiveReason.trim() || action.isPending}
                   onClick={submitReceive}
@@ -638,7 +640,7 @@ function StoreWorkspace() {
               </Field>
               <div>
                 <button
-                  className={buttonClass()}
+                  className={cx(buttonClass(), 'max-[650px]:w-full')}
                   type="button"
                   disabled={!issueAssetId || !issueUserId || !issueReason.trim() || action.isPending}
                   onClick={submitIssue}
@@ -682,7 +684,7 @@ function StoreWorkspace() {
                       <td className="num">{loc.assetCount}</td>
                       <td className="num">{loc.inStoreCount}</td>
                       <td className="num">{loc.assignedCount}</td>
-                      <td className="num">{loc.purchaseValue > 0 ? formatInr(loc.purchaseValue) : '—'}</td>
+                      <td className="num">{loc.purchaseValue > 0 ? formatInr(loc.purchaseValue) : <span className="text-gray-400">—</span>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -707,7 +709,7 @@ function StoreWorkspace() {
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <input
               type="search"
-              className={cx(inputClass, 'max-w-md flex-1')}
+              className={cx(inputClass, 'max-w-md flex-1 max-[650px]:max-w-none max-[650px]:basis-full')}
               placeholder="Search asset, person or email"
               value={withStaffSearch}
               onChange={(e) => setWithStaffSearch(e.target.value)}
@@ -819,7 +821,7 @@ function StoreWorkspace() {
               </table>
             </div>
           ) : (
-            <Empty title={withStaffSearch ? 'Nothing matches' : 'Nothing is with staff'} />
+            <Empty compact title={withStaffSearch || staffFilters.active ? 'Nothing matches' : 'Nothing is with staff'} />
           )}
         </Panel>
 
@@ -846,15 +848,15 @@ function StoreWorkspace() {
                       <td>
                         <Badge value={e.action === 'ASSET_ISSUED' ? 'IN_PROGRESS' : 'ACCEPTED'} label={ACTIVITY_LABELS[e.action] ?? e.action} />
                       </td>
-                      <td>{e.actorName ?? '—'}</td>
-                      <td>{e.locationName ?? '—'}</td>
+                      <td>{e.actorName ?? <span className="text-gray-400">—</span>}</td>
+                      <td>{e.locationName ?? <span className="text-gray-400">—</span>}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <Empty title="No store activity yet" />
+            <Empty compact title="No store activity yet" />
           )}
         </Panel>
       </div>

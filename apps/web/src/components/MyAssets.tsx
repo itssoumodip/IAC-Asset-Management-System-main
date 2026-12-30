@@ -17,7 +17,7 @@ import {
   displayDate,
   inputClass,
 } from './ui';
-import { AssetPicture } from './AssetPicture';
+import { AssetPicture, noValue } from './AssetPicture';
 
 /** The signed-in person's equipment: confirm receipt, report a discrepancy, or raise a problem. */
 export function MyAssets() {
@@ -120,12 +120,12 @@ function AssetCard({
       <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
         <div>
           <dt className="text-xs text-gray-500">With you since</dt>
-          <dd className="text-gray-800">{displayDate(assignment?.assignedAt)}</dd>
+          <dd className="text-gray-800">{assignment?.assignedAt ? displayDate(assignment.assignedAt) : noValue}</dd>
         </div>
         <div>
           <dt className="text-xs text-gray-500">Warranty ends</dt>
           <dd className="text-gray-800">
-            {asset.warrantyExpiry ? displayDate(asset.warrantyExpiry) : 'Not recorded'}
+            {asset.warrantyExpiry ? displayDate(asset.warrantyExpiry) : noValue}
           </dd>
         </div>
       </dl>
@@ -144,14 +144,14 @@ function AssetCard({
                 maxLength={1000}
                 onChange={(e) => setReason(e.target.value)}
               />
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   className={buttonClass('danger', 'sm')}
                   disabled={busy || !reason.trim()}
                   onClick={() => onDispute(reason.trim())}
                 >
-                  Report discrepancy
+                  Send report
                 </button>
                 <button
                   type="button"
@@ -185,12 +185,15 @@ function AssetCard({
       ) : (
         <p className="mt-4 text-xs text-gray-500">
           {assignment?.acknowledgement === 'DISPUTED'
-            ? 'You reported a discrepancy. The asset team will follow up.'
+            ? 'You reported a problem with this item. The asset team will follow up.'
             : 'You confirmed receiving this asset.'}
         </p>
       )}
       <div className="mt-auto pt-4">
-        <Link to={`/tickets/new?assetId=${asset.id}`} className={buttonClass('secondary', 'sm')}>
+        <Link
+          to={`/tickets/new?assetId=${asset.id}`}
+          className={cx(buttonClass('secondary', 'sm'), 'max-[650px]:h-11 max-[650px]:w-full max-[650px]:text-sm')}
+        >
           Report a problem
         </Link>
       </div>

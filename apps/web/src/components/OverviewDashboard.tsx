@@ -8,7 +8,6 @@ import { can, useSession } from '../session';
 import { formatInr, fyOptions } from '../admin-insights';
 import {
   formatHours,
-  summaryLine,
   teamTotals,
   type TeamStatusRow,
   type TrendWeek,
@@ -19,7 +18,7 @@ import { BarList, Card, ColumnChart, DonutChart, PairedColumnChart, StatTile } f
 import { IMPORT_TOOLS_ENABLED } from './DataTransfer';
 import { canSeeInsurance, canSeeWarranty, useCareSummary } from './AssetCare';
 import { PageReveal } from './PageReveal';
-import { WaitingOnYou } from './WaitingOnYou';
+import { WaitingOnYou, useWaitingKeys } from './WaitingOnYou';
 import { SpendInsights, spendInsightsQuery } from './SpendInsights';
 import { subscriptionInsightsQuery } from './SubscriptionInsights';
 
@@ -106,17 +105,70 @@ type Filters = {
 const noFilters: Filters = { fy: '', departmentId: '', category: '' };
 
 const plain = (n: number) => n.toLocaleString('en-IN');
+
+export interface Figure {
+  label: string;
+  value: ReactNode;
+  detail?: ReactNode;
+  to?: string;
+}
+const figureColumns: Record<number, string> = {
+  2: 'sm:grid-cols-2',
+  3: 'sm:grid-cols-3',
+  4: 'sm:grid-cols-2 xl:grid-cols-4',
+  6: 'sm:grid-cols-2 xl:grid-cols-3',
+};
 /**
- * A row of five tiles with no lone tile left over: tablets 3 + 2 (the last two share the row), wide
- * screens all five in one row. On phones the row dissolves into tileRows' grid, so its two rows of
- * five become one even 2-column grid of ten tiles (no full-width tile).
+ * The second line of figures under a dashboard's headline tiles: one quiet panel with the name on
+ * the left and the number on the right. A zero is grey, so only real numbers stand out.
+ * Made for 2, 3, 4 or 6 figures, which leave no gap in the last row.
  */
-const tileRows = 'grid gap-6 max-sm:grid-cols-2 max-sm:gap-3';
-const fiveTiles = [
-  'grid grid-cols-2 gap-3 max-sm:contents',
-  'sm:grid-cols-6 sm:[&>*]:col-span-2 sm:[&>*:nth-last-child(-n+2)]:col-span-3',
-  'xl:grid-cols-5 xl:[&>*]:col-span-1 xl:[&>*:nth-last-child(-n+2)]:col-span-1',
-].join(' ');
+export function FigureStrip({ items }: { items: Figure[] }) {
+  return (
+    <ul
+      className={cx(
+        'm-0 grid list-none gap-px overflow-hidden rounded-xl border border-gray-200 bg-gray-100 p-0',
+        figureColumns[items.length],
+      )}
+    >
+      {items.map((item) => {
+        const quiet = item.value === '0' || item.value === '₹0';
+        const body = (
+          <>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm text-gray-800">{item.label}</span>
+              {item.detail ? <span className="block text-xs text-gray-500">{item.detail}</span> : null}
+            </span>
+            <span
+              className={cx(
+                'text-lg font-semibold whitespace-nowrap tabular-nums',
+                item.value === '—' ? 'text-gray-400' : quiet ? 'text-gray-500' : 'text-navy-900',
+              )}
+            >
+              {item.value}
+            </span>
+          </>
+        );
+        const cell = 'flex h-full items-center gap-3 bg-white px-4 py-2.5';
+        return (
+          <li key={item.label} className="min-w-0">
+            {item.to ? (
+              <Link
+                to={item.to}
+                className={cx(cell, 'no-underline transition-colors hover:bg-gray-50 focus-visible:-outline-offset-2')}
+              >
+                {body}
+              </Link>
+            ) : (
+              <div className={cell}>{body}</div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** ₹ in Indian units for headline numbers: ₹4.2 Cr, ₹18.5 L, ₹45,999. */
 export function inrShort(value: number) {
   if (value >= 1e7) return `₹${(value / 1e7).toFixed(value >= 1e8 ? 0 : 1)} Cr`;
@@ -133,11 +185,13 @@ function useAdminData(filters: Filters) {
 }
 
 type Tone = 'danger' | 'warning' | 'neutral';
-interface AttentionItem {
+export interface AttentionItem {
   label: string;
   count: number | undefined;
   to?: string;
   tone: Tone;
+  /** The same fact in "Waiting on you" (its key), which is always on screen above. */
+  waits?: string;
 }
 const toneDot: Record<Tone, string> = {
   danger: 'bg-red-600',
@@ -145,7 +199,7 @@ const toneDot: Record<Tone, string> = {
   neutral: 'bg-navy-500',
 };
 
-function AttentionList({ items }: { items: AttentionItem[] }) {
+export function AttentionList({ items }: { items: AttentionItem[] }) {
   const open = items.filter((i) => (i.count ?? 0) > 0);
   const clear = items.filter((i) => !((i.count ?? 0) > 0));
   const row = (item: AttentionItem) => {
@@ -159,7 +213,7 @@ function AttentionList({ items }: { items: AttentionItem[] }) {
           )}
           aria-hidden="true"
         />
-        <span className={cx('flex-1 truncate text-sm', active ? 'text-gray-800' : 'text-gray-400')}>
+        <span className={cx('min-w-0 flex-1 text-sm', active ? 'text-gray-800' : 'text-gray-400')}>
           {item.label}
         </span>
         <span
@@ -168,13 +222,13 @@ function AttentionList({ items }: { items: AttentionItem[] }) {
             active ? 'font-semibold text-gray-900' : 'text-gray-400',
           )}
         >
-          {item.count ?? '—'}
+          {item.count == null ? '—' : plain(item.count)}
         </span>
         <svg
           viewBox="0 0 16 16"
           className={cx(
             'size-3.5 shrink-0',
-            item.to ? 'text-gray-300 group-hover:text-navy-700' : 'invisible',
+            item.to ? 'text-gray-400 group-hover:text-navy-700' : 'invisible',
           )}
           aria-hidden="true"
         >
@@ -182,11 +236,14 @@ function AttentionList({ items }: { items: AttentionItem[] }) {
         </svg>
       </>
     );
-    const cls = 'group flex items-center gap-3 px-1 py-2.5';
+    const cls = 'group flex min-h-9 max-[650px]:min-h-[44px] items-center gap-3 px-1 py-2';
     return (
-      <li key={item.label}>
+      <li key={item.label} className="-mb-px border-b border-gray-100">
         {item.to ? (
-          <Link to={item.to} className={cx(cls, 'rounded-md no-underline hover:bg-gray-50')}>
+          <Link
+            to={item.to}
+            className={cx(cls, 'rounded-md no-underline hover:bg-gray-50 focus-visible:-outline-offset-2')}
+          >
             {body}
           </Link>
         ) : (
@@ -198,14 +255,17 @@ function AttentionList({ items }: { items: AttentionItem[] }) {
   return (
     <>
       {open.length === 0 ? (
-        <p className="mb-2 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-800">
+        <p className="m-0 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-800">
           Everything is in order. Nothing needs action right now.
         </p>
       ) : null}
-      {open.length ? <ul className="divide-y divide-gray-100">{open.map(row)}</ul> : null}
+      {/* The last line of the list falls just outside it and is cut off. */}
+      {open.length ? (
+        <ul className="-my-1 grid gap-x-10 overflow-hidden lg:grid-cols-2 lg:[&>li:last-child:nth-child(odd)]:col-span-2">{open.map(row)}</ul>
+      ) : null}
       {/* Clear checks are not listed as rows of zeros: one quiet line says what was checked. */}
       {clear.length && open.length ? (
-        <p className="mt-auto flex items-start gap-2 border-t border-gray-100 pt-3 text-xs leading-relaxed text-gray-500">
+        <p className="mt-3 mb-0 flex items-start gap-2 border-t border-gray-100 pt-3 text-xs leading-relaxed text-gray-500">
           <svg
             viewBox="0 0 16 16"
             className="mt-0.5 size-3.5 shrink-0 text-sky-600"
@@ -230,8 +290,12 @@ function AttentionList({ items }: { items: AttentionItem[] }) {
   );
 }
 
-const openLink = (to: string, label = 'Open') => (
-  <Link to={to} className="text-xs font-medium text-navy-700 no-underline hover:text-navy-500">
+/** The small link at the right of a card's title. On phones it is easier to tap, in the same space. */
+export const openLink = (to: string, label = 'Open') => (
+  <Link
+    to={to}
+    className="shrink-0 text-xs font-medium text-navy-700 no-underline hover:text-navy-500 max-[650px]:-mx-2 max-[650px]:-my-4 max-[650px]:px-2 max-[650px]:py-4"
+  >
     {label}
   </Link>
 );
@@ -243,7 +307,10 @@ const openLink = (to: string, label = 'Open') => (
  */
 export function RegisterCharts({
   topReported,
+  first,
 }: {
+  /** A card of the page's own, shown before the others in the same grid. */
+  first?: ReactNode;
   /** Leave out to hide the most-reported card (e.g. on team dashboards). */
   topReported?: { assetId: string; assetCode: string; assetType: string; tickets: number }[];
 }) {
@@ -281,7 +348,8 @@ export function RegisterCharts({
   const undated = g?.purchaseDate ?? 0;
 
   return (
-    <div className={cx('grid gap-6', topReported ? 'lg:grid-cols-2' : 'lg:grid-cols-3')}>
+    <div className={cx('grid gap-6', topReported || first ? 'lg:grid-cols-2' : 'lg:grid-cols-3')}>
+      {first}
       <Card title="Warranty and AMC ending, next 6 months" action={openLink('/warranty-expiry')}>
         <ColumnChart
           valueLabel="Ending"
@@ -537,16 +605,19 @@ export function OverviewDashboard({
   }
 
   const attention = exec.data?.needsAttention;
+  const waiting = useWaitingKeys();
   const k = all.data?.kpis;
   const statuses = all.data?.statusCounts ?? [];
   const totalAssets = k?.totalAssets ?? 0;
   const inStore = statuses.find((s) => s.label === 'In Store')?.count ?? 0;
   const teams = exec.data ? teamTotals(exec.data.assetsByTeam) : [];
+  const teamCount = teams.reduce((sum, t) => sum + t.count, 0);
 
   const items: AttentionItem[] = [
     {
       label: 'Waiting for Finance review',
       count: attention?.pendingFinance,
+      waits: 'finance_review',
       // Only Finance can open the review queue; others (e.g. Executive) just see the count.
       to: can(user, 'asset.finance_edit') ? '/finance' : '/assets?attention=finance_pending',
       tone: 'warning',
@@ -570,7 +641,7 @@ export function OverviewDashboard({
       tone: 'warning',
     },
     {
-      label: 'Custody not yet confirmed',
+      label: 'Not yet confirmed by the holder',
       count: summary.data?.assets?.pendingAcknowledgements,
       to: '/assets?attention=unconfirmed',
       tone: 'neutral',
@@ -598,13 +669,11 @@ export function OverviewDashboard({
       tone: 'neutral',
     },
   ];
-  const openCount = items.filter((i) => (i.count ?? 0) > 0).length;
-  const headline = attention
-    ? summaryLine([
-        { label: 'waiting for Finance', count: attention.pendingFinance },
-        { label: 'assets to recover', count: attention.leftHoldersWithAssets },
-      ])
-    : '';
+  const openItems = items.filter((i) => (i.count ?? 0) > 0);
+  const openCount = openItems.length;
+  // On the Overview tab, only what "Waiting on you" above does not say already. That panel counts all
+  // teams, so with one team picked its own number is shown here too.
+  const attentionNow = openItems.filter((i) => team || !i.waits || !waiting.has(i.waits)).slice(0, 6);
 
   const error = summary.error ?? exec.error ?? all.error ?? spend.error ?? refs.error;
   const categories = refs.data?.values.filter((v) => v.kind.toLowerCase() === 'category') ?? [];
@@ -613,9 +682,9 @@ export function OverviewDashboard({
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight text-navy-900">Overview</h1>
+          <h1 className="m-0 text-2xl font-semibold tracking-tight text-navy-900 max-[650px]:text-xl">Overview</h1>
           {fy || team ? (
-            <p className="mt-1 text-sm text-navy-700">
+            <p className="mt-1 mb-0 text-sm text-navy-700">
               Showing{' '}
               {team
                 ? `${refs.data?.teams?.find((t) => t.id === team)?.name ?? 'one team'}’s assets`
@@ -633,7 +702,6 @@ export function OverviewDashboard({
               </button>
             </p>
           ) : null}
-          {headline ? <p className="mt-1 text-sm text-gray-500">{headline}</p> : null}
         </div>
         <div className="flex flex-wrap items-end gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2">
           <FilterSelect
@@ -656,7 +724,7 @@ export function OverviewDashboard({
             ]}
           />
           {can(user, 'asset.create') ? (
-            <Link to="/assets/new" className={cx(buttonClass(), 'max-sm:col-span-2')}>
+            <Link to="/assets/new" className={cx(buttonClass(), 'max-sm:col-span-2 max-[650px]:h-[44px]')}>
               Add asset
             </Link>
           ) : null}
@@ -716,8 +784,25 @@ export function OverviewDashboard({
             <>
               {section === 'overview' ? (
                 <>
-                  <div className={tileRows}>
-                    <div className={fiveTiles}>
+                  {/* What to act on comes first, then the figures. */}
+                  {attentionNow.length ? (
+                    <Card
+                      title="Needs attention"
+                      action={
+                        <button
+                          type="button"
+                          className="-my-3 text-xs font-medium text-navy-700 hover:text-navy-500"
+                          onClick={() => setSection('attention')}
+                        >
+                          See all {openCount}
+                        </button>
+                      }
+                    >
+                      <AttentionList items={attentionNow} />
+                    </Card>
+                  ) : null}
+                  <div className="grid gap-3">
+                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                       <StatTile
                         label="Total assets"
                         value={plain(totalAssets)}
@@ -731,12 +816,6 @@ export function OverviewDashboard({
                         to={withYear('/assets?status=In%20Use')}
                       />
                       <StatTile
-                        label="In store"
-                        value={plain(inStore)}
-                        detail="Ready to issue"
-                        to={withYear('/assets?status=In%20Store')}
-                      />
-                      <StatTile
                         label="Total spend"
                         value={inrShort(k?.totalSpend ?? 0)}
                         detail="Recorded purchase cost"
@@ -748,51 +827,53 @@ export function OverviewDashboard({
                       />
                     </div>
 
-                    {/* What can go wrong (cover, service, people who left), for the same team. */}
-                    <div className={fiveTiles}>
-                      <StatTile
-                        label="Value not insured"
-                        value={insurance?.value ? inrShort(insurance.value.atRisk) : '—'}
-                        detail={
-                          insurance?.insurance
+                    {/* Stock, and what can go wrong (cover, service, people who left), for the same team. */}
+                    <FigureStrip
+                      items={[
+                        {
+                          label: 'In store',
+                          value: plain(inStore),
+                          detail: 'Ready to issue',
+                          to: withYear('/assets?status=In%20Store'),
+                        },
+                        {
+                          label: 'Value not insured',
+                          value: insurance?.value ? inrShort(insurance.value.atRisk) : '—',
+                          detail: insurance?.insurance
                             ? `${plain(insurance.insurance.missing + insurance.insurance.expired)} assets without cover`
-                            : 'Purchase cost without live cover'
-                        }
-                        to={withTeam('/insurance?show=missing,expired')}
-                      />
-                      <StatTile
-                        label="Warranty ending in 90 days"
-                        value={
-                          warranty?.warranty
+                            : 'Purchase cost without live cover',
+                          to: withTeam('/insurance?show=missing,expired'),
+                        },
+                        {
+                          label: 'Warranty ending in 90 days',
+                          value: warranty?.warranty
                             ? plain(warranty.warranty.due30 + warranty.warranty.due90)
-                            : '—'
-                        }
-                        detail={
-                          warranty?.warranty
+                            : '—',
+                          detail: warranty?.warranty
                             ? `${plain(warranty.warranty.expired)} already ended`
-                            : 'Warranty dates'
-                        }
-                        to={withTeam('/warranty-expiry?show=due30,due90')}
-                      />
-                      <StatTile
-                        label="Open tickets"
-                        value={plain(k?.openTickets ?? 0)}
-                        detail={`${plain(summary.data?.tickets?.unassigned ?? 0)} without an owner`}
-                        to={showTickets ? '/tickets' : undefined}
-                      />
-                      <StatTile
-                        label="High-priority tickets"
-                        value={plain(attention?.openHighTickets ?? 0)}
-                        detail="Open, high or urgent"
-                        to={showTickets ? '/tickets' : undefined}
-                      />
-                      <StatTile
-                        label="Held by people who left"
-                        value={plain(attention?.leftHoldersWithAssets ?? 0)}
-                        detail="Assets to recover"
-                        to="/assets?attention=left_holder"
-                      />
-                    </div>
+                            : 'Warranty dates',
+                          to: withTeam('/warranty-expiry?show=due30,due90'),
+                        },
+                        {
+                          label: 'Open tickets',
+                          value: plain(k?.openTickets ?? 0),
+                          detail: `${plain(summary.data?.tickets?.unassigned ?? 0)} without an owner`,
+                          to: showTickets ? '/tickets' : undefined,
+                        },
+                        {
+                          label: 'High-priority tickets',
+                          value: plain(attention?.openHighTickets ?? 0),
+                          detail: 'Open, high or urgent',
+                          to: showTickets ? '/tickets' : undefined,
+                        },
+                        {
+                          label: 'Held by people who left',
+                          value: plain(attention?.leftHoldersWithAssets ?? 0),
+                          detail: 'Assets to recover',
+                          to: '/assets?attention=left_holder',
+                        },
+                      ]}
+                    />
                   </div>
 
                   <div className="grid gap-6 lg:grid-cols-2">
@@ -816,29 +897,18 @@ export function OverviewDashboard({
                         items={teams.map((t) => ({
                           label: t.label,
                           value: t.count,
-                          note: t.value ? inrShort(t.value) : undefined,
+                          // Long enough to sit under the name, which fills the card beside the ring.
+                          note: [
+                            t.value ? inrShort(t.value) : '',
+                            `${Math.round((t.count / Math.max(1, teamCount)) * 100)}% of assets`,
+                          ]
+                            .filter(Boolean)
+                            .join(' · '),
                           to: `/assets?owningTeamId=${t.teamId}`,
                         }))}
                       />
                     </Card>
                   </div>
-                  {/* The few things leadership acts on, without opening another tab. */}
-                  {openCount ? (
-                    <Card
-                      title="Needs attention"
-                      action={
-                        <button
-                          type="button"
-                          className="text-xs font-medium text-navy-700 hover:text-navy-500"
-                          onClick={() => setSection('attention')}
-                        >
-                          See all {openCount}
-                        </button>
-                      }
-                    >
-                      <AttentionList items={items.filter((i) => (i.count ?? 0) > 0).slice(0, 5)} />
-                    </Card>
-                  ) : null}
                 </>
               ) : null}
 
@@ -864,11 +934,11 @@ export function OverviewDashboard({
                 <section aria-labelledby="spend-heading" className="flex flex-col gap-6">
                   <div className="flex flex-wrap items-end justify-between gap-3">
                     <div>
-                      <h2 id="spend-heading" className="text-base font-semibold text-navy-900">
+                      <h2 id="spend-heading" className="m-0 text-base font-semibold text-navy-900">
                         Spend
                       </h2>
-                      <p className="text-xs text-gray-500">
-                        Purchase cost of priced assets in INR
+                      <p className="m-0 text-xs text-gray-500">
+                        Purchase cost of assets that have a price
                         {spend.isFetching && spend.data ? ' · updating…' : ''}
                       </p>
                       <Link
@@ -974,24 +1044,28 @@ export function OverviewDashboard({
               {section === 'tickets' && showTickets ? (
                 <section aria-label="Support tickets" className="flex flex-col gap-4">
                   <div className="grid gap-6 lg:grid-cols-5">
-                    <div className="grid gap-3 sm:grid-cols-3 lg:col-span-5">
-                      <StatTile
-                        label="Open tickets"
-                        value={plain(k?.openTickets ?? 0)}
-                        detail="Support requests"
-                        to={showTickets ? '/tickets' : undefined}
-                      />
-                      <StatTile
-                        label="High-priority open"
-                        value={plain(exec.data?.needsAttention.openHighTickets ?? 0)}
-                        detail="Needs urgent response"
-                        to="/tickets?priority=HIGH"
-                      />
-                      <StatTile
-                        label="Without an owner"
-                        value={plain(summary.data?.tickets?.unassigned ?? 0)}
-                        detail="Awaiting assignment"
-                        to="/tickets?unowned=1"
+                    <div className="lg:col-span-5">
+                      <FigureStrip
+                        items={[
+                          {
+                            label: 'Open tickets',
+                            value: plain(k?.openTickets ?? 0),
+                            detail: 'Support requests',
+                            to: showTickets ? '/tickets' : undefined,
+                          },
+                          {
+                            label: 'High-priority open',
+                            value: plain(exec.data?.needsAttention.openHighTickets ?? 0),
+                            detail: 'Need a quick answer',
+                            to: '/tickets?priority=HIGH',
+                          },
+                          {
+                            label: 'Without an owner',
+                            value: plain(summary.data?.tickets?.unassigned ?? 0),
+                            detail: 'Nobody has taken them',
+                            to: '/tickets?unowned=1',
+                          },
+                        ]}
                       />
                     </div>
                     <Card
@@ -1009,7 +1083,7 @@ export function OverviewDashboard({
                         }))}
                       />
                     </Card>
-                    <Card title="Last 12 weeks" className="lg:col-span-3">
+                    <Card title="Tickets, last 12 weeks" className="lg:col-span-3">
                       <PairedColumnChart
                         series={['Opened', 'Completed']}
                         empty="No tickets in the last 12 weeks"
@@ -1033,8 +1107,10 @@ export function OverviewDashboard({
                                 {t.teamName}
                               </span>
                               <span className="block text-[11px] text-gray-500">
-                                {t.opened} opened · {t.completed} done · median{' '}
-                                {formatHours(t.medianResolutionHours)}
+                                {t.opened} opened · {t.completed} done
+                                {t.medianResolutionHours == null
+                                  ? ''
+                                  : ` · usually ${formatHours(t.medianResolutionHours)}`}
                               </span>
                             </Link>
                           ))}

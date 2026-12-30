@@ -43,7 +43,7 @@ import {
   tableWrapClass,
   tableClass,
 } from './ui';
-import { AssetPicture } from './AssetPicture';
+import { AssetPicture, noValue } from './AssetPicture';
 import { LAYOUTS, layoutPages, maxQrMm, scanUrl } from '../labels/layouts';
 import type { LabelText, LayoutId } from '../labels/layouts';
 import '../labels/labels.css';
@@ -76,7 +76,7 @@ const labelColumns = [
   { key: 'owningTeamId', label: 'Team' },
   { key: 'locationId', label: 'Location' },
   { key: 'status', label: 'Status' },
-  { key: 'printed', label: 'Last label printed' },
+  { key: 'printed', label: 'Last printed' },
 ] as const;
 type LabelColumn = (typeof labelColumns)[number]['key'];
 const defaultLabelColumns: LabelColumn[] = ['assetType', 'manufacturer', 'departmentId', 'holderId', 'locationId', 'status', 'printed'];
@@ -336,39 +336,43 @@ export function LabelPrintPage() {
   const cell = (asset: Asset, key: LabelColumn) => {
     switch (key) {
       case 'assetType':
-        return asset.assetType || '—';
+        return asset.assetType || noValue;
       case 'category':
         return asset.category;
       case 'manufacturer':
-        return asset.manufacturer || '—';
+        return asset.manufacturer || noValue;
       case 'model':
-        return asset.model || '—';
+        return asset.model || noValue;
       case 'serialNumber':
-        return <span className="font-mono text-xs">{asset.serialNumber || '—'}</span>;
+        return asset.serialNumber ? <span className="font-mono text-xs">{asset.serialNumber}</span> : noValue;
       case 'departmentId':
-        return refs.data?.departments.find((d) => d.id === asset.departmentId)?.name ?? '—';
+        return refs.data?.departments.find((d) => d.id === asset.departmentId)?.name ?? noValue;
       case 'holderId':
         return asset.currentAssignment?.employeeName ? (
+          // Long names wrap, so the last column stays on the screen.
+          <div className="max-w-38 max-[650px]:max-w-none [&_.truncate:first-child]:whitespace-normal">
           <PersonChip
             userId={asset.currentAssignment.userId ?? ''}
             name={asset.currentAssignment.employeeName}
             hasPhoto={asset.currentAssignment.employeeHasPhoto}
             designation={asset.currentAssignment.employeeDesignation}
             department={asset.currentAssignment.employeeDepartment}
+            size={24}
           />
+          </div>
         ) : (
-          <span className="text-gray-400">Not assigned</span>
+          noValue
         );
       case 'owningTeamId':
-        return refs.data?.teams?.find((t) => t.id === asset.owningTeamId)?.name ?? '—';
+        return refs.data?.teams?.find((t) => t.id === asset.owningTeamId)?.name ?? noValue;
       case 'locationId': {
         const place = refs.data?.locations.find((l) => l.id === asset.locationId);
-        return place ? <span className="block text-sm text-gray-700 md:min-w-44">{place.path ?? locationLabel(place)}</span> : <span className="text-gray-400">No location</span>;
+        return place ? <span className="block text-sm text-gray-700 md:min-w-32">{place.path ?? locationLabel(place)}</span> : noValue;
       }
       case 'status':
         return <Badge value={asset.status} />;
       case 'printed':
-        return printedAt(asset) ? displayDate(printedAt(asset), true) : <span className="text-gray-400">Never</span>;
+        return printedAt(asset) ? displayDate(printedAt(asset), true) : <span className="text-gray-500">Never</span>;
     }
   };
   const shown = labelColumns.filter((c) => columns.includes(c.key));
@@ -432,7 +436,7 @@ export function LabelPrintPage() {
         <Panel>
           <div className={filterBarClass}>
             <form
-              className={searchFormClass}
+              className={cx(searchFormClass, 'max-[650px]:[&>:not(label,input)]:flex-1 max-[650px]:[&>span>button]:w-full')}
               onSubmit={(event: FormEvent) => {
                 event.preventDefault();
                 update('q', search.trim());
@@ -470,7 +474,7 @@ export function LabelPrintPage() {
                 checked={filters.labelPrinted === 'no'}
                 onChange={(checked) => update('labelPrinted', checked ? 'no' : '')}
               />
-              <span className="ml-auto flex items-center gap-2">
+              <span className="ml-auto flex items-center gap-2 max-[650px]:w-full max-[650px]:[&_button]:w-full max-[650px]:[&>span]:flex-1">
               <ColumnsMenu columns={labelColumns} visible={columns} onChange={setColumns} defaults={defaultLabelColumns} extra={1} />
               {/* Phones hide the table headers, so their filters live behind this button. */}
               <span className="md:hidden">
@@ -540,7 +544,8 @@ export function LabelPrintPage() {
               <table className={tableClass}>
                 <thead>
                   <tr>
-                    <th className="w-10 !pr-0">
+                    <th>
+                      <span className="flex items-center gap-3">
                       <Checkbox
                         ariaLabel="Select the assets shown"
                         checked={allChecked}
@@ -555,8 +560,9 @@ export function LabelPrintPage() {
                           })
                         }
                       />
+                      Asset
+                      </span>
                     </th>
-                    <th>Asset</th>
                     {shown.map((c) => headerCell(c.key, c.label))}
                   </tr>
                 </thead>
@@ -567,28 +573,26 @@ export function LabelPrintPage() {
                       className={cx('cursor-pointer', selected.has(asset.id) && 'bg-navy-50/50')}
                       onClick={(event) => {
                         // Clicking the row toggles it, except on links and buttons inside it.
-                        if ((event.target as HTMLElement).closest('a,button,input')) return;
+                        if ((event.target as HTMLElement).closest('a,button,input,[role="dialog"]')) return;
                         toggle(asset);
                       }}
                     >
-                      <td className="!min-w-0 !pr-0">
-                        <Checkbox
-                          ariaLabel={`Select ${asset.assetCode}`}
-                          checked={selected.has(asset.id)}
-                          onChange={() => toggle(asset)}
-                        />
-                      </td>
                       <td>
                         <div className="flex items-center gap-3">
+                          <Checkbox
+                            ariaLabel={`Select ${asset.assetCode}`}
+                            checked={selected.has(asset.id)}
+                            onChange={() => toggle(asset)}
+                          />
                           <AssetPicture assetId={asset.id} hasPhoto={asset.hasPhoto} />
                           <div className="min-w-0">
                             <span className="block font-mono text-xs font-medium text-navy-700">{asset.assetCode}</span>
-                            <span className="block max-w-72 truncate text-sm text-gray-700">{asset.description}</span>
+                            <span className="line-clamp-2 max-w-64 min-w-28 text-sm whitespace-normal text-gray-700">{asset.description}</span>
                           </div>
                         </div>
                       </td>
                       {shown.map((c) => (
-                        <td key={c.key}>{cell(asset, c.key)}</td>
+                        <td key={c.key} className="!min-w-0">{cell(asset, c.key)}</td>
                       ))}
                     </tr>
                   ))}
@@ -666,7 +670,7 @@ export function LabelPrintPage() {
               />
               {perPage > 1 ? (
                 <Field
-                  label="Start at label #"
+                  label="Start at label number"
                   htmlFor="label-start"
                   hint={`1 to ${perPage}; skip labels already used on a partial sheet`}
                 >

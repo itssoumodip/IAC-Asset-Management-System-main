@@ -1,4 +1,4 @@
-import { useState, useEffect, type FormEvent } from 'react';
+import { useState, useEffect, useRef, type CSSProperties, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
@@ -7,6 +7,7 @@ import type { LocationTreeNode, LocationAsset } from '../types';
 import {
   Badge,
   Checkbox,
+  Drawer,
   Empty,
   ErrorNotice,
   Field,
@@ -23,6 +24,7 @@ import {
   cx,
   formStackClass,
   PersonChip,
+  useRowOpen,
 } from './ui';
 import { AssetPicture } from './AssetPicture';
 import { BarList, Card, StatTile } from './charts';
@@ -31,6 +33,7 @@ import { useReferences } from './References';
 import { useDashboardYear } from './dashboard-year';
 import './locations.css';
 
+const numClass = '[&_.num]:text-right [&_td.num]:whitespace-nowrap';
 const LEVELS = ['SITE', 'ZONE', 'BUILDING', 'FLOOR', 'UNIT', 'STORE', 'RACK'];
 type Editor =
   | { kind: 'create'; parentId: string }
@@ -132,7 +135,7 @@ function LocationEditor({
     }
   }
   return (
-    <Panel title={title} className="location-editor">
+    <Drawer open title={title} onClose={onClose}>
       <form className={formStackClass} onSubmit={submit}>
         {editor.kind === 'create' ? (
           <div className="form-grid">
@@ -216,7 +219,7 @@ function LocationEditor({
           </button>
         </div>
       </form>
-    </Panel>
+    </Drawer>
   );
 }
 
@@ -233,13 +236,13 @@ function levelLabel(level: string): string {
   return labels[level] ?? level;
 }
 
+/** Whole rupees. */
 function money(value: number | null | undefined): string {
   if (value == null || Number.isNaN(value)) return '—';
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: 0,
   }).format(value);
 }
 
@@ -254,7 +257,8 @@ const inrCompact = (n: number) =>
 function LocationInsights({ nodes, team }: { nodes: LocationTreeNode[]; team: string }) {
   const { user } = useSession();
   // Count from the server summary (no register download); needs Warranty & AMC access.
-  const unplaced = useCareSummary('warranty', canSeeWarranty(user));
+  const showUnplaced = canSeeWarranty(user);
+  const unplaced = useCareSummary('warranty', showUnplaced);
   // Values only for people who may see costs (the server sends none to others).
   const showMoney = can(user, 'asset.view_private');
   const active = nodes.filter((n) => n.active);
@@ -269,9 +273,16 @@ function LocationInsights({ nodes, team }: { nodes: LocationTreeNode[]; team: st
   for (const n of active) if (n.assetCount) levels.set(n.level, (levels.get(n.level) ?? 0) + n.assetCount);
   const link = (id: string) => `/locations?locationId=${id}${team ? `&team=${team}` : ''}`;
   if (!active.length) return null;
+  // The row fills its width however many tiles this person sees.
+  const tiles = 4 + (team || !showUnplaced ? 0 : 1) + (showMoney ? 1 : 0);
   return (
     <div className="mb-6 flex flex-col gap-6">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+      <div
+        className={cx(
+          'grid grid-cols-2 gap-3 sm:grid-cols-3',
+          tiles === 6 ? 'xl:grid-cols-6' : tiles === 5 ? 'xl:grid-cols-5' : 'sm:grid-cols-4',
+        )}
+      >
         <StatTile label="Locations" value={active.length.toLocaleString('en-IN')} detail={`${roots.length} sites`} />
         <StatTile
           label="Assets placed"
@@ -279,7 +290,7 @@ function LocationInsights({ nodes, team }: { nodes: LocationTreeNode[]; team: st
           detail={team ? 'This team, any status' : 'Have a location, any status'}
           to={team ? `/assets?owningTeamId=${team}` : '/assets'}
         />
-        {team ? null : (
+        {team || !showUnplaced ? null : (
           <StatTile
             label="No location"
             value={noLocation == null ? '—' : noLocation.toLocaleString('en-IN')}
@@ -290,7 +301,7 @@ function LocationInsights({ nodes, team }: { nodes: LocationTreeNode[]; team: st
         {showMoney ? <StatTile label="Purchase value" value={inrCompact(value)} detail={`Now ${inrCompact(current)}`} /> : null}
         <StatTile label="Empty locations" value={empty.toLocaleString('en-IN')} detail="Nothing placed yet" />
       </div>
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className={cx('grid gap-6', showMoney ? 'lg:grid-cols-3' : 'lg:grid-cols-2')}>
         <Card title="Assets by site">
           <BarList
             valueLabel="Assets"
@@ -360,6 +371,25 @@ export function Locations() {
   const [assetStatus, setAssetStatus] = useState('');
   const [loadingAssets, setLoadingAssets] = useState(false);
   const [assetError, setAssetError] = useState<unknown>(null);
+  const openRow = useRowOpen();
+  // The asset list sits under the tree: once it has loaded for a place just chosen, scroll to it.
+  const assetsRef = useRef<HTMLDivElement>(null);
+  const showAssets = useRef(false);
+  const scrollToAssets = () => {
+    showAssets.current = false;
+    assetsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  useEffect(() => {
+    showAssets.current = Boolean(initialLocationId);
+  }, [initialLocationId]);
+  useEffect(() => {
+    if (showAssets.current && assetsPage && assetsPage.location.id === selectedId) scrollToAssets();
+  }, [assetsPage, selectedId]);
+  function openAssets(id: string) {
+    if (id === selectedId && assetsPage) return scrollToAssets();
+    showAssets.current = true;
+    setSelectedId(id);
+  }
 
   const nodes = tree.data?.locations ?? [];
   const roots = nodes.filter((n) => n.depth === 1);
@@ -453,10 +483,10 @@ export function Locations() {
       <PageTitle
         eyebrow="ADMINISTRATION / LOCATIONS"
         title="Locations"
-        description="Site › Zone › Building › Floor › Unit/Room › Store › Rack. Select a node to see its assets."
+        description="Site › Zone › Building › Floor › Unit/Room › Store › Rack. Choose a place to see its assets."
         action={
           teams.length > 1 ? (
-            <div className="w-56">
+            <div className="w-full sm:w-56">
               <Select
                 label="Team"
                 htmlFor="locations-team"
@@ -523,14 +553,20 @@ export function Locations() {
           </div>
           {roots.length ? (
             <div className={tableWrapClass}>
-              <table className={cx(tableClass, 'location-tree-table')}>
+              <table className={cx(tableClass, numClass)}>
                 <thead>
                   <tr>
                     <th>Location</th>
                     <th>Level</th>
-                    <th>Assets in this location and sublocations</th>
-                    <th>Purchase value</th>
-                    <th>Current value</th>
+                    <th className="num" title="In this location and everything inside it">
+                      Assets
+                    </th>
+                    {showMoney ? (
+                      <>
+                        <th className="num">Purchase value</th>
+                        <th className="num">Current value</th>
+                      </>
+                    ) : null}
                     <th>
                       <span className="sr-only">Actions</span>
                     </th>
@@ -538,12 +574,13 @@ export function Locations() {
                 </thead>
                 <tbody>{renderTree(roots)}</tbody>
               </table>
-              {query && !visible.size ? <Empty title="No matching locations" /> : null}
+              {query && !visible.size ? <Empty compact title="No matching locations" /> : null}
             </div>
           ) : (
-            <Empty title="No locations yet" />
+            <Empty compact title="No locations yet" />
           )}
         </Panel>
+        <div ref={assetsRef} className="scroll-mt-20 empty:hidden">
         {selectedNode && assetsPage ? (
           <Panel title={`Assets at ${selectedNode.name} · ${formatPath(selectedNode)}`}>
             <ErrorNotice error={assetError} />
@@ -594,7 +631,7 @@ export function Locations() {
             ) : assetsPage.items.length ? (
               <>
                 <div className={tableWrapClass}>
-                  <table className={cx(tableClass, 'location-assets-table')}>
+                  <table className={cx(tableClass, numClass)}>
                     <thead>
                       <tr>
                         <th>Asset ID</th>
@@ -602,16 +639,18 @@ export function Locations() {
                         <th>Description</th>
                         <th>Status</th>
                         <th>Custodian</th>
-                        {showMoney ? <th>Purchase cost</th> : null}
+                        {showMoney ? <th className="num">Purchase cost</th> : null}
                       </tr>
                     </thead>
                     <tbody>
                       {assetsPage.items.map((asset) => (
-                        <tr key={asset.id}>
+                        <tr key={asset.id} {...openRow(`/assets/${asset.id}`)}>
                           <td className="mono">
                             <div className="flex items-center gap-3">
                               <AssetPicture assetId={asset.id} size={36} />
-                              <Link to={`/assets/${asset.id}`}>{asset.assetCode}</Link>
+                              <Link to={`/assets/${asset.id}`} className="font-medium text-navy-700 no-underline hover:text-navy-500">
+                                {asset.assetCode}
+                              </Link>
                             </div>
                           </td>
                           <td>{asset.assetType}</td>
@@ -627,11 +666,11 @@ export function Locations() {
                                 hasPhoto={asset.custodian.hasPhoto}
                               />
                             ) : (
-                              <span className="text-gray-500">Unassigned</span>
+                              <span className="text-gray-400">Not assigned</span>
                             )}
                           </td>
                           {showMoney ? (
-                            <td>{money(asset.purchaseCost == null ? null : Number(asset.purchaseCost))}</td>
+                            <td className="num">{money(asset.purchaseCost == null ? null : Number(asset.purchaseCost))}</td>
                           ) : null}
                         </tr>
                       ))}
@@ -645,7 +684,7 @@ export function Locations() {
                 />
               </>
             ) : (
-              <Empty title="No assets at this location" />
+              <Empty compact title="No assets at this location" />
             )}
           </Panel>
         ) : selectedNode && !assetsPage && !loadingAssets ? (
@@ -655,6 +694,7 @@ export function Locations() {
             </button>
           </Panel>
         ) : null}
+        </div>
       </div>
     </>
   );
@@ -666,62 +706,85 @@ export function Locations() {
       const open = isExpanded(node);
       const label = node.name || node.code;
       const row = (
-        <tr key={node.id} className={node.active ? '' : 'location-row-inactive'}>
-          <td>
+        <tr key={node.id} className={selectedId === node.id ? 'bg-navy-50' : undefined}>
+          <td className="relative">
+            {/* One thin line per level above, so it is clear what sits inside what. */}
+            {Array.from({ length: node.depth - 1 }, (_, i) => (
+              <span
+                key={i}
+                aria-hidden="true"
+                className="absolute inset-y-0 w-px bg-gray-200 max-[900px]:hidden"
+                style={{ left: `${26 + i * 28}px` }}
+              />
+            ))}
             <div
-              className="location-name-cell"
-              style={{ paddingLeft: `${Math.max(0, node.depth - 1) * 20}px` }}
+              className="flex items-center gap-1.5 pl-[calc(var(--level)*28px)] max-[650px]:pl-[calc(var(--level)*14px)]"
+              style={{ '--level': node.depth - 1 } as CSSProperties}
             >
               {kids.length ? (
                 <button
                   type="button"
-                  className="location-toggle"
+                  className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-navy-800 focus-visible:outline-2 focus-visible:outline-navy-500 disabled:cursor-default"
                   aria-expanded={open}
                   aria-label={`${open ? 'Collapse' : 'Expand'} ${label}`}
                   disabled={query !== ''}
                   onClick={() => setExpandedOverride((prev) => ({ ...prev, [node.id]: !open }))}
                 >
-                  {open ? '▾' : '▸'}
+                  <svg
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    className={cx('size-4 transition-transform', open && 'rotate-90')}
+                    aria-hidden="true"
+                  >
+                    <path d="m7.5 5 5 5-5 5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
                 </button>
               ) : (
-                <span className="location-toggle-spacer" aria-hidden="true" />
+                <span className="w-7 shrink-0 max-[900px]:w-11 max-[650px]:hidden" aria-hidden="true" />
               )}
-              <button
-                type="button"
-                className={`location-node ${selectedId === node.id ? 'selected' : ''}`}
-                onClick={() => {
-                  setSelectedId(node.id);
-                }}
-              >
-                {label}
-              </button>
-              <span className="location-code mono">{node.code}</span>
-              {node.active ? null : <Badge value="INACTIVE" label="Inactive" />}
-              {kids.length ? (
-                <span className="muted small-text">
-                  {' '}
-                  · {kids.length} child{kids.length !== 1 ? 'ren' : ''}
+              <div className="min-w-0">
+                <button
+                  type="button"
+                  className={cx(
+                    'block cursor-pointer rounded text-left text-sm font-medium hover:text-navy-500 focus-visible:outline-2 focus-visible:outline-navy-500',
+                    node.active ? 'text-navy-700' : 'text-gray-500',
+                    selectedId === node.id && 'font-semibold',
+                  )}
+                  aria-pressed={selectedId === node.id}
+                  onClick={() => openAssets(node.id)}
+                >
+                  {label}
+                </button>
+                <span className="block text-xs text-gray-500">
+                  <span className="font-mono text-[11px]">{node.code}</span>
+                  {kids.length ? ` · ${kids.length} ${kids.length === 1 ? 'place' : 'places'} inside` : null}
                 </span>
-              ) : null}
+              </div>
+              {node.active ? null : <Badge value="INACTIVE" label="Inactive" />}
             </div>
           </td>
           <td>
             <Badge value={node.level} label={levelLabel(node.level)} />
           </td>
-          <td>{node.subtreeAssetCount}</td>
-          <td>{money(node.subtreePurchaseValue)}</td>
-          <td>{money(node.subtreeCurrentValue)}</td>
+          <td className="num">{node.subtreeAssetCount.toLocaleString('en-IN')}</td>
+          {showMoney ? (
+            <>
+              <td className="num">{money(node.subtreePurchaseValue)}</td>
+              <td className="num">{money(node.subtreeCurrentValue)}</td>
+            </>
+          ) : null}
           <td>
-            <div className="flex flex-wrap items-center gap-2 md:flex-nowrap">
+            <div className="flex flex-wrap items-center justify-end gap-2 md:flex-nowrap">
               <button
                 className={buttonClass('secondary', 'sm')}
                 type="button"
                 aria-label={`View assets at ${label}`}
-                onClick={() => {
-                  setSelectedId(node.id);
-                }}
+                onClick={() => openAssets(node.id)}
               >
-                View assets
+                <span className="max-[650px]:hidden">View assets</span>
+                <span className="min-[651px]:hidden">Assets</span>
               </button>
               {canManage ? (
                 <>
@@ -737,7 +800,7 @@ export function Locations() {
                     Edit
                   </button>
                   <button
-                    className={buttonClass('secondary', 'sm')}
+                    className={buttonClass('ghost', 'sm')}
                     type="button"
                     aria-label={`${node.active ? 'Deactivate' : 'Reactivate'} ${label}`}
                     onClick={() => {

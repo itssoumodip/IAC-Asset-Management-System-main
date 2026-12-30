@@ -351,6 +351,7 @@ export function ExportRecords({
   disabled = false,
   backgroundFilters,
   menuAlign = 'left',
+  template = false,
 }: {
   name: string;
   columns: TransferColumn[];
@@ -358,6 +359,8 @@ export function ExportRecords({
   disabled?: boolean;
   /** Which edge of the button the menu lines up with; "right" when the button sits at the right of the screen. */
   menuAlign?: 'left' | 'right';
+  /** The download is an empty file with the right columns, not records. */
+  template?: boolean;
   /** Filters applied to the list, sent with the background export request. */
   backgroundFilters?: Record<string, unknown>;
 }) {
@@ -412,7 +415,7 @@ export function ExportRecords({
           aria-controls={menuId}
           onClick={() => setOpen((value) => !value)}
         >
-          {busy ? 'Preparing…' : 'Export'}
+          {busy ? 'Preparing…' : template ? 'Download template' : 'Export'}
           <svg viewBox="0 0 16 16" className="ml-1.5 size-3.5" aria-hidden="true">
             <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" />
           </svg>
@@ -428,11 +431,15 @@ export function ExportRecords({
           >
             <button type="button" role="menuitem" className={item} onClick={() => void run('xlsx')}>
               Excel (.xlsx)
-              <span className="text-xs text-gray-500">The records matching this list</span>
+              <span className="text-xs text-gray-500">
+                {template ? 'An empty file with the right columns' : 'The records matching this list'}
+              </span>
             </button>
             <button type="button" role="menuitem" className={item} onClick={() => void run('csv')}>
               CSV (.csv)
-              <span className="text-xs text-gray-500">The same records, as plain text</span>
+              <span className="text-xs text-gray-500">
+                {template ? 'The same columns, as plain text' : 'The same records, as plain text'}
+              </span>
             </button>
             {background ? (
               <button
@@ -454,7 +461,7 @@ export function ExportRecords({
       </div>
       {busy ? (
         <span role="status" className="text-xs text-gray-500">
-          Preparing all matching records…
+          {template ? 'Preparing the file…' : 'Preparing all matching records…'}
         </span>
       ) : null}
       {background ? bg.status : null}
@@ -644,7 +651,7 @@ function BulkTransferPanel({ module, disabled = false }: { module: string; disab
   return (
     <details className="group m-0 space-y-4 rounded-xl border border-gray-200 bg-white px-4 py-3 open:pb-4">
       <summary className="m-0 flex min-h-0 cursor-pointer list-none items-center justify-between gap-3 p-0 text-sm font-medium text-navy-900 select-none [&::-webkit-details-marker]:hidden">
-        <span>Bulk import {definition.label}</span>
+        <span>Bulk import {definition.label.charAt(0).toLowerCase() + definition.label.slice(1)}</span>
         <svg
           viewBox="0 0 16 16"
           className="size-4 shrink-0 text-gray-400 transition-transform group-open:rotate-180"

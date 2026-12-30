@@ -5,7 +5,7 @@ import { formatInr } from '../admin-insights';
 import { api } from '../api';
 import { useSession } from '../session';
 import { BarList, Card, ColumnChart, DonutChart, EmptyChart, StatTile } from './charts';
-import { inrShort } from './OverviewDashboard';
+import { inrShort, openLink } from './OverviewDashboard';
 import { canViewSubscriptions, type SubscriptionSummary } from './Subscriptions';
 import { ErrorNotice, Loading, cx } from './ui';
 
@@ -42,11 +42,6 @@ export const subscriptionInsightsQuery = {
 const plain = (n: number) => n.toLocaleString('en-IN');
 const plural = (n: number, one: string) => `${plain(n)} ${one}${n === 1 ? '' : 's'}`;
 const monthName = (month: string) => new Date(`${month}T00:00:00`).toLocaleDateString('en-IN', { month: 'short' });
-const openLink = (to: string, label = 'Open') => (
-  <Link to={to} className="text-xs font-medium text-navy-700 no-underline hover:text-navy-500">
-    {label}
-  </Link>
-);
 
 /** Rows of a name, a line under it and a figure; the list form used by several cards here. */
 function Rows({ rows }: { rows: { key: string; title: string; note?: ReactNode; value: ReactNode; to?: string }[] }) {

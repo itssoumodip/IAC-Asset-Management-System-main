@@ -6,11 +6,13 @@ const timestamp = '2026-01-01T00:00:00.000Z';
 const assetId = '00000000-0000-4000-8000-000000000010';
 const assignedAssetId = '00000000-0000-4000-8000-000000000011';
 const retiredAssetId = '00000000-0000-4000-8000-000000000012';
+const readyAssetId = '00000000-0000-4000-8000-000000000013';
 const employeeId = '00000000-0000-4000-8000-000000000020';
 const currentEmployeeId = '00000000-0000-4000-8000-000000000021';
 const assetCode = 'IAC-IT-000010';
 const assignedAssetCode = 'IAC-IT-000011';
 const retiredAssetCode = 'IAC-IT-000012';
+const readyAssetCode = 'IAC-IT-000013';
 const session = {
   id: employeeId,
   email: 'synthetic.recipient@example.test',
@@ -117,6 +119,18 @@ async function mockApi(page: Page, { admin = true, empty = false, stale = false 
         currentAssignment: null as typeof currentAssignment | null,
         timeline: [],
       },
+      {
+        id: readyAssetId,
+        assetCode: readyAssetCode,
+        description: 'Synthetic prepared laptop',
+        category: 'IT Hardware',
+        assetType: 'Laptop',
+        status: 'Ready to Assign',
+        condition: 'Good',
+        version: 3,
+        currentAssignment: null as typeof currentAssignment | null,
+        timeline: [],
+      },
     ],
   };
   // Block all unrecognized API calls; no request can reach the running API or mail worker.
@@ -132,6 +146,7 @@ async function mockApi(page: Page, { admin = true, empty = false, stale = false 
           ? { ...session, displayName: 'Synthetic Admin', ...superAdmin }
           : session,
       );
+    if (method === 'GET' && path === '/api/v1/me/pending') return json({ items: [], total: 0 });
     if (method === 'GET' && path === '/api/v1/auth/csrf')
       return json({ csrfToken: 'synthetic-assignment-csrf' });
     if (method === 'GET' && path === '/api/v1/references')
@@ -140,6 +155,13 @@ async function mockApi(page: Page, { admin = true, empty = false, stale = false 
         locations: [],
         values: [
           { kind: 'STATUS', code: 'In Store', label: 'In Store', active: true, version: 1 },
+          {
+            kind: 'STATUS',
+            code: 'Ready to Assign',
+            label: 'Ready to Assign',
+            active: true,
+            version: 1,
+          },
           { kind: 'STATUS', code: 'Assigned', label: 'Assigned', active: true, version: 1 },
           { kind: 'STATUS', code: 'Disposed', label: 'Disposed', active: true, version: 1 },
           { kind: 'CATEGORY', code: 'IT Hardware', label: 'IT Hardware', active: true, version: 1 },
@@ -148,11 +170,12 @@ async function mockApi(page: Page, { admin = true, empty = false, stale = false 
     if (method === 'GET' && path === '/api/v1/transfers/definitions') return json({ items: [] });
     if (method === 'GET' && path === '/api/v1/assets') {
       state.assetQueries.push(url.searchParams);
-      const selectedStatus = url.searchParams.get('status');
+      // Like the API: several statuses are sent as one comma-separated value.
+      const statuses = url.searchParams.get('status')?.split(',');
       return json({
         items: empty
           ? []
-          : state.assets.filter((asset) => !selectedStatus || asset.status === selectedStatus),
+          : state.assets.filter((asset) => !statuses || statuses.includes(asset.status)),
         nextCursor: null,
       });
     }
@@ -230,8 +253,10 @@ test('Admin can discover assignment from the catalog, choose an In Store asset, 
   await expect(page.getByRole('heading', { name: 'Assign an asset', exact: true })).toBeVisible();
   await expect(page.getByLabel('Status', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: new RegExp(assetCode) })).toBeVisible();
+  await expect(page.getByRole('link', { name: new RegExp(readyAssetCode) })).toBeVisible();
   await expect(page.getByText(assignedAssetCode, { exact: true })).toHaveCount(0);
-  expect(state.assetQueries.at(-1)?.get('status')).toBe('In Store');
+  await expect(page.getByText(retiredAssetCode, { exact: true })).toHaveCount(0);
+  expect(state.assetQueries.at(-1)?.get('status')).toBe('In Store,Ready to Assign');
   await page.getByRole('link', { name: new RegExp(assetCode) }).click();
   await expect(page).toHaveURL(new RegExp(`/assets/${assetId}/assign$`));
   const recipient = page.getByRole('combobox', { name: 'Assign to', exact: true });
@@ -329,8 +354,8 @@ test('Empty assignment chooser explains inventory prerequisites without offering
   await expect(
     page.getByRole('link', { name: 'Import review', exact: true }).last(),
   ).toHaveAttribute('href', '/admin/imports');
-  await expect(page.getByRole('link', { name: /^Assign IAC-/ })).toHaveCount(0);
-  expect(state.assetQueries[0]?.get('status')).toBe('In Store');
+  await expect(page.getByRole('link', { name: /IAC-IT-/ })).toHaveCount(0);
+  expect(state.assetQueries[0]?.get('status')).toBe('In Store,Ready to Assign');
   expect(state.writes).toEqual([]);
   expect(state.unexpected).toEqual([]);
 });
@@ -378,7 +403,7 @@ test('A recipient who loses portal eligibility during review cannot be submitted
   await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
   await page.clock.runFor(100);
   await expect.poll(() => state.userReads).toBeGreaterThan(priorReads);
-  await expect(recipient.getByRole('option', { name: /Synthetic Recipient/ })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: /Synthetic Recipient/ })).toHaveCount(0);
   await expect(confirm).toBeDisabled();
   expect(state.writes).toEqual([]);
   expect(state.unexpected).toEqual([]);

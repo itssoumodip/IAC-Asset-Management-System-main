@@ -71,7 +71,7 @@ export function AccessLayout({ children }: PropsWithChildren) {
         <div className="access-sheet overscroll-contain sm:-ml-4 max-sm:px-5 max-sm:pt-6 max-sm:pb-4">
           <Link to="/login" className="access-brand max-sm:mb-4 max-sm:gap-0.5">
             <img
-              className="access-logo max-sm:mb-1 max-sm:h-11 max-sm:w-11"
+              className="access-logo max-sm:mb-1 max-sm:h-[44px] max-sm:w-[44px]"
               src="/image.png"
               alt=""
               width={64}
@@ -173,7 +173,7 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
       } else {
         if (!token)
           throw new Error(
-            'This link has no token. Open the original email link, or request a new one.',
+            'This link is not complete. Open the link from your email again, or ask for a new one.',
           );
         const path =
           mode === 'verify'
@@ -341,19 +341,19 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
             </button>
             {isTokenMode && !token ? (
               <p className="muted">
-                Open the complete link from your email. Tokens are removed from the address bar for
-                privacy.
+                This page works only from the link in your email. Open that email again and tap the
+                link.
               </p>
             ) : null}
           </form>
         ) : null}
         {/* Phones: both links on one line instead of stacked. */}
-        <div className="auth-links max-sm:mt-3 max-sm:flex-nowrap max-sm:justify-between max-sm:text-xs">
+        <div className="auth-links max-[650px]:mt-1 max-[650px]:flex-nowrap max-[650px]:items-center max-[650px]:justify-between max-[650px]:text-xs max-[650px]:[&>a]:inline-flex max-[650px]:[&>a]:min-h-[44px] max-[650px]:[&>a]:items-center">
           {challenge ? (
             <>
               <button
                 type="button"
-                className="!min-h-0 border-0 bg-transparent p-0 text-[length:inherit] font-[inherit] text-navy-700 hover:bg-transparent hover:text-navy-500"
+                className="min-[651px]:!min-h-0 border-0 bg-transparent p-0 text-[length:inherit] font-[inherit] text-navy-700 hover:bg-transparent hover:text-navy-500"
                 onClick={() => {
                   setRecovery(!recovery);
                   setFields({ ...fields, code: '' });
@@ -364,7 +364,7 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
               </button>
               <button
                 type="button"
-                className="!min-h-0 border-0 bg-transparent p-0 text-[length:inherit] font-[inherit] text-navy-700 hover:bg-transparent hover:text-navy-500"
+                className="min-[651px]:!min-h-0 border-0 bg-transparent p-0 text-[length:inherit] font-[inherit] text-navy-700 hover:bg-transparent hover:text-navy-500"
                 onClick={() => {
                   setChallenge('');
                   setRecovery(false);
@@ -389,7 +389,7 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
           )}
         </div>
         {mode === 'login' && !challenge ? (
-          <div className="auth-note max-sm:mt-3 max-sm:pt-3 max-sm:text-xs">
+          <div className="auth-note max-[650px]:mt-1 max-[650px]:pt-3 max-[650px]:text-xs">
             Admin and IT accounts use two-step verification.
           </div>
         ) : null}

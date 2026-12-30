@@ -225,7 +225,12 @@ export function AssetPhoto({ asset, manage }: { asset: Asset; manage: boolean })
         <>
           {/* Viewer: the whole picture, never cropped, on a calm background. */}
           <figure className="m-0">
-            <div className="relative flex h-72 items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-gray-50 sm:h-96">
+            <div
+              className={cx(
+                'relative flex items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-gray-50',
+                current ? 'h-72 sm:h-96' : 'h-28',
+              )}
+            >
               {current ? (
                 <img
                   src={current.dataUrl}
@@ -233,11 +238,11 @@ export function AssetPhoto({ asset, manage }: { asset: Asset; manage: boolean })
                   className="max-h-full max-w-full object-contain"
                 />
               ) : laptop ? (
-                <div className="w-64 opacity-80">
+                <div className="w-32 opacity-80">
                   <GenericLaptop />
                 </div>
               ) : (
-                <span className="text-sm text-gray-400">No pictures of this asset yet</span>
+                <span className="text-sm text-gray-500">No pictures of this asset yet</span>
               )}
               {shots.length > 1 ? (
                 <>
@@ -245,7 +250,7 @@ export function AssetPhoto({ asset, manage }: { asset: Asset; manage: boolean })
                     type="button"
                     onClick={() => step(-1)}
                     aria-label="Previous picture"
-                    className="absolute top-1/2 left-3 flex size-9 -translate-y-1/2 items-center justify-center rounded-full border border-gray-200 bg-white/90 text-gray-700 shadow-sm hover:bg-white"
+                    className="absolute top-1/2 left-3 flex size-11 -translate-y-1/2 items-center justify-center rounded-full border border-gray-200 bg-white/90 text-gray-700 shadow-sm hover:bg-white"
                   >
                     ‹
                   </button>
@@ -253,7 +258,7 @@ export function AssetPhoto({ asset, manage }: { asset: Asset; manage: boolean })
                     type="button"
                     onClick={() => step(1)}
                     aria-label="Next picture"
-                    className="absolute top-1/2 right-3 flex size-9 -translate-y-1/2 items-center justify-center rounded-full border border-gray-200 bg-white/90 text-gray-700 shadow-sm hover:bg-white"
+                    className="absolute top-1/2 right-3 flex size-11 -translate-y-1/2 items-center justify-center rounded-full border border-gray-200 bg-white/90 text-gray-700 shadow-sm hover:bg-white"
                   >
                     ›
                   </button>
@@ -284,7 +289,7 @@ export function AssetPhoto({ asset, manage }: { asset: Asset; manage: boolean })
                   {manage && current.extraId ? (
                     <button
                       type="button"
-                      className="rounded-md px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+                      className="rounded-lg px-3 text-xs font-medium text-red-700 transition-colors hover:bg-red-50"
                       onClick={() => {
                         setRemoving(current);
                         setRemoveReason('');
@@ -351,12 +356,12 @@ export function AssetPhoto({ asset, manage }: { asset: Asset; manage: boolean })
 
           {/* One form for every picture: main photo or one side. */}
           {manage && !adding ? (
-            <div className="mt-4 border-t border-gray-100 pt-4">
+            <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-gray-100 pt-4">
               <button type="button" className={cx(buttonClass('secondary'), 'gap-2')} onClick={() => setAdding(true)}>
                 <CameraIcon />
                 Add picture
               </button>
-              <span className="ml-3 text-xs text-gray-500">
+              <span className="text-xs text-gray-500">
                 Main photo plus up to {max} more (front, back, screen, serial label…) · {extraCount} of {max} added
               </span>
             </div>

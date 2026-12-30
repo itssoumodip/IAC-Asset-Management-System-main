@@ -238,10 +238,10 @@ function RequestForm({
               {found.slice(0, SHOWN).map((item) => {
                 const added = inCart(item.assetTypeCode);
                 return (
-                  <li key={item.assetTypeCode} className="flex items-center gap-3 px-3 py-2.5">
+                  <li key={item.assetTypeCode} className="flex items-center gap-3 px-3 py-1.5">
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium break-words text-gray-900">{item.assetTypeCode}</p>
-                      <p className="text-xs break-words text-gray-500">
+                      <p className="m-0 text-sm font-medium break-words text-gray-900">{item.assetTypeCode}</p>
+                      <p className="m-0 text-xs break-words text-gray-500">
                         {item.categoryCode}
                         {item.teamName ? ` · ${item.teamName} team` : ''}
                       </p>
@@ -429,7 +429,7 @@ function RequestCards({
   onOpen: (id: string) => void;
 }) {
   const { user } = useSession();
-  if (!list?.items.length) return <Panel>{empty}</Panel>;
+  if (!list?.items.length) return <>{empty}</>;
   return (
     <ul className="flex flex-col gap-3">
       {list.items.map((r) => (
@@ -548,7 +548,7 @@ function AllRequests({ onOpen, admin }: { onOpen: (id: string) => void; admin: b
             <StatTile label="Needs an admin" value={n.held} detail={n.held ? 'Nobody can approve yet' : 'All clear'} />
           </>
         ) : null}
-        <StatTile label="With the team" value={n.fulfilment} detail={`Approved by ${title}`} />
+        <StatTile label="With the team" value={n.fulfilment} detail={n.fulfilment ? 'To hand over' : 'All clear'} />
         <StatTile label="Completed" value={n.completedRecent} detail="Last 30 days" />
       </div>
       {!admin ? <p className="-mt-3 text-xs text-gray-500">Requests appear here once the {title} has approved them.</p> : null}
@@ -620,8 +620,8 @@ function History({ events }: { events: RequestEvent[] }) {
             {e.actor ? (
               <Avatar userId={e.actor.id} name={e.actor.name} hasPhoto={e.actor.hasPhoto} size={24} />
             ) : (
-              <span className="grid size-6 place-items-center rounded-full bg-gray-100 text-[10px] font-semibold text-gray-500" aria-hidden="true">
-                SYS
+              <span className="grid size-6 place-items-center rounded-full bg-gray-100" aria-hidden="true">
+                <span className="size-2 rounded-full bg-gray-400" />
               </span>
             )}
           </span>
@@ -1225,7 +1225,7 @@ function TeamRequests({ onOpen, part }: { onOpen: (id: string) => void; part: 'd
                       Approve
                     </button>
                     <button type="button" className={buttonClass('secondary', 'sm')} disabled={act.isPending} onClick={() => void decide(line, 'REJECT')}>
-                      Reject
+                      Decline
                     </button>
                   </>
                 ),
@@ -1351,7 +1351,7 @@ function ApprovalSettingsForm({ current, onShowHeld }: { current: RequestSetting
                 : 'Turn on “Request reaches the approver (step 2)” on the Emails page so the approver is told about each request.'}
             </p>
           </div>
-          <Link to="/admin/emails" className={buttonClass('secondary', 'sm')}>
+          <Link to="/admin/emails" className={cx(buttonClass('secondary', 'sm'), 'max-[650px]:min-h-[44px]')}>
             Open Emails
           </Link>
         </div>

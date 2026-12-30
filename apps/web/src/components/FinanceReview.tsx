@@ -7,7 +7,7 @@ import { useAction, usePages } from '../hooks';
 import { can, useSession } from '../session';
 import type { Asset, FinanceComment, FinanceQueueItem, InvoiceMeta, ProposedField } from '../types';
 import { useReferences } from './References';
-import { BarList, Card, PairedColumnChart, StatTile } from './charts';
+import { BarList, Card, FoldedCharts, PairedColumnChart, StatTile } from './charts';
 import {
   Badge,
   Empty,
@@ -24,9 +24,11 @@ import {
   inputClass,
   formStackClass,
   Select,
+  tableClass,
+  tableWrapClass,
   cx,
 } from './ui';
-import { MissingSubscriptionInvoices, SubscriptionInvoiceQueue } from './SubscriptionInvoices';
+import { MissingSubscriptionInvoices, SubscriptionInvoiceCounts, SubscriptionInvoiceQueue } from './SubscriptionInvoices';
 import { AssetPicture } from './AssetPicture';
 
 import {
@@ -46,8 +48,8 @@ export function FinanceBadge({
   asset: Pick<Asset, 'financeStatus' | 'financeRejectionReason'>;
 }) {
   if (asset.financeStatus === 'REJECTED')
-    return <Badge value="REJECTED" label={`Rejected: ${asset.financeRejectionReason ?? ''}`} />;
-  if (asset.financeStatus === 'PENDING') return <Badge value="PENDING" label="Pending Finance" />;
+    return <Badge value="REJECTED" label={asset.financeRejectionReason ? `Sent back: ${asset.financeRejectionReason}` : 'Sent back'} />;
+  if (asset.financeStatus === 'PENDING') return <Badge value="PENDING" label="Waiting for review" />;
   if (asset.financeStatus === 'APPROVED') return <Badge value="ACTIVE" label="Finance approved" />;
   return null;
 }
@@ -130,7 +132,7 @@ export function FinanceStatusPanel({ asset }: { asset: Asset }) {
           </p>
           {mayUpload ? (
             <div className="mt-2 flex flex-wrap gap-2">
-              <Link className={buttonClass('secondary', 'sm')} to={editInvoiceHref}>
+              <Link className={cx(buttonClass('secondary', 'sm'), 'max-[650px]:min-h-[44px]')} to={editInvoiceHref}>
                 Attach corrected invoice
               </Link>
               <button
@@ -463,7 +465,7 @@ function ReviewForm({
       ) : null}
       {rejecting ? (
         <>
-          <Field label="Reason for rejection" htmlFor="fin-reject-reason">
+          <Field label="What needs fixing?" htmlFor="fin-reject-reason">
             <textarea
               id="fin-reject-reason"
               required
@@ -506,7 +508,7 @@ function ReviewForm({
               className={buttonClass('secondary')}
               onClick={() => setRejecting(true)}
             >
-              Reject…
+              Send back…
             </button>
           </div>
         </>
@@ -558,7 +560,7 @@ function ReviewPane({ item, onDone }: { item: FinanceQueueItem; onDone: () => vo
         {invoice ? (
           <InvoicePreview invoice={invoice} height="max(22rem, calc(100vh - 15rem))" />
         ) : (
-          <Empty title="No invoice uploaded">
+          <Empty compact title="No invoice uploaded">
             Ask the owning team to upload the invoice, or enter the values by hand.
           </Empty>
         )}
@@ -567,15 +569,17 @@ function ReviewPane({ item, onDone }: { item: FinanceQueueItem; onDone: () => vo
         title={`${asset.data.assetCode} · ${asset.data.description}`}
         className="xl:sticky xl:top-20"
       >
-        <FinanceConversation
-          assetId={asset.data.id}
-          teamId={asset.data.owningTeamId ?? undefined}
-        />
+        <div className="mb-5">
+          <FinanceConversation
+            assetId={asset.data.id}
+            teamId={asset.data.owningTeamId ?? undefined}
+          />
+        </div>
         {asset.data.financeStatus === 'REJECTED' ? (
           <div className={noticeClass('warning')}>
-            <p>Rejected: {asset.data.financeRejectionReason}</p>
+            <p>Sent back: {asset.data.financeRejectionReason}</p>
             <p className="mt-2 text-sm">
-              When the team uploads a corrected invoice, this asset returns to Pending Finance and
+              When the team uploads a corrected invoice, this asset returns to the queue and
               the newest attachment appears here.
             </p>
           </div>
@@ -636,7 +640,7 @@ interface FinanceSummary {
 
 const waitText = (d: number | null) => (d == null ? '—' : d < 1 ? 'Under a day' : `${Math.round(d)} day${Math.round(d) === 1 ? '' : 's'}`);
 
-/** Numbers and charts above the queue; the three status tiles switch the queue below. */
+/** Numbers above the queue (the three status tiles switch the queue below) and the folded charts. */
 function FinanceSnapshot({
   status,
   onStatus,
@@ -679,8 +683,8 @@ function FinanceSnapshot({
     { label: 'Invoice still being read', value: s.blockers.readingInvoice },
   ];
   return (
-    <div className="mb-6 flex flex-col gap-6">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+    <>
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {pick('PENDING')}
         {pick('REJECTED')}
         {pick('APPROVED')}
@@ -692,6 +696,7 @@ function FinanceSnapshot({
         />
         <StatTile label="Approved this year" value={formatInr(s.approvedValueThisYear)} detail="Purchases since 1 April" />
       </div>
+      <FoldedCharts storageKey="finance-review-charts" aside={<SubscriptionInvoiceCounts />}>
       <div className="grid gap-6 lg:grid-cols-3">
         <Card title="Approved and sent back, last 12 weeks">
           <PairedColumnChart
@@ -719,6 +724,88 @@ function FinanceSnapshot({
           />
         </Card>
       </div>
+      </FoldedCharts>
+    </>
+  );
+}
+
+const dash = <span className="text-gray-400">—</span>;
+/** Details Finance still has to fill in, besides the invoice (which has its own column). */
+function missingDetails(item: FinanceQueueItem) {
+  const names = [
+    item.purchaseCost == null && 'cost',
+    !item.supplier && 'supplier',
+    !item.invoiceNumber && 'invoice number',
+    !item.purchaseDate && 'purchase date',
+  ].filter(Boolean);
+  return names.join(', ').replace(/^./, (letter) => letter.toUpperCase());
+}
+
+/** The assets to review, one line each: what it is, its value and what is missing. */
+function QueueTable({ items, onOpen }: { items: FinanceQueueItem[]; onOpen: (item: FinanceQueueItem) => void }) {
+  return (
+    <div className={tableWrapClass}>
+      <table className={tableClass}>
+        <thead>
+          <tr>
+            <th>Asset</th>
+            <th>Team</th>
+            <th>Supplier</th>
+            <th className="text-right">Value</th>
+            <th>Invoice</th>
+            <th>Also missing</th>
+            <th>
+              <span className="sr-only">Actions</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => (
+            <tr
+              key={item.id}
+              className="cursor-pointer"
+              onClick={() => {
+                if (!window.getSelection()?.toString()) onOpen(item);
+              }}
+            >
+              <td>
+                <span className="flex items-center gap-3">
+                  <AssetPicture assetId={item.id} size={36} />
+                  <span className="min-w-0">
+                    <span className="block font-medium text-navy-700">{item.assetCode}</span>
+                    <span className="line-clamp-2 max-w-80 text-xs whitespace-normal text-gray-600">{item.description}</span>
+                    {item.financeStatus === 'REJECTED' && item.financeRejectionReason ? (
+                      <span className="mt-0.5 line-clamp-2 max-w-80 text-xs whitespace-normal text-red-700">
+                        Sent back: {item.financeRejectionReason}
+                      </span>
+                    ) : null}
+                  </span>
+                </span>
+              </td>
+              <td>{item.teamCode}</td>
+              <td>{item.supplier || dash}</td>
+              <td className="text-right">{item.purchaseCost == null ? dash : formatInr(Number(item.purchaseCost))}</td>
+              <td className={item.invoiceState === null ? 'text-gray-500!' : undefined}>
+                {item.invoiceState === null ? 'No invoice' : invoiceStateLabel(item.invoiceState)}
+              </td>
+              <td>{missingDetails(item) || dash}</td>
+              <td className="text-right">
+                <button
+                  type="button"
+                  className={buttonClass('secondary', 'sm')}
+                  aria-label={`${item.financeStatus === 'APPROVED' ? 'Open' : 'Review'} ${item.assetCode}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onOpen(item);
+                  }}
+                >
+                  {item.financeStatus === 'APPROVED' ? 'Open' : 'Review'}
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -752,16 +839,10 @@ export function FinanceReview() {
           }}
         />
       )}
-      {/* Subscription invoices the IT team attached, waiting for approval. */}
-      {selected ? null : (
-        <div className="mb-6 grid gap-6 xl:grid-cols-2">
-          <SubscriptionInvoiceQueue />
-          <MissingSubscriptionInvoices />
-        </div>
-      )}
-      <div className="mb-5 grid gap-3 sm:grid-cols-[12rem_14rem_1fr]">
+      <div className="mb-4 grid grid-cols-2 gap-3 max-[650px]:[&>input]:col-span-2 sm:grid-cols-[12rem_14rem_1fr]">
         <Select
           label=""
+          ariaLabel="Status"
           htmlFor="finance-status-filter"
           value={status}
           onChange={(value) => {
@@ -769,13 +850,14 @@ export function FinanceReview() {
             setSelected(undefined);
           }}
           options={[
-            { value: 'PENDING', label: 'Pending Finance' },
-            { value: 'REJECTED', label: 'Rejected' },
+            { value: 'PENDING', label: 'Waiting for review' },
+            { value: 'REJECTED', label: 'Sent back' },
             { value: 'APPROVED', label: 'Approved' },
           ]}
         />
         <Select
           label=""
+          ariaLabel="Team"
           htmlFor="finance-team-filter"
           value={teamId}
           onChange={setTeamId}
@@ -849,35 +931,16 @@ export function FinanceReview() {
           {queue.isPending ? (
             <Loading />
           ) : items.length ? (
-            <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {items.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    className="flex h-full w-full flex-col gap-0.5 rounded-lg border border-gray-200 bg-white px-4 py-3 text-left text-sm transition-colors hover:border-navy-300 hover:bg-navy-50/40"
-                    onClick={() => setSelected(item)}
-                  >
-                    <span className="mb-1 flex items-center gap-3">
-                      <AssetPicture assetId={item.id} size={36} />
-                      <strong className="font-medium text-navy-700">{item.assetCode}</strong>
-                    </span>
-                    <span className="line-clamp-2 text-gray-700">{item.description}</span>
-                    <small className="mt-1 text-xs text-gray-500">
-                      {item.teamCode} ·{' '}
-                      {item.invoiceState === null
-                        ? 'No invoice'
-                        : item.invoiceState === 'PENDING'
-                          ? 'Reading invoice…'
-                          : item.invoiceState === 'DONE'
-                            ? 'Fields proposed'
-                            : 'Manual entry'}
-                    </small>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <QueueTable
+              items={items}
+              onOpen={(item) => {
+                setSelected(item);
+                // The review starts at the top, wherever in the list the row was.
+                window.scrollTo(0, 0);
+              }}
+            />
           ) : (
-            <Empty title="Nothing to review">No assets match this filter.</Empty>
+            <Empty compact title="Nothing to review">No assets match this filter.</Empty>
           )}
           <LoadMore
             available={queue.hasNextPage}
@@ -885,6 +948,13 @@ export function FinanceReview() {
             onClick={() => void queue.fetchNextPage()}
           />
         </Panel>
+      )}
+      {/* Subscription invoices the IT team attached, waiting for approval. */}
+      {selected ? null : (
+        <div id="subscription-invoices" className="mt-6 grid scroll-mt-20 items-start gap-6 xl:grid-cols-2">
+          <SubscriptionInvoiceQueue />
+          <MissingSubscriptionInvoices />
+        </div>
       )}
     </>
   );

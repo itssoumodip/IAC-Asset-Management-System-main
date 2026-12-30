@@ -3,6 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { cx } from './ui';
 
+/** Shown on the asset pages for a value that is not recorded. */
+export const noValue = <span className="text-gray-400">—</span>;
+
 /**
  * The asset's main photo, for any table or list that shows an asset. Loads only when it scrolls
  * into view (long tables do not fire every request at once) and is cached per asset, so the same

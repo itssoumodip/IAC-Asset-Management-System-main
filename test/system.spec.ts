@@ -239,8 +239,8 @@ await page.goto('/tickets/new');
   await page.screenshot({ path: 'test-results/employee-ticket-desktop.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/dashboard');
-  await expect(page.locator('.metric strong').first()).toHaveText('1');
-  await expect(page.locator('.loading')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /^With you/ }).locator('strong')).toHaveText('1');
+  await expect(page.locator('main').getByText(/^Loading/)).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: 'test-results/employee-dashboard-mobile.png', fullPage: true });
 });
@@ -268,28 +268,32 @@ test('Admin creates and assigns an asset and handles a ticket through the UI', a
   const page = await context.newPage();
 await page.goto('/assets/new');
   await page.getByLabel('Description', { exact: true }).fill(`Admin UI laptop ${suffix}`);
+  // Categories are offered only once the owning team is chosen.
+  await page.getByLabel('Owning team', { exact: true }).click();
+  await page.getByRole('option', { name: /\(IT\)$/ }).click();
   await page.getByLabel('Category', { exact: true }).click();
   await page.getByRole('option', { name: 'IT Hardware' }).first().click();
   await page.getByLabel('Asset type', { exact: true }).click();
-  await page.locator('#assetType ~ ul').getByRole('option', { name: 'Laptop' }).first().click();
+  await page.getByRole('option', { name: 'Laptop', exact: true }).click();
   await page.getByLabel('Ownership type', { exact: true }).click();
-  await page.locator('#ownershipType ~ ul').getByRole('option', { name: 'Owned' }).first().click();
+  await page.getByRole('option', { name: 'Owned', exact: true }).click();
   await page.getByLabel('Condition', { exact: true }).click();
-  await page.locator('#condition ~ ul').getByRole('option', { name: 'Good' }).first().click();
+  await page.getByRole('option', { name: 'Good', exact: true }).click();
   await page.getByLabel('Risk level', { exact: true }).click();
-  await page.locator('#riskLevel ~ ul').getByRole('option', { name: 'Low' }).first().click();
+  await page.getByRole('option', { name: 'Low', exact: true }).click();
   await page.getByRole('button', { name: 'Create asset', exact: true }).click();
   await expect(page).toHaveURL(/assets\/[a-f0-9-]+/);
   await expect(
     page.getByRole('heading', { name: `Admin UI laptop ${suffix}`, exact: true }),
   ).toBeVisible();
 await page.getByRole('link', { name: 'Assign asset', exact: true }).click();
-  const empSelect = page.getByLabel('Approved employee');
-  await empSelect.click();
-  await page.getByRole('option', { name: /Test employee/ }).first().click();
+  const recipient = page.getByRole('combobox', { name: 'Assign to', exact: true });
+  await recipient.click();
+  await recipient.fill(emails.employee);
+  await page.getByRole('option', { name: /Test employee/ }).click();
   await page.getByRole('button', { name: 'Confirm assignment', exact: true }).click();
   await expect(page).toHaveURL(/assets\/[a-f0-9-]+/);
-  await expect(page.getByText('pending', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Assignment awaiting confirmation', { exact: true }).first()).toBeVisible();
   const t = await write(employee, csrfEmployee, '/tickets', {
     subject: `Admin UI request ${suffix}`,
     description: 'Synthetic test public reply and completion',
@@ -311,7 +315,8 @@ await page.getByRole('link', { name: 'Assign asset', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm completion', exact: true }).click();
   await expect(page.getByText('Completed', { exact: true }).first()).toBeVisible();
   await page.goto('/dashboard');
-  await expect(page.locator('.loading')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Overview', exact: true, level: 1 })).toBeVisible();
+  await expect(page.locator('main').getByText(/^Loading/)).toHaveCount(0);
   await page.screenshot({ path: 'test-results/admin-dashboard-desktop.png', fullPage: true });
   await context.close();
 });

@@ -9,7 +9,7 @@ import { catalogHref } from '../catalog-return';
 import { useQuery } from '@tanstack/react-query';
 import { api, ApiError } from '../api';
 import { useAction } from '../hooks';
-import { can, useSession } from '../session';
+import { can, insurerOnly, useSession } from '../session';
 import type { Asset } from '../types';
 import { formatInr } from '../admin-insights';
 import {
@@ -40,10 +40,21 @@ import {
 import { FormTransfer } from './DataTransfer';
 import { FinanceStatusPanel } from './FinanceReview';
 import { AssetPhoto } from './AssetPhoto';
+import { noValue } from './AssetPicture';
 import { SplitPanel } from './SplitItems';
 import { canSplit } from '../split-items';
 
+/** Label and value side by side, one fact per line. */
+const factsClass =
+  'm-0 grid grid-cols-[minmax(6.5rem,11rem)_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm [&_dd]:m-0 [&_dd]:wrap-anywhere [&_dd]:text-gray-800 [&_dt]:text-gray-500';
+
+/** A kit link leads from one asset to another: start clean, so no open form acts on the asset before it. */
 export function AssetDetailZoho() {
+  const { id } = useParams();
+  return <AssetDetailPage key={id} />;
+}
+
+function AssetDetailPage() {
   const { id } = useParams();
   const { user } = useSession();
   const manage = can(user, 'asset.view_all');
@@ -59,6 +70,7 @@ export function AssetDetailZoho() {
   const [decision, setDecision] = useState('');
   const [reason, setReason] = useState('');
   const [returning, setReturning] = useState(false);
+  const [removeBlocked, setRemoveBlocked] = useState(false);
   const [params, setParams] = useSearchParams();
   const splitting = params.get('split') === '1';
   const setSplitting = (open: boolean) => setParams(open ? { split: '1' } : {}, { replace: true });
@@ -111,6 +123,8 @@ export function AssetDetailZoho() {
     !asset.kitParent &&
     (canTransfer(asset) || canAssign(asset));
   const assignment = asset.currentAssignment;
+  // The server sends an insurer "no holder" for held assets too, so never claim that nobody holds it.
+  const holderHidden = insurerOnly(user) && !assignment;
   // The admin asset timeline includes closed assignments and register notes, including
   // names that could not be linked to a portal user during import.
   const previousHolderHistory = (asset.timeline ?? []).filter((item) =>
@@ -119,9 +133,10 @@ export function AssetDetailZoho() {
   const own = assignment?.userId === user?.id;
   const department = refs.data?.departments.find((value) => value.id === asset.departmentId)?.name;
   const loc = refs.data?.locations.find((value) => value.id === asset.locationId);
-  const locationPath = loc
-    ? [loc.site, loc.building, loc.floor, loc.room].filter(Boolean).join(' › ')
-    : null;
+  const locationPath = loc ? locationLabel(loc) : null;
+  const known = (kind: string, code: string | null | undefined) =>
+    code ? referenceLabel(refs.data, kind, code) : noValue;
+  const dated = (value: string | null | undefined) => (value ? displayDate(value) : noValue);
 
   async function acknowledge(event: FormEvent) {
     event.preventDefault();
@@ -185,7 +200,8 @@ export function AssetDetailZoho() {
       <header className="zoho-header max-[650px]:p-4">
         <div className="zoho-header-main">
           <div className="zoho-header-id">{asset.assetCode}</div>
-          <h1 className="zoho-header-name max-[650px]:text-xl">{asset.description}</h1>
+          {/* Same look as PageTitle. */}
+          <h1 className="m-0 text-2xl font-semibold tracking-tight wrap-anywhere text-navy-900 max-[650px]:text-xl">{asset.description}</h1>
           <p className="zoho-header-sub">
             {referenceLabel(refs.data, 'CATEGORY', asset.category)} ·{' '}
             {referenceLabel(refs.data, 'ASSET_TYPE', asset.assetType)}
@@ -200,7 +216,7 @@ export function AssetDetailZoho() {
             ) : null}
           </div>
         </div>
-        <div className="zoho-header-actions max-[650px]:grid max-[650px]:grid-cols-2 max-[650px]:gap-2">
+        <div className="zoho-header-actions empty:hidden max-[900px]:flex-row max-[900px]:[&>*]:w-auto max-[650px]:grid max-[650px]:grid-cols-2 max-[650px]:gap-2 max-[650px]:[&>*]:h-11">
           {manage && mayEdit ? (
             <Link className={buttonClass('secondary')} to={`/assets/${id}/edit`} state={{ from: `/assets/${id}` }}>
               Edit
@@ -247,16 +263,25 @@ export function AssetDetailZoho() {
           {superAdmin && !removedAt ? (
             <button
               type="button"
-              className={cx(buttonClass('ghost'), 'text-red-700 hover:bg-red-50')}
-              disabled={action.isPending || !!asset.currentAssignment}
-              title={asset.currentAssignment ? 'Record its return first' : 'Hide this asset; history is kept'}
-              onClick={() => void changeRegister('remove')}
+              className={cx(buttonClass('ghost'), 'min-[651px]:ml-auto max-[650px]:col-span-2 hover:bg-red-50 hover:text-red-700')}
+              disabled={action.isPending}
+              title={assignment ? 'Return it to store first' : 'Hide this asset; history is kept'}
+              onClick={() => (assignment ? setRemoveBlocked(true) : void changeRegister('remove'))}
             >
               Remove from register
             </button>
           ) : null}
         </div>
       </header>
+      {removeBlocked && assignment ? (
+        <div className={noticeClass('warning')} role="status">
+          {!canTransfer(asset)
+            ? `This asset is marked ${asset.status} but still has a holder on record, so it cannot be removed here.`
+            : asset.kitParent
+            ? 'Someone holds this asset as part of a kit. Return the kit to store first, then remove this asset from the register.'
+            : 'Someone holds this asset. Use “Return to store” first, then remove it from the register.'}
+        </div>
+      ) : null}
       {removedAt ? (
         <div className={cx(noticeClass('warning'), 'flex flex-wrap items-center gap-3')} role="status">
           <span className="min-w-0 flex-1">
@@ -288,13 +313,178 @@ export function AssetDetailZoho() {
           correction.
         </div>
       ) : null}
+      {own && assignment?.acknowledgement === 'PENDING' ? (
+        <div className={noticeClass('warning')}>
+          <strong>This asset needs your confirmation</strong>
+          <p>
+            Check the serial number, description and condition against the item you received. If
+            something is wrong, tell us here. The asset stays in your name until the team follows up.
+          </p>
+          <div className={actionsClass}>
+            <button
+              type="button"
+              className={buttonClass()}
+              onClick={() => {
+                setDecision('ACCEPTED');
+                setReason('');
+                setCustodySnapshot(
+                  assignment ? { id: assignment.id, version: assignment.version } : undefined,
+                );
+              }}
+            >
+              Details are correct
+            </button>
+            <button
+              type="button"
+              className={buttonClass('secondary')}
+              onClick={() => {
+                setDecision('DISPUTED');
+                setReason('');
+                setCustodySnapshot(
+                  assignment ? { id: assignment.id, version: assignment.version } : undefined,
+                );
+              }}
+            >
+              Something’s wrong
+            </button>
+          </div>
+          {decision ? (
+            <form className="inline-form" onSubmit={acknowledge}>
+              {decision === 'DISPUTED' ? (
+                <div className="mb-4 empty:hidden">
+                <FormTransfer
+                  formId="asset-discrepancy"
+                  fields={[{ key: 'reason', label: 'What is wrong', required: true }]}
+                  values={{ reason }}
+                  disabled={action.isPending}
+                  onImport={(data) => {
+                    if (typeof data.reason === 'string') setReason(data.reason);
+                  }}
+                  description="Load your description from a file. It is not sent until you press Send report."
+                />
+                </div>
+              ) : null}
+              {decision === 'DISPUTED' ? (
+                <Field label="What is wrong?" htmlFor="dispute-reason">
+                  <textarea
+                    id="dispute-reason"
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                    required
+                    maxLength={5000}
+                  />
+                </Field>
+              ) : (
+                <p>Confirm that these asset details match the equipment you received.</p>
+              )}
+              <button
+                className={buttonClass()}
+                disabled={action.isPending || (decision === 'DISPUTED' && !reason.trim())}
+              >
+                {action.isPending
+                  ? 'Saving...'
+                  : decision === 'DISPUTED'
+                    ? 'Send report'
+                    : 'Confirm acceptance'}
+              </button>
+              <button
+                type="button"
+                className={buttonClass('ghost')}
+                onClick={() => setDecision('')}
+              >
+                Cancel
+              </button>
+            </form>
+          ) : null}
+        </div>
+      ) : null}
+      {returning && assignment ? (
+        <Panel title="Return to store">
+        <form className="form-stack" onSubmit={returnAsset}>
+          <FormTransfer
+            formId="asset-return"
+            fields={[
+              {
+                key: 'condition',
+                required: true,
+                options: referenceOptions(refs.data, 'CONDITION').map(
+                  (item: { code: string }) => item.code,
+                ),
+              },
+              {
+                key: 'locationId',
+                required: true,
+                options:
+                  refs.data?.locations.filter((item) => item.active).map((item) => item.id) ?? [],
+              },
+              { key: 'reason', required: true },
+            ]}
+            values={{ condition, locationId: location, reason }}
+            disabled={action.isPending || refs.isPending || !!refs.error}
+            onImport={(data) => {
+              if (typeof data.condition === 'string') setCondition(data.condition);
+              if (typeof data.locationId === 'string') setLocation(data.locationId);
+              if (typeof data.reason === 'string') setReason(data.reason);
+            }}
+          />
+          <Field label="Returned condition" htmlFor="return-condition">
+            <Select
+              label=""
+              htmlFor="return-condition"
+              value={condition}
+              onChange={setCondition}
+              options={referenceOptions(refs.data, 'CONDITION').map((item: { code: string }) => ({
+                value: item.code,
+                label: referenceLabel(refs.data, 'CONDITION', item.code),
+              }))}
+            />
+          </Field>
+          <Select
+            label="Return location"
+            htmlFor="return-location"
+            value={location}
+            onChange={setLocation}
+            required={true}
+            options={[
+              { value: '', label: 'Select location' },
+              ...(refs.data?.locations
+                .filter((item) => item.active || item.id === location)
+                .map((item) => ({
+                  value: item.id,
+                  label: `${locationLabel(item)}${!item.active ? ' (inactive)' : ''}`,
+                  disabled: !item.active,
+                })) || []),
+            ]}
+          />
+          <Field label="Return reason" htmlFor="return-reason">
+            <textarea
+              id="return-reason"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              required
+              maxLength={5000}
+            />
+          </Field>
+          <div className={cx(actionsClass, 'max-[650px]:[&>*]:h-11 max-[650px]:[&>*]:flex-1')}>
+            <button type="button" className={buttonClass('secondary')} onClick={() => setReturning(false)}>
+              Cancel
+            </button>
+            <button className={buttonClass()} disabled={action.isPending || !condition || !reason.trim()}>
+              Confirm return
+            </button>
+          </div>
+        </form>
+        </Panel>
+      ) : null}
       {/* Stays open after the split to list the new Asset IDs (the quantity is 1 by then). */}
       {splitting ? <SplitGate asset={asset} may={maySplit} onClose={() => setSplitting(false)} /> : null}
       <nav className="zoho-tabs">
         {tabs.map((tab) => (
           <button
             key={tab.key}
-            className={`zoho-tab ${activeTab === tab.key ? 'active' : ''}`}
+            type="button"
+            aria-current={activeTab === tab.key ? 'page' : undefined}
+            className={cx('zoho-tab max-[650px]:grow max-[650px]:px-1.5', activeTab === tab.key && 'active')}
             onClick={() => setActiveTab(tab.key)}
           >
             {tab.label}
@@ -302,7 +492,7 @@ export function AssetDetailZoho() {
         ))}
       </nav>
       <div className="zoho-content">
-        <main className="zoho-main">
+        <div className="zoho-main">
           {activeTab === 'summary' && (
             <>
               <AssetPhoto asset={asset} manage={manage} />
@@ -321,7 +511,7 @@ export function AssetDetailZoho() {
                 )}
               </Panel>
               <Panel title="Depreciation">
-                <dl className="details">
+                <dl className={factsClass}>
                   <dt>Purchase cost</dt>
                   <dd>
                     {asset.purchaseCost == null ? 'Pending' : formatInr(Number(asset.purchaseCost))}
@@ -334,7 +524,7 @@ export function AssetDetailZoho() {
                   <dt>Current value</dt>
                   <dd>
                     {asset.residualValue == null
-                      ? 'Pending Finance input'
+                      ? 'Waiting for Finance'
                       : formatInr(Number(asset.residualValue))}
                   </dd>
                 </dl>
@@ -343,29 +533,29 @@ export function AssetDetailZoho() {
               {/* Disposed, sold, lost…: what happened and the evidence, right on the summary. */}
               {GONE_STATUSES.includes(asset.status) || asset.disposalDate || asset.disposalMethod || asset.disposalReference ? (
                 <Panel title={GONE_STATUSES.includes(asset.status) ? `${asset.status} · disposal record` : 'Disposal record'}>
-                  <dl className="details">
+                  <dl className={factsClass}>
                     <dt>Status</dt>
                     <dd>
                       <ReferenceBadge refs={refs.data} kind="STATUS" value={asset.status} />
                     </dd>
                     <dt>Disposal date</dt>
-                    <dd>{asset.disposalDate ? displayDate(asset.disposalDate) : 'Not recorded'}</dd>
+                    <dd>{dated(asset.disposalDate)}</dd>
                     <dt>Disposal method</dt>
-                    <dd>{asset.disposalMethod ? referenceLabel(refs.data, 'DISPOSAL_METHOD', asset.disposalMethod) : 'Not recorded'}</dd>
+                    <dd>{known('DISPOSAL_METHOD', asset.disposalMethod)}</dd>
                     {asset.disposalReference !== undefined ? (
                       <>
                         <dt>Evidence / reference</dt>
-                        <dd className="preserve">{asset.disposalReference || 'Not recorded'}</dd>
+                        <dd className="preserve">{asset.disposalReference || noValue}</dd>
                       </>
                     ) : null}
                     {asset.disposalProceeds !== undefined ? (
                       <>
                         <dt>Sale price</dt>
-                        <dd>{asset.disposalProceeds == null ? 'Not recorded' : formatInr(Number(asset.disposalProceeds))}</dd>
+                        <dd>{asset.disposalProceeds == null ? noValue : formatInr(Number(asset.disposalProceeds))}</dd>
                       </>
                     ) : null}
                     <dt>Data wipe</dt>
-                    <dd>{asset.dataWipeRequired ? referenceLabel(refs.data, 'DATA_WIPE', asset.dataWipeRequired) : 'Not recorded'}</dd>
+                    <dd>{known('DATA_WIPE', asset.dataWipeRequired)}</dd>
                   </dl>
                 </Panel>
               ) : null}
@@ -373,7 +563,7 @@ export function AssetDetailZoho() {
           )}
           {activeTab === 'product' && (
             <Panel title="Product details">
-              <dl className="details">
+              <dl className={factsClass}>
                 <dt>Asset ID</dt>
                 <dd className="mono">{asset.assetCode}</dd>
                 <dt>Category</dt>
@@ -384,41 +574,41 @@ export function AssetDetailZoho() {
                 <dd>
                   {(asset.quantity ?? 1).toLocaleString('en-IN')} {asset.quantityUnit || ((asset.quantity ?? 1) > 1 ? 'pcs' : 'item')}
                 </dd>
-                <dt>Manufacturer</dt>
-                <dd>{asset.manufacturer || 'Unknown'}</dd>
+                <dt>Brand</dt>
+                <dd>{asset.manufacturer || noValue}</dd>
                 <dt>Model</dt>
-                <dd>{asset.model || 'Unknown'}</dd>
+                <dd>{asset.model || noValue}</dd>
                 <dt>Serial number</dt>
-                <dd>{asset.serialNumber || 'Unknown'}</dd>
+                <dd>{asset.serialNumber || noValue}</dd>
                 <dt>Supplier</dt>
                 <dd>
                   <SupplierLink supplier={asset.supplier} />
                 </dd>
                 <dt>Barcode / QR</dt>
-                <dd>{asset.barcode || 'Unknown'}</dd>
+                <dd>{asset.barcode || noValue}</dd>
                 <dt>Ownership</dt>
-                <dd>{referenceLabel(refs.data, 'OWNERSHIP', asset.ownershipType)}</dd>
+                <dd>{known('OWNERSHIP', asset.ownershipType)}</dd>
                 <dt>Department</dt>
-                <dd>{department || 'Unknown'}</dd>
+                <dd>{department || noValue}</dd>
                 <dt>Location</dt>
-                <dd>{locationPath || 'Unknown'}</dd>
+                <dd>{locationPath || noValue}</dd>
                 <dt>Status</dt>
                 <dd>
                   <ReferenceBadge refs={refs.data} kind="STATUS" value={asset.status} />
                 </dd>
                 <dt>Condition</dt>
-                <dd>{referenceLabel(refs.data, 'CONDITION', asset.condition)}</dd>
+                <dd>{known('CONDITION', asset.condition)}</dd>
                 <dt>Risk level</dt>
-                <dd>{referenceLabel(refs.data, 'RISK', asset.riskLevel)}</dd>
+                <dd>{known('RISK', asset.riskLevel)}</dd>
                 <dt>Warranty expiry</dt>
-                <dd>{displayDate(asset.warrantyExpiry)}</dd>
+                <dd>{dated(asset.warrantyExpiry)}</dd>
                 <dt>AMC expiry</dt>
                 <dd>
                   {asset.amcApplies
-                    ? displayDate(asset.amcExpiry)
+                    ? dated(asset.amcExpiry)
                     : asset.amcApplies === false
                       ? 'Not applicable'
-                      : 'Unknown'}
+                      : noValue}
                 </dd>
                 {asset.configuration ? (
                   <>
@@ -445,7 +635,7 @@ export function AssetDetailZoho() {
                       <dt>{label}</dt>
                       <dd>
                         {asset[key] == null || asset[key] === ''
-                          ? 'Not recorded'
+                          ? noValue
                           : kind === 'date'
                             ? displayDate(String(asset[key]))
                             : kind === 'years'
@@ -458,7 +648,7 @@ export function AssetDetailZoho() {
                 {asset.depreciationMethod !== undefined ? (
                   <>
                     <dt>Depreciation method</dt>
-                    <dd>{asset.depreciationMethod ? referenceLabel(refs.data, 'DEPRECIATION_METHOD', asset.depreciationMethod) : 'Not recorded'}</dd>
+                    <dd>{known('DEPRECIATION_METHOD', asset.depreciationMethod)}</dd>
                   </>
                 ) : null}
                 {asset.disposalDate || asset.disposalMethod || asset.disposalReference ? (
@@ -507,10 +697,10 @@ export function AssetDetailZoho() {
                       </span>
                     </div>
                   ) : (
-                    <p className="muted">No current user.</p>
+                    <p className="muted">{holderHidden ? 'Not shown for your role.' : 'No current user.'}</p>
                   )}
                 </div>
-                {manage && (
+                {manage && !holderHidden && (
                   <div>
                     <h3 className="mb-3 text-sm font-medium text-gray-700">Previous holders</h3>
                     <Timeline items={previousHolderHistory} />
@@ -527,40 +717,11 @@ export function AssetDetailZoho() {
               <Timeline items={asset.timeline ?? []} />
             </Panel>
           )}
-        </main>
-        <aside className="zoho-sidebar">
-          <Panel title="Key facts">
-            <div className="sidebar-facts">
-              <div className="sidebar-fact">
-                <span className="muted small-text">Serial number</span>
-                <div>{asset.serialNumber || 'Not set'}</div>
-              </div>
-              <div className="sidebar-fact">
-                <span className="muted small-text">Product</span>
-                <div>{asset.manufacturer || 'Not set'}</div>
-              </div>
-              <div className="sidebar-fact">
-                <span className="muted small-text">Model</span>
-                <div>{asset.model || 'Not set'}</div>
-              </div>
-              <div className="sidebar-fact">
-                <span className="muted small-text">Category</span>
-                <div>{referenceLabel(refs.data, 'CATEGORY', asset.category)}</div>
-              </div>
-              <div className="sidebar-fact">
-                <span className="muted small-text">Subcategory</span>
-                <div>{referenceLabel(refs.data, 'ASSET_TYPE', asset.assetType)}</div>
-              </div>
-              <div className="sidebar-fact">
-                <span className="muted small-text">Location path</span>
-                <div>{locationPath || 'Not set'}</div>
-              </div>
-              <div className="sidebar-fact">
-                <span className="muted small-text">Tags</span>
-                <div>QR code</div>
-              </div>
-            </div>
-            <div className="sidebar-user">
+        </div>
+        {/* Phones: key facts come first on Summary and after the content on the other tabs; the kit is always last. */}
+        <aside className="zoho-sidebar max-[900px]:contents [&>.panel]:mb-0">
+          <Panel title="Key facts" className={activeTab === 'summary' ? 'max-[900px]:order-first' : undefined}>
+            <div className="mb-4 border-b border-gray-100 pb-4">
               {assignment ? (
                 <>
                   <PersonChip
@@ -599,19 +760,36 @@ export function AssetDetailZoho() {
                         : asset.status === 'In Use'
                           ? `In use with no named holder${locationPath ? ` · ${locationPath}` : ''}`
                           : 'No current user';
+                  const claimsNobody = !gone && !repair && !store;
                   return (
                     <>
                       <div className={cx('sidebar-user-name', gone && 'text-red-700')}>{title}</div>
-                      <div className="sidebar-user-role">No current user</div>
-                      <p className="muted small-text">{detail}</p>
+                      {holderHidden ? null : <div className="sidebar-user-role">No current user</div>}
+                      {holderHidden && claimsNobody ? null : <p className="muted small-text">{detail}</p>}
                     </>
                   );
                 })()
               )}
             </div>
+            <dl className={cx(factsClass, '!grid-cols-[6.5rem_minmax(0,1fr)] !gap-y-2.5')}>
+              <dt>Location</dt>
+              <dd>{locationPath || noValue}</dd>
+              <dt>Serial number</dt>
+              <dd>{asset.serialNumber || noValue}</dd>
+              <dt>Brand</dt>
+              <dd>{asset.manufacturer || noValue}</dd>
+              <dt>Model</dt>
+              <dd>{asset.model || noValue}</dd>
+              <dt>Category</dt>
+              <dd>{known('CATEGORY', asset.category)}</dd>
+              <dt>Subcategory</dt>
+              <dd>{known('ASSET_TYPE', asset.assetType)}</dd>
+              <dt>Tags</dt>
+              <dd>QR code</dd>
+            </dl>
           </Panel>
           {asset.kitParent ? (
-            <Panel title="Kit">
+            <Panel title="Kit" className="max-[900px]:order-1">
               <p>
                 Part of kit{' '}
                 <Link to={`/assets/${asset.kitParent.id}`}>{asset.kitParent.assetCode}</Link>.
@@ -624,160 +802,6 @@ export function AssetDetailZoho() {
           ) : null}
         </aside>
       </div>
-      {own && assignment?.acknowledgement === 'PENDING' ? (
-        <div className={noticeClass('warning')}>
-          <strong>This asset needs your confirmation</strong>
-          <p>
-            Check the serial number, description, and condition against the item received. A
-            discrepancy records your feedback without changing custody.
-          </p>
-          <div className={actionsClass}>
-            <button
-              type="button"
-              className={buttonClass()}
-              onClick={() => {
-                setDecision('ACCEPTED');
-                setReason('');
-                setCustodySnapshot(
-                  assignment ? { id: assignment.id, version: assignment.version } : undefined,
-                );
-              }}
-            >
-              Details are correct
-            </button>
-            <button
-              type="button"
-              className={buttonClass('secondary')}
-              onClick={() => {
-                setDecision('DISPUTED');
-                setReason('');
-                setCustodySnapshot(
-                  assignment ? { id: assignment.id, version: assignment.version } : undefined,
-                );
-              }}
-            >
-              Report discrepancy
-            </button>
-          </div>
-          {decision ? (
-            <form className="inline-form" onSubmit={acknowledge}>
-              {decision === 'DISPUTED' ? (
-                <FormTransfer
-                  formId="asset-discrepancy"
-                  fields={[{ key: 'reason', label: 'Discrepancy reason', required: true }]}
-                  values={{ reason }}
-                  disabled={action.isPending}
-                  onImport={(data) => {
-                    if (typeof data.reason === 'string') setReason(data.reason);
-                  }}
-                  description="Load a discrepancy description for review. Submission remains a separate action."
-                />
-              ) : null}
-              {decision === 'DISPUTED' ? (
-                <Field label="What needs correcting?" htmlFor="dispute-reason">
-                  <textarea
-                    id="dispute-reason"
-                    value={reason}
-                    onChange={(event) => setReason(event.target.value)}
-                    required
-                    maxLength={5000}
-                  />
-                </Field>
-              ) : (
-                <p>Confirm that these asset details match the equipment you received.</p>
-              )}
-              <button
-                className={buttonClass()}
-                disabled={action.isPending || (decision === 'DISPUTED' && !reason.trim())}
-              >
-                {action.isPending
-                  ? 'Saving...'
-                  : decision === 'DISPUTED'
-                    ? 'Submit discrepancy'
-                    : 'Confirm acceptance'}
-              </button>
-              <button
-                type="button"
-                className={buttonClass('ghost')}
-                onClick={() => setDecision('')}
-              >
-                Cancel
-              </button>
-            </form>
-          ) : null}
-        </div>
-      ) : null}
-      {returning && assignment ? (
-        <form className="form-stack subsection" onSubmit={returnAsset}>
-          <FormTransfer
-            formId="asset-return"
-            fields={[
-              {
-                key: 'condition',
-                required: true,
-                options: referenceOptions(refs.data, 'CONDITION').map(
-                  (item: { code: string }) => item.code,
-                ),
-              },
-              {
-                key: 'locationId',
-                required: true,
-                options:
-                  refs.data?.locations.filter((item) => item.active).map((item) => item.id) ?? [],
-              },
-              { key: 'reason', required: true },
-            ]}
-            values={{ condition, locationId: location, reason }}
-            disabled={action.isPending || refs.isPending || !!refs.error}
-            onImport={(data) => {
-              if (typeof data.condition === 'string') setCondition(data.condition);
-              if (typeof data.locationId === 'string') setLocation(data.locationId);
-              if (typeof data.reason === 'string') setReason(data.reason);
-            }}
-          />
-          <Field label="Returned condition" htmlFor="return-condition">
-            <Select
-              label=""
-              htmlFor="return-condition"
-              value={condition}
-              onChange={setCondition}
-              options={referenceOptions(refs.data, 'CONDITION').map((item: { code: string }) => ({
-                value: item.code,
-                label: item.code,
-              }))}
-            />
-          </Field>
-          <Select
-            label="Return location"
-            htmlFor="return-location"
-            value={location}
-            onChange={setLocation}
-            required={true}
-            options={[
-              { value: '', label: 'Select location' },
-              ...(refs.data?.locations
-                .filter((item) => item.active || item.id === location)
-                .map((item) => ({
-                  value: item.id,
-                  label: `${locationLabel(item)}${!item.active ? ' (inactive)' : ''}`,
-                  disabled: !item.active,
-                })) || []),
-            ]}
-          />
-          <Field label="Return reason" htmlFor="return-reason">
-            <textarea
-              id="return-reason"
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              required
-              maxLength={5000}
-            />
-          </Field>
-          <button className={buttonClass()} disabled={action.isPending || !condition || !reason.trim()}>
-            Confirm return
-          </button>
-        </form>
-      ) : null}
     </>
   );
 }
@@ -787,6 +811,7 @@ function KitPanelZoho({ asset }: { asset: Asset }) {
   const [reason, setReason] = useState('');
   const [lookupError, setLookupError] = useState('');
   const [detachReason, setDetachReason] = useState('');
+  const [adding, setAdding] = useState(false);
   const parts = asset.kitParts ?? [];
   const action = useAction();
   async function attach(event: React.FormEvent) {
@@ -810,6 +835,7 @@ function KitPanelZoho({ asset }: { asset: Asset }) {
       .then(() => {
         setCode('');
         setReason('');
+        setAdding(false);
       })
       .catch(() => undefined);
   }
@@ -826,10 +852,22 @@ function KitPanelZoho({ asset }: { asset: Asset }) {
       .catch(() => undefined);
   }
   return (
-    <Panel title="Kit">
-      <p className="muted">
-        Parts in a kit are assigned, transferred and returned together with this asset.
+    <Panel
+      title="Kit"
+      className="max-[900px]:order-1"
+      action={
+        adding ? null : (
+          <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => setAdding(true)}>
+            Add a part
+          </button>
+        )
+      }
+    >
+      <p className="mb-3 text-sm text-gray-500">
+        {parts.length ? '' : 'No parts attached. '}Parts are assigned, transferred and returned together
+        with this asset.
       </p>
+      <ErrorNotice error={action.error} />
       {parts.length ? (
         <Field label="Detach reason" htmlFor="kit-detach-reason">
           <input
@@ -842,13 +880,18 @@ function KitPanelZoho({ asset }: { asset: Asset }) {
         </Field>
       ) : null}
       {parts.length ? (
-        <ul className="plain-list">
+        <ul className="mt-3 mb-0 list-none divide-y divide-gray-100 p-0">
           {parts.map((part) => (
-            <li key={part.id}>
-              <Link to={`/assets/${part.id}`}>{part.assetCode}</Link> {part.description}
+            <li key={part.id} className="flex items-center gap-3 py-2.5 text-sm">
+              <span className="min-w-0 flex-1 text-gray-600">
+                <Link className="block font-medium text-navy-700 no-underline hover:text-navy-500" to={`/assets/${part.id}`}>
+                  {part.assetCode}
+                </Link>
+                {part.description}
+              </span>
               <button
                 type="button"
-                className={buttonClass('secondary')}
+                className={buttonClass('secondary', 'sm')}
                 disabled={action.isPending || !detachReason.trim()}
                 onClick={() => void detach(part)}
               >
@@ -857,13 +900,13 @@ function KitPanelZoho({ asset }: { asset: Asset }) {
             </li>
           ))}
         </ul>
-      ) : (
-        <p className="muted">No parts attached.</p>
-      )}
+      ) : null}
+      {adding ? (
       <form className="form-stack subsection" onSubmit={attach}>
         <Field label="Part asset code" htmlFor="kit-part-code">
           <input
             id="kit-part-code"
+            autoFocus
             value={code}
             onChange={(event) => setCode(event.target.value)}
             placeholder="IAC-IT-000123"
@@ -879,14 +922,28 @@ function KitPanelZoho({ asset }: { asset: Asset }) {
             required
           />
         </Field>
-        {lookupError ? <p role="alert">{lookupError}</p> : null}
-        <button
-          className={buttonClass()}
-          disabled={action.isPending || !code.trim() || !reason.trim()}
-        >
-          Attach part
-        </button>
+        {lookupError ? <p className="text-sm text-red-700" role="alert">{lookupError}</p> : null}
+        <div className={actionsClass}>
+          <button
+            type="button"
+            className={buttonClass('secondary')}
+            onClick={() => {
+              setAdding(false);
+              setLookupError('');
+              action.reset();
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            className={buttonClass()}
+            disabled={action.isPending || !code.trim() || !reason.trim()}
+          >
+            Attach part
+          </button>
+        </div>
       </form>
+      ) : null}
     </Panel>
   );
 }

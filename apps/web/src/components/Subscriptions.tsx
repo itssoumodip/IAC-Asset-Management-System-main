@@ -7,7 +7,7 @@ import { useAction } from '../hooks';
 import { can, useSession } from '../session';
 import type { AssignablePerson, User } from '../types';
 import { LeaveFormLink, useLeaveForm } from './leave-form';
-import { Card, ColumnChart, DonutChart, EmptyChart, StatTile } from './charts';
+import { Card, ColumnChart, DonutChart, EmptyChart, FoldedCharts, StatTile } from './charts';
 import { PersonPicker } from './PersonPicker';
 import { SubscriptionInvoicesPanel } from './SubscriptionInvoices';
 import { SupplierLink, VendorNameInput } from './Vendors';
@@ -33,6 +33,7 @@ import {
   tableClass,
   tableWrapClass,
   useReasonDialog,
+  useRowOpen,
 } from './ui';
 import { DatePicker } from './DatePicker';
 
@@ -165,6 +166,7 @@ const STATUS_TONE: Record<Status, string> = {
   CANCELLED: 'bg-gray-100 text-gray-600 ring-gray-200',
   EXPIRED: 'bg-red-50 text-red-700 ring-red-100',
 };
+const dash = <span className="text-gray-400">—</span>;
 const money = (n: number | null | undefined, currency = 'INR') =>
   n == null ? '—' : currency === 'INR' ? formatInr(n) : `${currency} ${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
@@ -189,19 +191,35 @@ function StatusPill({ status }: { status: Status }) {
   );
 }
 
-/** Renewal date plus how far away it is, red when passed and amber within 30 days. */
+/** How far away a renewal is. A plan that renews by itself is never "late", so it stays calm. */
+function renewalAway(days: number, autoRenew: boolean) {
+  const count = `${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'}`;
+  if (days < 0)
+    return autoRenew
+      ? { text: `Was due ${count} ago`, tone: 'text-gray-500' }
+      : { text: `Passed ${count} ago`, tone: 'font-medium text-red-700' };
+  return {
+    text: days === 0 ? 'Today' : `In ${count}`,
+    tone: days <= 30 ? 'font-medium text-yellow-800' : 'text-gray-500',
+  };
+}
+/** The vendor, when it says more than the subscription's own name does. */
+const otherVendor = (s: { name: string; vendor: string | null }) =>
+  s.vendor && s.vendor.trim().toLowerCase() !== s.name.trim().toLowerCase() ? s.vendor : null;
+
+/** Renewal date plus how far away it is. */
 function RenewalCell({ s }: { s: Pick<Subscription, 'renewalDate' | 'daysToRenewal' | 'status' | 'autoRenew'> }) {
   if (!s.renewalDate) return <span className="text-gray-400">No date</span>;
   const live = s.status === 'ACTIVE' || s.status === 'TRIAL';
-  const d = s.daysToRenewal ?? 0;
+  const away = renewalAway(s.daysToRenewal ?? 0, s.autoRenew);
   return (
     <div className="flex flex-col">
       <span className="whitespace-nowrap text-gray-800">{displayDate(s.renewalDate)}</span>
       {live ? (
-        <span className={cx('text-xs', d < 0 ? 'font-medium text-red-700' : d <= 30 ? 'font-medium text-yellow-800' : 'text-gray-500')}>
-          {d < 0 ? `Passed ${-d} day${d === -1 ? '' : 's'} ago` : d === 0 ? 'Today' : `In ${d} day${d === 1 ? '' : 's'}`}
-          {s.autoRenew ? ' · auto-renews' : ''}
-        </span>
+        <>
+          <span className={cx('text-xs whitespace-nowrap', away.tone)}>{away.text}</span>
+          {s.autoRenew ? <span className="text-xs whitespace-nowrap text-gray-500">Renews by itself</span> : null}
+        </>
       ) : null}
     </div>
   );
@@ -210,15 +228,18 @@ function RenewalCell({ s }: { s: Pick<Subscription, 'renewalDate' | 'daysToRenew
 function SeatsCell({ s }: { s: Pick<Subscription, 'seatsTotal' | 'seatsUsed'> }) {
   if (s.seatsTotal == null) return <span className="text-gray-700">{s.seatsUsed} <span className="text-xs text-gray-400">· no limit</span></span>;
   const pct = Math.min(100, Math.round((s.seatsUsed / s.seatsTotal) * 100));
+  // A full plan is normal; only more people than seats is a problem.
+  const over = s.seatsUsed - s.seatsTotal;
   return (
     <div className="min-w-24">
       <span className="text-sm text-gray-800 tabular-nums">
         {s.seatsUsed} / {s.seatsTotal}
+        {over > 0 ? <span className="ml-1 text-xs font-medium text-red-700">{over} over</span> : null}
       </span>
-      <span className="mt-1 block h-1.5 rounded-full bg-gray-100">
+      <span className="mt-1 block h-1 max-w-24 rounded-full bg-gray-100">
         <span
           data-grow="x"
-          className={cx('block h-1.5 origin-left rounded-full', pct >= 100 ? 'bg-red-600' : pct >= 80 ? 'bg-yellow-500' : 'bg-navy-700')}
+          className={cx('block h-1 origin-left rounded-full', over > 0 ? 'bg-red-600' : 'bg-navy-300')}
           style={{ width: `${pct}%` }}
         />
       </span>
@@ -280,6 +301,7 @@ export function SubscriptionLogo({ s, size = 32 }: { s: Pick<Subscription, 'id' 
 
 export function SubscriptionList() {
   const { user } = useSession();
+  const openRow = useRowOpen();
   const manage = canManageSubscriptions(user);
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get('q') ?? '');
@@ -405,9 +427,9 @@ export function SubscriptionList() {
       case 'type':
         return sub.category;
       case 'vendor':
-        return sub.vendor ?? '—';
+        return sub.vendor ?? dash;
       case 'plan':
-        return sub.plan ?? '—';
+        return sub.plan ?? dash;
       case 'audience':
         return sub.audience === 'PEOPLE' ? (
           <span className="text-sm text-gray-700">Named people</span>
@@ -436,11 +458,11 @@ export function SubscriptionList() {
       case 'cost':
         return <MoneyCell amount={sub.cost} currency={sub.currency} inr={sub.costInr} sub={CYCLE_LABEL[sub.billingCycle]} />;
       case 'monthly':
-        return sub.monthlyCost ? <MoneyCell amount={sub.monthlyCost} currency={sub.currency} inr={sub.monthlyCostInr} /> : '—';
+        return sub.monthlyCost ? <MoneyCell amount={sub.monthlyCost} currency={sub.currency} inr={sub.monthlyCostInr} /> : dash;
       case 'billing':
         return CYCLE_LABEL[sub.billingCycle];
       case 'start':
-        return sub.startDate ? displayDate(sub.startDate) : '—';
+        return sub.startDate ? displayDate(sub.startDate) : dash;
       case 'renewal':
         return <RenewalCell s={sub} />;
       case 'autoRenew':
@@ -459,7 +481,7 @@ export function SubscriptionList() {
         description="Software, AI tools, cloud services and anything else paid for on a cycle, with who uses each one and when it renews."
         action={
           manage ? (
-            <Link to="/subscriptions/new" className={buttonClass()}>
+            <Link to="/subscriptions/new" className={cx(buttonClass(), 'max-[650px]:min-h-[44px]')}>
               Add subscription
             </Link>
           ) : undefined
@@ -467,22 +489,44 @@ export function SubscriptionList() {
       />
       <ErrorNotice error={summary.error ?? list.error} retry={() => void list.refetch()} />
       {s ? (
-        <div className="mb-6 flex flex-col gap-6">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        <>
+          <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
             <StatTile label="Active subscriptions" value={n(s.live)} detail={s.trials ? `${s.trials} on trial` : 'In use now'} to="/subscriptions" />
             <StatTile label="Monthly spend" value={s.monthlySpend == null ? '—' : formatInr(s.monthlySpend)} detail="Active plans, per month" />
             <StatTile label="Yearly spend" value={s.yearlySpend == null ? '—' : formatInr(s.yearlySpend)} detail="At today's plans" />
-            <StatTile label="Renew in 30 days" value={n(s.renewalsDue30)} detail={s.renewalsPassed ? `${s.renewalsPassed} renewal date passed` : 'Plan ahead'} to="/subscriptions?renewal=due30" />
+            <StatTile label="Renew in 30 days" value={n(s.renewalsDue30)} detail={s.renewalsPassed ? `${s.renewalsPassed} past the renewal date` : 'Plan ahead'} to="/subscriptions?renewal=due30" />
             <StatTile label="Seats used" value={s.seatsTotal ? `${n(s.seatsUsed)} / ${n(s.seatsTotal)}` : n(s.seatsUsed)} detail={s.withFreeSeats ? `${s.withFreeSeats} with free seats` : 'On plans with a seat limit'} />
             <StatTile label="People with access" value={s.peopleCount == null ? '—' : n(s.peopleCount)} detail="At least one subscription" />
           </div>
-          <p className="-mt-3 text-xs text-gray-500">
+          <p className="mb-4 text-xs text-gray-500">
             Spend is in rupees, converting other currencies at today's exchange rate
             {s.rates.asOf ? ` (rates of ${displayDate(s.rates.asOf)})` : ''}.
             {s.rates.stale ? ' The rates service could not be reached, so the last saved rates are used.' : ''}
             {s.rates.unconverted ? ` ${s.rates.unconverted} plan${s.rates.unconverted === 1 ? '' : 's'} in a currency without a rate are left out.` : ''}
           </p>
-          <div className="grid gap-6 lg:grid-cols-3">
+          <Card title="Renewing soon" className="mb-5">
+            {s.upcoming.length ? (
+              <ul className="grid gap-x-8 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
+                {s.upcoming.map((u) => (
+                  <li key={u.id} className="flex min-w-0 items-center gap-3 text-sm">
+                    <Link to={`/subscriptions/${u.id}`} className="min-w-0 flex-1 no-underline">
+                      <span className="block truncate font-medium text-gray-900 hover:text-navy-700">{u.name}</span>
+                      <span className="text-xs text-gray-500">
+                        {otherVendor(u) ? `${otherVendor(u)} · ` : ''}{money(u.cost, u.currency)}{u.currency !== 'INR' && u.costInr != null ? ` (≈ ${formatInr(u.costInr)})` : ''}
+                        {u.autoRenew ? ' · renews by itself' : ''}
+                      </span>
+                    </Link>
+                    <span className={cx('text-xs whitespace-nowrap', renewalAway(u.days, u.autoRenew).tone)}>{renewalAway(u.days, u.autoRenew).text}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-gray-500">Nothing renews in the next 60 days.</p>
+            )}
+          </Card>
+          {/* Open on a laptop; on a phone the list would otherwise start several screens down. */}
+          <FoldedCharts storageKey="subscription-charts" defaultOpen={window.innerWidth > 650}>
+          <div className="grid gap-6 lg:grid-cols-2">
             <Card title="Monthly spend by type">
               <DonutChart
                 valueLabel="Per month"
@@ -506,30 +550,9 @@ export function SubscriptionList() {
                 })}
               />
             </Card>
-            <Card title="Renewing soon">
-              {s.upcoming.length ? (
-                <ul className="divide-y divide-gray-100">
-                  {s.upcoming.map((u) => (
-                    <li key={u.id} className="flex items-center gap-3 py-2.5 text-sm">
-                      <Link to={`/subscriptions/${u.id}`} className="min-w-0 flex-1 no-underline">
-                        <span className="block truncate font-medium text-gray-900 hover:text-navy-700">{u.name}</span>
-                        <span className="text-xs text-gray-500">
-                          {u.vendor ?? '—'} · {money(u.cost, u.currency)}{u.currency !== 'INR' && u.costInr != null ? ` (≈ ${formatInr(u.costInr)})` : ''}
-                          {u.autoRenew ? ' · auto' : ''}
-                        </span>
-                      </Link>
-                      <span className={cx('text-xs whitespace-nowrap', u.days < 0 ? 'font-semibold text-red-700' : u.days <= 30 ? 'font-medium text-yellow-800' : 'text-gray-500')}>
-                        {u.days < 0 ? `${-u.days}d late` : u.days === 0 ? 'Today' : `${u.days}d`}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <EmptyChart>Nothing renews in the next 60 days</EmptyChart>
-              )}
-            </Card>
           </div>
-        </div>
+          </FoldedCharts>
+        </>
       ) : null}
 
       <Panel title="All subscriptions" action={<span className="text-sm text-gray-500">{n(items.length)} of {n(all.length)} shown</span>}>
@@ -586,7 +609,7 @@ export function SubscriptionList() {
               </thead>
               <tbody>
                 {items.map((sub) => (
-                  <tr key={sub.id}>
+                  <tr key={sub.id} {...openRow(`/subscriptions/${sub.id}`)}>
                     <td>
                       <div className="flex min-w-48 items-center gap-3">
                         <SubscriptionLogo s={sub} />
@@ -595,8 +618,8 @@ export function SubscriptionList() {
                             {sub.name}
                           </Link>
                           <span className="block truncate text-xs text-gray-500">
-                            {sub.vendor ?? '—'}
-                            <span className="ml-1 font-mono text-gray-400">{sub.code}</span>
+                            {otherVendor(sub) ? `${otherVendor(sub)} · ` : ''}
+                            {sub.code}
                           </span>
                         </div>
                       </div>
@@ -616,7 +639,7 @@ export function SubscriptionList() {
             title={filtering ? 'Nothing matches' : 'No subscriptions yet'}
             action={
               manage && !filtering ? (
-                <Link to="/subscriptions/new" className={buttonClass()}>
+                <Link to="/subscriptions/new" className={cx(buttonClass(), 'max-[650px]:min-h-[44px]')}>
                   Add the first subscription
                 </Link>
               ) : undefined
@@ -752,7 +775,7 @@ function DepartmentPicker({
       <button
         ref={buttonRef}
         type="button"
-        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border border-gray-300 bg-white px-3 text-left text-sm text-gray-800 hover:border-gray-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-navy-500 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400"
+        className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-gray-300 bg-white px-3 text-left text-sm text-gray-800 hover:border-gray-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-navy-500 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400"
         aria-expanded={open}
         aria-controls={optionsId}
         aria-label={`Departments: ${selectionLabel}`}
@@ -1143,7 +1166,7 @@ export function SubscriptionForm() {
               ) : null}
               <p className={cx('mt-2 text-xs', form.seatsTotal && picked.length > Number(form.seatsTotal) ? 'font-medium text-red-700' : 'text-gray-500')}>
                 {picked.length
-                  ? ` ${picked.length === 1 ? 'person' : 'people'} chosen${form.seatsTotal ? ` of ${form.seatsTotal} seats` : ''}.`
+                  ? `${picked.length} ${picked.length === 1 ? 'person' : 'people'} chosen${form.seatsTotal ? ` of ${form.seatsTotal} seats` : ''}.`
                   : 'Search and pick one or more people. You can also do this later.'}
               </p>
             </div>
@@ -1284,7 +1307,7 @@ export function SubscriptionForm() {
           'Do not put passwords in Notes: Notes are visible to everyone who can open the subscription.',
         )}
         <div className="flex flex-wrap justify-end gap-2">
-          <LeaveFormLink to={editing ? `/subscriptions/${id}` : '/subscriptions'} className={buttonClass('secondary')}>
+          <LeaveFormLink to={editing ? `/subscriptions/${id}` : '/subscriptions'} className={cx(buttonClass('secondary'), 'max-[650px]:min-h-[44px]')}>
             Cancel
           </LeaveFormLink>
           <button type="submit" className={buttonClass()} disabled={action.isPending || !form.name.trim() || !form.category || (form.audience === 'DEPARTMENT' && !form.departmentIds.length && !departmentsLocked)}>
@@ -1339,7 +1362,7 @@ function LoginPanel({ s }: { s: SubscriptionDetailData }) {
     </div>
   );
   return (
-    <Panel title={logins?.length ? `Login & account · ${logins.length} login${logins.length === 1 ? '' : 's'}` : 'Login & account'}>
+    <Panel className="mb-0" title={logins?.length ? `Login & account · ${logins.length} login${logins.length === 1 ? '' : 's'}` : 'Login & account'}>
       <ErrorNotice error={error} />
       {s.accountEmail ? <div className="border-b border-gray-100">{row('Account email', s.accountEmail, s.accountEmail)}</div> : null}
       {logins?.length ? (
@@ -1384,6 +1407,15 @@ function LoginPanel({ s }: { s: SubscriptionDetailData }) {
 
 /* ------------------------------------------------------------- detail */
 
+/** Rows in "People with access" before "Show all". */
+const SHOWN_PEOPLE = 8;
+/** People who have left come first and are never cut off: their access still has to be removed. */
+export function peopleToShow<T extends { left: boolean }>(people: T[], all: boolean): T[] {
+  const left = people.filter((p) => p.left);
+  const sorted = [...left, ...people.filter((p) => !p.left)];
+  return all ? sorted : sorted.slice(0, Math.max(SHOWN_PEOPLE, left.length));
+}
+
 export function SubscriptionDetail() {
   const { id } = useParams();
   const { user } = useSession();
@@ -1398,6 +1430,7 @@ export function SubscriptionDetail() {
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<AssignablePerson>();
   const [note, setNote] = useState('');
+  const [allPeople, setAllPeople] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setQ(search.trim()), 250);
     return () => clearTimeout(timer);
@@ -1456,9 +1489,9 @@ export function SubscriptionDetail() {
   }
 
   const fact = (label: string, value: ReactNode) => (
-    <div>
+    <div className="min-w-0">
       <dt className="text-xs text-gray-500">{label}</dt>
-      <dd className="mt-0.5 text-sm text-gray-900">{value ?? '—'}</dd>
+      <dd className="m-0 mt-0.5 text-sm break-words text-gray-900">{value ?? dash}</dd>
     </div>
   );
 
@@ -1477,10 +1510,10 @@ export function SubscriptionDetail() {
       <PageTitle
         eyebrow={`SUBSCRIPTION · ${s.code}`}
         title={s.name}
-        description={[s.vendor, s.plan, s.category].filter(Boolean).join(' · ')}
+        description={[otherVendor(s), s.plan, s.category].filter(Boolean).join(' · ')}
         action={
           s.canManage ? (
-            <Link to={`/subscriptions/${id}/edit`} state={{ from: `/subscriptions/${id}` }} className={buttonClass('secondary')}>
+            <Link to={`/subscriptions/${id}/edit`} state={{ from: `/subscriptions/${id}` }} className={cx(buttonClass('secondary'), 'max-[650px]:min-h-[44px]')}>
               Edit details
             </Link>
           ) : undefined
@@ -1495,7 +1528,7 @@ export function SubscriptionDetail() {
         </p>
       ) : null}
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile label="Status" value={STATUS_LABEL[s.status]} detail={s.autoRenew ? 'Renews automatically' : 'Renew by hand'} />
+        <StatTile label="Status" value={STATUS_LABEL[s.status]} detail={!live ? 'No longer in use' : s.autoRenew ? 'Renews by itself' : 'Renew by hand'} />
         <StatTile
           label="Cost"
           value={money(s.cost, s.currency)}
@@ -1510,21 +1543,21 @@ export function SubscriptionDetail() {
         <StatTile
           label="Next renewal"
           value={s.renewalDate ? displayDate(s.renewalDate) : '—'}
-          detail={s.daysToRenewal == null ? 'No date set' : s.daysToRenewal < 0 ? `Passed ${-s.daysToRenewal} days ago` : `In ${s.daysToRenewal} days`}
+          detail={s.daysToRenewal == null ? 'No date set' : renewalAway(s.daysToRenewal, s.autoRenew).text}
         />
       </div>
 
       <div className="grid items-start gap-6 lg:grid-cols-5">
         <div className="flex flex-col gap-6 lg:col-span-3">
-          <Panel title="Details">
+          <Panel title="Details" className="mb-0">
             <div className="mb-5 flex items-center gap-3">
               <SubscriptionLogo s={s} size={48} />
               <div className="min-w-0">
                 <span className="block truncate font-semibold text-navy-900">{s.name}</span>
-                <span className="block truncate text-xs text-gray-500">{[s.vendor, s.plan].filter(Boolean).join(' · ') || '—'}</span>
+                <span className="block truncate text-xs text-gray-500">{[otherVendor(s), s.plan].filter(Boolean).join(' · ') || s.category}</span>
               </div>
             </div>
-            <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-4 max-[650px]:gap-x-4 lg:grid-cols-3">
               {fact('Type', s.category)}
               {fact('Plan', s.plan)}
               {/* Links to the vendor page when a vendor of that name exists. */}
@@ -1564,7 +1597,7 @@ export function SubscriptionDetail() {
 
         {s.access === 'USER' ? null : (
         <div className="flex flex-col gap-6 lg:col-span-2">
-          <Panel title={`People with access · ${s.people.length}`}>
+          <Panel className="mb-0" title={`People with access · ${s.people.length}`}>
           {s.audience !== 'PEOPLE' ? (
             <p className="mb-4 rounded-lg bg-navy-50 px-3 py-2 text-sm text-navy-900">
               {s.audience === 'ORGANISATION'
@@ -1577,11 +1610,12 @@ export function SubscriptionDetail() {
             // No empty form when every seat is taken: say so and point to where seats are added.
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
               <p className="text-sm text-gray-700">All seats are in use. Remove someone below, or add seats to give access to more people.</p>
-              <Link to={`/subscriptions/${s.id}/edit`} className={buttonClass('secondary', 'sm')}>
+              <Link to={`/subscriptions/${s.id}/edit`} className={cx(buttonClass('secondary', 'sm'), 'max-[650px]:min-h-[44px]')}>
                 Add seats
               </Link>
             </div>
-          ) : null}          {s.canManage && live && !full ? (
+          ) : null}
+          {s.canManage && live && !full ? (
             <div className="mb-5 rounded-lg border border-gray-200 bg-gray-50 p-4">
               <div className="flex flex-col gap-3">
                 <PersonPicker
@@ -1610,20 +1644,20 @@ export function SubscriptionDetail() {
           ) : null}
           {s.people.length ? (
             <ul className="divide-y divide-gray-100">
-              {s.people.map((p) => (
-                <li key={p.assignmentId} className="flex flex-wrap items-center gap-3 py-3">
+              {peopleToShow(s.people, allPeople).map((p) => (
+                <li key={p.assignmentId} className="flex items-center gap-3 py-2">
                   <div className="min-w-0 flex-1">
                     <PersonChip
                       userId={p.userId}
                       name={p.name}
                       hasPhoto={p.hasPhoto}
-                      detail={[p.designation, p.department].filter(Boolean).join(' · ') || undefined}
+                      detail={p.designation || p.department || undefined}
                       designation={p.designation}
                       department={p.department}
                       email={p.email}
                       holdingsHref={`/assets?holderId=${p.userId}`}
                     />
-                    <span className="mt-0.5 block pl-1 text-xs text-gray-500">
+                    <span className="block pl-[38px] text-xs text-gray-500">
                       Since {displayDate(p.assignedAt)}
                       {p.assignedBy ? ` · given by ${p.assignedBy}` : ''}
                       {p.note ? ` · ${p.note}` : ''}
@@ -1631,18 +1665,23 @@ export function SubscriptionDetail() {
                     </span>
                   </div>
                   {s.canManage ? (
-                    <button type="button" className={buttonClass('secondary', 'sm')} disabled={action.isPending} onClick={() => void takeBack(p)}>
-                      Remove access
+                    <button type="button" className={buttonClass('secondary', 'sm')} aria-label={`Remove access for ${p.name}`} disabled={action.isPending} onClick={() => void takeBack(p)}>
+                      Remove
                     </button>
                   ) : null}
                 </li>
               ))}
             </ul>
           ) : (
-            <EmptyChart>Nobody has this subscription yet</EmptyChart>
+            <p className="text-sm text-gray-500">Nobody has this subscription yet.</p>
           )}
+          {s.people.length > peopleToShow(s.people, false).length ? (
+            <button type="button" className={cx(buttonClass('ghost', 'sm'), 'mt-2')} onClick={() => setAllPeople(!allPeople)}>
+              {allPeople ? 'Show fewer' : `Show all ${s.people.length} people`}
+            </button>
+          ) : null}
           </Panel>
-          <Panel title="Past access">
+          <Panel title="Past access" className="mb-0">
             {s.history.length ? (
               <ul className="divide-y divide-gray-100">
                 {s.history.map((p) => (
@@ -1918,9 +1957,7 @@ export function SubscriptionsCard() {
                   {u.name}
                 </Link>
                 <span className="text-xs whitespace-nowrap text-gray-500">{u.currency !== 'INR' && u.costInr != null ? formatInr(u.costInr) : money(u.cost, u.currency)}</span>
-                <span className={cx('w-14 text-right text-xs whitespace-nowrap', u.days < 0 ? 'font-semibold text-red-700' : u.days <= 30 ? 'font-medium text-yellow-800' : 'text-gray-500')}>
-                  {u.days < 0 ? `${-u.days}d late` : u.days === 0 ? 'Today' : `${u.days}d`}
-                </span>
+                <span className={cx('text-right text-xs whitespace-nowrap', renewalAway(u.days, u.autoRenew).tone)}>{renewalAway(u.days, u.autoRenew).text}</span>
               </li>
             ))}
           </ul>
