@@ -161,7 +161,14 @@ export function PageReveal({
         </div>
       ) : null}
       {showLoader && waiting ? (
-        <div className="absolute inset-x-0 top-0 z-10 flex min-h-[50vh] items-center justify-center" aria-hidden="true">
+        <div
+          className={cx(
+            'absolute inset-x-0 top-0 z-10 flex items-center justify-center',
+            // A whole page: the middle of the space under the top bar (its height and the page's padding taken off).
+            revealKey === undefined ? 'min-h-[calc(100dvh-8rem)]' : 'min-h-[50vh]',
+          )}
+          aria-hidden="true"
+        >
           <GooLoader size={110} />
         </div>
       ) : null}

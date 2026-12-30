@@ -428,7 +428,7 @@ export function AccessScreen() {
   const [accepted, setAccepted] = useState(false);
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState<unknown>();
-  if (loading) return <Loading />;
+  if (loading) return <Loading fullScreen />;
   if (!user) return <Navigate to="/login" replace />;
   if (user.enrollmentOnly || user.mfaRequired || user.mfaEnrollmentRequired)
     return <Navigate to="/security" replace />;
@@ -509,7 +509,7 @@ export function SecurityScreen() {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<unknown>();
   const [pending, setPending] = useState(false);
-  if (loading) return <Loading />;
+  if (loading) return <Loading fullScreen />;
   if (!user) return <Navigate to="/login" replace />;
   async function enroll() {
     setPending(true);

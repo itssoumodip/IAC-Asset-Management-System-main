@@ -82,7 +82,7 @@ function Guard({
   const { user, loading, error } = useSession();
   const location = useLocation();
   const remember = () => rememberReturnTo(location.pathname + location.search);
-  if (loading) return <Loading />;
+  if (loading) return <Loading fullScreen />;
   if (error) {
     if (!navigator.onLine) {
       return (

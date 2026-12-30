@@ -419,7 +419,8 @@ export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => vo
     </div>
   );
 }
-export function Loading({ label = 'Loading…' }: { label?: string }) {
+/** `fullScreen`: nothing else is on screen yet, so the loader sits in the middle of the window. */
+export function Loading({ label = 'Loading…', fullScreen = false }: { label?: string; fullScreen?: boolean }) {
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     // Quick loads (under 0.4s) show nothing, so the loader never flashes a half animation.
@@ -429,7 +430,8 @@ export function Loading({ label = 'Loading…' }: { label?: string }) {
   return (
     <div
       className={cx(
-        'flex min-h-[40vh] flex-col items-center justify-center gap-3 text-sm text-gray-500 transition-opacity duration-200',
+        'flex flex-col items-center justify-center gap-3 text-sm text-gray-500 transition-opacity duration-200',
+        fullScreen ? 'min-h-dvh' : 'min-h-[40vh]',
         visible ? 'opacity-100' : 'opacity-0',
       )}
       aria-hidden={!visible}
